@@ -1,5 +1,6 @@
 /** The starting room: wires interactables, shared state and mini-games to the layout. */
 import * as THREE from 'three';
+import { canvasTex } from '@/engine/build';
 import { Save } from '@/engine/Save';
 import { t } from '@/i18n';
 import { OUTFITS } from '@/game/outfits';
@@ -141,7 +142,32 @@ const factory: WorldFactory = (ctx) => {
       id: 'attic', label: () => t('it.attic') + (ctx.items.has('ring') ? '' : ' 🔒'), at: v3(0.8, 3.5, 0.2), radius: 1.5,
       use: () => (ctx.items.has('ring') ? ctx.goTo('attic') : (ctx.sfx('bad'), ctx.hud.toast(t('q.needRing')))),
     },
+    {
+      id: 'crack', label: 'it.crack', at: v3(-1.3, 0.02, 2.25), radius: 1.3,
+      use: () => {
+        if (!ctx.items.has('hammer')) { ctx.sfx('thud'); ctx.hud.toast(t('q.needHammer')); return; }
+        ctx.sfx('boom');
+        ctx.goTo('pool');
+      },
+    },
   ];
+  // floor crack in front of the bookcase (leads to the pool finale)
+  const crackT = canvasTex(256, 256, (c) => {
+    c.strokeStyle = 'rgba(10,6,4,.9)';
+    c.lineCap = 'round';
+    const br = (x: number, y: number, a: number, len: number, w: number) => {
+      if (len < 8 || w < 0.6) return;
+      const x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len;
+      c.lineWidth = w; c.beginPath(); c.moveTo(x, y); c.lineTo(x2, y2); c.stroke();
+      br(x2, y2, a + (Math.random() - 0.5) * 0.9, len * 0.75, w * 0.75);
+      if (Math.random() < 0.45) br(x2, y2, a + (Math.random() < 0.5 ? 0.8 : -0.8), len * 0.5, w * 0.55);
+    };
+    for (let i = 0; i < 5; i++) br(128, 128, (i / 5) * Math.PI * 2, 34, 5);
+  });
+  const crack = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshStandardMaterial({ map: crackT, transparent: true, depthWrite: false, roughness: 1 }));
+  crack.rotation.x = -Math.PI / 2;
+  crack.position.set(-1.3, 0.004, 2.25);
+  R.root.add(crack);
 
   // ---- per-frame ----
   let bedVy = 0;

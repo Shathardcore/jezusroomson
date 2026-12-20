@@ -45,6 +45,8 @@ export interface World {
   /** Ceiling height for jumps (feet height limit), optional. */
   ceiling?: number;
   update?(dt: number, t: number): void;
+  /** The local player played an emote (wave, dance…). */
+  onEmote?(e: string): void;
   dispose?(): void;
 }
 

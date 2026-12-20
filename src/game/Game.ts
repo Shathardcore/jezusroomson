@@ -135,6 +135,7 @@ export class Game {
   doEmote(e: Emote): void {
     this.player.avatar.emote(e);
     this.net.emote(e);
+    this.world?.onEmote?.(e);
     if (!this.player.thirdPerson) this.hud.toast(t(`emote.${e}` as never));
   }
 

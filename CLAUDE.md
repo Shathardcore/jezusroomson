@@ -26,6 +26,7 @@ Porting status of the classic game and where each old module lives: `docs/PORTIN
 ## Rules
 - Content (worlds, mini-games) talks to the core only via `WorldContext` (`src/game/types.ts`). Don't import `Game` from content.
 - Shared world state that other players must see → `ctx.shared.set/get/watch` (host-authoritative). One-off effects → `ctx.net.event/onEvent`. Never assume you are offline; offline uses the same API.
+- Cutscenes: make `customControl` a getter that turns true during the scene and drive `ctx.engine.camera` yourself. React to emotes with `World.onEmote`.
 - Everything is procedural (no model/audio files). Use helpers in `src/engine/build.ts` (`box`, `cyl`, `mat`, `glow`, textures). They cache geometries/materials.
 - Persist player data via `Save` (`src/engine/Save.ts`, keys under `jr3.`). Per-player unlocks: `ctx.flag(name, true)`.
 - New user-facing text → add a key to `src/i18n/ru.ts` (RU is the source; EN/UK may lag, they fall back to RU).
@@ -38,6 +39,6 @@ Porting status of the classic game and where each old module lives: `docs/PORTIN
 4. Go there with `ctx.goTo('<id>')`.
 
 ## Multiplayer model
-Supabase channel `jr3:<CODE>`; presence = roster; host = earliest joiner. Poses at 15 Hz with 120 ms interpolation.
+Supabase channel `jr3:<CODE>`; presence = roster; host = earliest joiner. Poses adaptive 15→6 Hz by player count (only when moving), interpolation ≈ 2 send intervals.
 Free tier limits (~100 msg/s per project) → keep rooms ≤ 8 players and avoid per-frame events.
 Local test without internet: open two tabs with `?net=local&room=TEST`.

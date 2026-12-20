@@ -222,20 +222,25 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
   }
   /** Clear world-scoped shared state on world change is NOT done: state is per session. */
 
+  /** Pose send rate: NET_HZ for small sessions, down to 6 Hz with 8 players. */
+  private hz(): number {
+    return Math.max(6, Math.min(NET_HZ, 48 / (this.remotes.size + 1)));
+  }
   /** Call every frame with the local pose. */
   update(dt: number, pose: Pose, camPos?: THREE.Vector3): void {
     this.myWorld = pose[0];
     if (this.transport) {
       this.sendT -= dt;
       const key = pose.map((v) => (typeof v === 'number' ? r2(v) : v)).join(',');
-      // send at NET_HZ while moving; once per second when idle (keep-alive)
-      if (this.sendT <= 0 && (key !== this.lastPose || this.sendT < -1)) {
-        this.sendT = 1 / NET_HZ;
+      // Adaptive rate: free Supabase allows ~100 msg/s for the whole project, so the
+      // more people online the rarer each one sends. Idle players only keep-alive every 3 s.
+      if (this.sendT <= 0 && (key !== this.lastPose || this.sendT < -3)) {
+        this.sendT = 1 / this.hz();
         this.lastPose = key;
         this.send({ t: 'pose', p: pose.map((v) => (typeof v === 'number' ? r2(v) : v)) as Pose });
       }
     }
-    const now = performance.now() - INTERP_DELAY;
+    const now = performance.now() - Math.max(INTERP_DELAY, 2000 / this.hz());
     for (const r of this.remotes.values()) {
       const vis = r.world === this.myWorld && r.buf.length > 0;
       r.avatar.root.visible = vis;

@@ -8,7 +8,7 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 
 | Legacy module (`<script id>`) | Lines | What it is | Status → new location |
 |---|---|---|---|
-| core (no id) | 5832–7001 | Room, physics, sfx, cellar/attic, table (blackjack + shells), city + traffic + mechanic, flight, nether, pool, epilogue/island, megalodon ending | 🟡 room → `worlds/room` (cats → stone → window → flight → key ✅); flight rings → `worlds/flight`; sfx → `engine/Audio.ts`; rest ⬜ |
+| core (no id) | 5832–7001 | Room, physics, sfx, cellar/attic, table (blackjack + shells), city + traffic + mechanic, flight, nether, pool, epilogue/island, megalodon ending | ✅ room, flight, city (`worlds/city`), nether, table (shells), attic (blackjack), pool (`worlds/pool`), epilogue (`worlds/epilogue`), island + megalodon ending (`worlds/island`). Mechanic/car damage ⬜ |
 | i18n | 236–5749 | RU→EN/UK DOM text replacement dictionary | 🟡 replaced by key-based `src/i18n` (only keys we use) |
 | menu-drive, ui-final-js, menu-js, play-js, esc-js | 7030–7152, 12346–12408, 12808–12901, 13527–13568 | Menus, level select, challenges | 🟡 `ui/Menu.ts` (level select/challenges ⬜) |
 | ach | 7172–7210 | Achievements popup | ⬜ (flags exist: `ctx.flag`) |
@@ -24,7 +24,7 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | flightworld | 9691–9727 | Flight terrain: mountains, forest | ✅ `worlds/flight` (ring flight on a dragon; ghast escape variant ⬜) |
 | round6 | 9728–9807 | Compass, cats in car, mechanic smoke | ⬜ |
 | catrun | 9808–10002 | "Cat gates" runner: cat squad, gates, upgrades, dog swarms | ⬜ |
-| round7 | 10003–10117 | Bookshelf secret, glass pool pavilion over rift, hammer, cat-gates entrance | 🟡 bookshelf secret (key) ✅ |
+| round7 | 10003–10117 | Bookshelf secret, glass pool pavilion over rift, hammer, cat-gates entrance | 🟡 bookshelf ✅, pool pavilion ✅, hammer ✅, cat-gates ⬜ |
 | round8 | 10118–10383 | NG+ cycles, padded cell + true ending, jetpack, car theft, traffic variety, roads | ⬜ |
 | round9 | 10384–10505 | Dog-people crowds (hit 100), horn, tyre marks, pool scoreboard | ⬜ |
 | r10 | 10506–10883 | Cartoon character, costumes, poses, nitro, motorbike, gliding | 🟡 character + emotes ✅ (`game/Avatar.ts`) |
@@ -48,5 +48,12 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | lv2-js | 14163–14192 | Level select: new locations lock state | ⬜ |
 
 ## Story chain (classic → v3)
-Room: find 2 cats → **stone** → break window → **flight** through 9 rings → **key** → cellar → **city** (scrap, hammer…) → table: shell game (2 wins) → **ring** → attic.
-Door portal needs **lighter** → nether. Items live in `src/game/items.ts`; per-player progress in flags (`ctx.flag`).
+1. Room: find 2 cats → **stone** → break window → **flight** through 9 rings → **key**.
+2. Cellar → **city**: 5 cats in 100 s → dog ambush → `city.cleared` (smith outfit) + **lighter**.
+3. Door portal (lighter) → **nether** → fall into lava → **table** den: shell game, 2 wins → **ring**.
+4. Ring opens the attic hatch → **attic**: blackjack vs the Dealer, 3 wins → **scrap**.
+5. Nether anvil in smith outfit + scrap → **hammer**.
+6. Hammer breaks the room floor crack → **pool** pavilion. Jump into the pool → the dog wakes (`story.dog`, Pup outfit).
+7. **Epilogue** room in cobwebs: dance (emote) → floor collapses for everybody there → **island**.
+8. Castaway gives the **orange** → throw it into the sea → megalodon swallows the island → THE END (`story.end`, Castaway outfit). "Play again" clears quest items/flags, keeps outfits.
+Items live in `src/game/items.ts`; per-player progress in flags (`ctx.flag`).

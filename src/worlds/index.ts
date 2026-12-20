@@ -12,7 +12,10 @@ export const WORLDS: Record<string, () => Promise<{ default: WorldFactory }>> = 
   nether: () => import('./nether'),
   table: () => import('./table'),
   attic: () => import('./attic'),
+  pool: () => import('./pool'),
+  epilogue: () => import('./epilogue'),
+  island: () => import('./island'),
 };
 
 /** Worlds that exist in the classic game but are not ported yet. */
-export const PLANNED = ['pool', 'island', 'backrooms'] as const;
+export const PLANNED = ['backrooms'] as const;

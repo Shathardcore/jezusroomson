@@ -8,6 +8,7 @@ export const ITEMS = {
   hammer: { icon: '🔨', name: 'Молот' },
   ring: { icon: '💍', name: 'Кольцо от чердака' },
   lighter: { icon: '🔥', name: 'Зажигалка' },
+  orange: { icon: '🍊', name: 'Апельсин' },
 } as const;
 export type ItemId = keyof typeof ITEMS;
 
