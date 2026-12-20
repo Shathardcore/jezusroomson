@@ -28,14 +28,19 @@ function groundTexture(): THREE.CanvasTexture {
     c.fillRect(5.4 * k, 5.4 * k, 19.2 * k, 19.2 * k);
     c.strokeStyle = 'rgba(0,0,0,.18)';
     for (let i = 6; i < 25; i += 1.5) { c.beginPath(); c.moveTo(5.4 * k, i * k); c.lineTo(24.6 * k, i * k); c.stroke(); c.beginPath(); c.moveTo(i * k, 5.4 * k); c.lineTo(i * k, 24.6 * k); c.stroke(); }
-    // lane markings on the borders (road centre lines at 0 and 30)
+    // centre lines (road centres at 0 and 30) only between the crossings, never through an intersection
     c.fillStyle = '#e8d070';
-    for (let d = 0; d < w; d += 2.5 * k) { c.fillRect(d, -0.08 * k, 1.2 * k, 0.16 * k); c.fillRect(d, w - 0.08 * k, 1.2 * k, 0.16 * k); c.fillRect(-0.08 * k, d, 0.16 * k, 1.2 * k); c.fillRect(w - 0.08 * k, d, 0.16 * k, 1.2 * k); }
-    // crosswalks near corners
-    c.fillStyle = 'rgba(235,235,235,.85)';
-    for (let i = 0; i < 6; i++) {
-      const o = (1.2 + i * 0.6) * k;
-      c.fillRect(o, 2.2 * k, 0.3 * k, 2.4 * k); c.fillRect(2.2 * k, o, 2.4 * k, 0.3 * k);
+    for (let d = 9.2; d + 1.6 <= 21.2; d += 3) {
+      for (const [x, y, ww, hh] of [[d, -0.08, 1.6, 0.16], [d, CELL - 0.08, 1.6, 0.16], [-0.08, d, 0.16, 1.6], [CELL - 0.08, d, 0.16, 1.6]]) c.fillRect(x * k, y * k, ww * k, hh * k);
+    }
+    // zebra crossings on all four arms of every intersection (texture wraps: each corner is a quarter)
+    c.fillStyle = 'rgba(238,238,238,.9)';
+    for (const a of [5.4, CELL - 5.4 - 2.6]) {
+      for (let q = -4.4; q < 4.4; q += 0.9) {
+        const v = ((q % CELL) + CELL) % CELL;
+        c.fillRect(a * k, v * k, 2.6 * k, 0.45 * k); // crossing the x-road (stripes run along x)
+        c.fillRect(v * k, a * k, 0.45 * k, 2.6 * k); // crossing the z-road
+      }
     }
   });
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -72,7 +77,7 @@ function worldUV(m: THREE.MeshStandardMaterial, k: number) {
   return m;
 }
 
-export type BrkType = 't' | 'l' | 'u' | 'n' | 'h' | 'b';
+export type BrkType = 't' | 'l' | 'u' | 'n' | 'h' | 'b' | 'f';
 /** A breakable prop: tree, lamp post, bush, bench, hydrant, bin. `parts` are its instances. */
 export interface Brk { key: string; type: BrkType; x: number; z: number; s: number; dir: number; color?: number; parts: [THREE.InstancedMesh, number][] }
 const BINC = [0x3a6a4a, 0x2a4a7a, 0x5a5a62];
@@ -242,20 +247,22 @@ export function buildCity() {
       // sidewalk trees and lamps
       for (let side = 0; side < 4; side++) for (let q = 0; q < 3; q++) {
         const t = [8.8, 15, 21.2][q], r = hs(cx * 4 + side, cz, q);
-        const [tx, tz] = side === 0 ? [ox + 4.75, oz + t] : side === 1 ? [ox + 25.25, oz + t] : side === 2 ? [ox + t, oz + 4.75] : [ox + t, oz + 25.25];
+        const [tx, tz] = side === 0 ? [ox + 5.45, oz + t] : side === 1 ? [ox + 24.55, oz + t] : side === 2 ? [ox + t, oz + 5.45] : [ox + t, oz + 24.55];
         if ((isChurch && side > 0) || (plaza && side === 3 && Math.abs(tx) < 3)) continue;
+        // a crown must not grow into a house wall
+        if (b && tx > b.x0 - 1.3 && tx < b.x0 + b.w + 1.3 && tz > b.z0 - 1.3 && tz < b.z0 + b.d + 1.3) continue;
         if (r < 0.62) tree(tx, tz, r, side + q);
       }
       for (let side = 0; side < 2; side++) {
-        const lz = oz + (isChurch && !side ? 7.5 : side ? 18.1 : 11.9), lx = ox + (side ? 25.6 : 4.4), s = side ? -1 : 1;
+        const lz = oz + (isChurch && !side ? 7.5 : side ? 18.1 : 11.9), lx = ox + (side ? 24.6 : 5.4), s = side ? 1 : -1;
         const b = brk('l', lx, lz, 1, s);
         putB(b, pole, lx, 2.3, lz, 1, 1, 1);
         putB(b, arm, lx + s * 0.55, 4.55, lz, 1, 1, 1, Math.PI / 2);
         putB(b, lamp, lx + s * 1.1, 4.48, lz, 1, 1, 1, Math.PI / 2);
         // a fire hydrant or a bin next to every other lamp
-        const hz = lz + 3.2, hr = hs(cx * 7 + side, cz, 61);
-        if (hr < 0.35) { const h = brk('h', lx + s * 0.2, hz, 1); putB(h, hyd, lx + s * 0.2, 0.42, hz, 1, 1, 1); putB(h, hydCap, lx + s * 0.2, 0.86, hz, 1, 1, 1); }
-        else if (hr < 0.7) { const h = brk('b', lx + s * 0.25, hz, 1); putB(h, bin, lx + s * 0.25, 0.45, hz, 1, 1, 1, 0, BINC[(hr * 30) % 3 | 0]); if (h) h.color = 0x3a6a4a; }
+        const hz = lz + (side ? -1.6 : 1.6), hr = hs(cx * 7 + side, cz, 61), hx = lx - s * 0.1;
+        if (hr < 0.35) { const h = brk('h', hx, hz, 1); putB(h, hyd, hx, 0.42, hz, 1, 1, 1); putB(h, hydCap, hx, 0.86, hz, 1, 1, 1); }
+        else if (hr < 0.7) { const h = brk('b', hx, hz, 1); putB(h, bin, hx, 0.45, hz, 1, 1, 1, 0, BINC[(hr * 30) % 3 | 0]); if (h) h.color = 0x3a6a4a; }
       }
       if (isChurch || plaza) continue;
       if (b) {
@@ -289,8 +296,8 @@ export function buildCity() {
         const pcx = ox + 15, pcz = oz + 15, r0 = hs(cx, cz, 40);
         lawnR(ox + 5.9, oz + 5.9, ox + 13.9, oz + 13.9); lawnR(ox + 16.1, oz + 5.9, ox + 24.1, oz + 13.9);
         lawnR(ox + 5.9, oz + 16.1, ox + 13.9, oz + 24.1); lawnR(ox + 16.1, oz + 16.1, ox + 24.1, oz + 24.1);
-        if (r0 < 0.5) { put(pond, pcx, 0.06, pcz, 3.4, 1, 3.4); put(rim, pcx, 0.08, pcz, 3.4, 1, 3.4); put(fount, pcx, 0.55, pcz, 1, 1, 1); put(jet, pcx, 1.9, pcz, 1, 1, 1); }
-        else { put(fount, pcx, 0.3, pcz, 2.4, 0.5, 2.4); for (let k = 0; k < 30; k++) { const fa = (k / 30) * Math.PI * 2; put(flower, pcx + Math.cos(fa) * 1.6, 0.45, pcz + Math.sin(fa) * 1.6, 1, 1, 1, 0, FLW[k % 5]); } }
+        if (r0 < 0.5) { put(pond, pcx, 0.06, pcz, 3.4, 1, 3.4); put(rim, pcx, 0.08, pcz, 3.4, 1, 3.4); const f = brk('f', pcx, pcz, 1); putB(f, fount, pcx, 0.55, pcz, 1, 1, 1); putB(f, jet, pcx, 1.9, pcz, 1, 1, 1); }
+        else { const f = brk('f', pcx, pcz, 2.4); putB(f, fount, pcx, 0.3, pcz, 2.4, 0.5, 2.4); for (let k = 0; k < 30; k++) { const fa = (k / 30) * Math.PI * 2; put(flower, pcx + Math.cos(fa) * 1.6, 0.45, pcz + Math.sin(fa) * 1.6, 1, 1, 1, 0, FLW[k % 5]); } }
         [[10, 10], [20, 10], [10, 20], [20, 20]].forEach(([qx, qz], i) => {
           tree(ox + qx + (i % 2 ? 2 : -2), oz + qz + (i < 2 ? -2 : 2), hs(cx, cz, 50 + i), i);
           for (let f = 0; f < 14; f++) put(flower, ox + qx + (i % 2 ? -1.5 : 1.5) + Math.cos(f) * 0.9, 0.14, oz + qz + (i < 2 ? 1.5 : -1.5) + Math.sin(f * 1.7) * 0.9, 1, 1, 1, 0, FLW[(f + i) % 5]);

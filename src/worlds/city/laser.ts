@@ -1,10 +1,15 @@
 /**
- * Church puzzle (classic `webhero`): a laser on the left of the nave, three portable mirrors on a 6×4
- * grid of floor plates, three stone blocks. Carry mirrors (E), turn them (R) and send the beam into the
- * inverted cross. Then the Web-slinger, stuck under the vault, comes down and gives you web gloves.
- * Mirror layout is shared state in multiplayer, so friends solve it together.
+ * Church puzzle (classic `webhero`, extended into three stages): a laser on the left of the nave and a
+ * 6×4 grid of floor plates. Carry pieces (E), turn them (R), send the beam where it must go:
+ *  1) one mirror → the inverted cross;
+ *  2) three mirrors, the beam must pass through a floating crystal on its way to the cross;
+ *  3) a glass prism splits the beam: the cross AND the chalice before the altar must burn at once,
+ *     through a crystal.
+ * Each solved stage lights a candle on the cross; after the third the Web-slinger, stuck under the
+ * vault, comes down and gives you web gloves. Pieces + stage are shared state, friends solve together.
  */
 import * as THREE from 'three';
+import { Audio } from '@/engine/Audio';
 import { box, cyl, mat } from '@/engine/build';
 import { Avatar } from '@/game/Avatar';
 import type { Fit } from '@/game/outfits';
@@ -16,39 +21,61 @@ import { inChurch } from './church';
 const gx = (i: number) => 13.6 + i * 1.3;
 const gz = (j: number) => 14.05 + j * 1.3;
 const NI = 6, NJ = 4;
-const BLK: [number, number][] = [[2, 0], [1, 2], [4, 1]];
-const SOL: [number, number, number][] = [[1, 0, 0], [1, 1, 0], [3, 1, 0]];
-const START: [number, number, number][] = [[0, 3, 1], [5, 3, 1], [5, 0, 1]];
 const BEAMY = 0.92;
 const HP = new THREE.Vector3(18.15, 0, 13.5);
 const HANGY = 1.0, TOPY = 13;
+const CHALX = 21.15;
+
+type Kind = 'm' | 's';
+/** exit = where the beam must leave the grid: [col/row, side] — 'cross' = down at column 3, 'chal' = right at row r */
+interface Stage { em: number; blk: [number, number][]; gem: [number, number][]; chal: number | null; pieces: [Kind, number, number, number][]; sol: [number, number, number][] }
+const STAGES: Stage[] = [
+  { em: 1, blk: [[4, 1]], gem: [], chal: null, pieces: [['m', 0, 3, 1]], sol: [[3, 1, 0]] },
+  { em: 3, blk: [[5, 3], [5, 1]], gem: [[2, 0]], chal: null, pieces: [['m', 1, 1, 0], ['m', 4, 0, 1], ['m', 2, 2, 0]], sol: [[0, 3, 1], [0, 0, 1], [3, 0, 0]] },
+  { em: 3, blk: [[2, 3], [0, 0]], gem: [[4, 2]], chal: 2, pieces: [['s', 1, 1, 0], ['m', 5, 0, 1], ['m', 3, 0, 0]], sol: [[3, 2, 0], [0, 3, 1], [0, 2, 1]] },
+];
 
 const HERO_FIT: Fit = {
   top: 'hoodie', topC: 0x2b2d38, bottom: 'joggers', bottomC: 0x16161e, shoe: 'sneakers', shoeC: 0x7aff5a,
   hat: 'none', hatC: 0, acc: 'shades', accC: 0x7aff5a, skin: 0x16161c, hairC: 0x16161c, trimC: 0x7aff5a, glow: true,
 };
 
-interface Mirror { i: number; j: number; s: number; held: boolean; g: THREE.Group; rot: THREE.Group; ring: THREE.Mesh; ry: number }
+interface Piece { k: Kind; i: number; j: number; s: number; held: boolean; g: THREE.Group; rot: THREE.Group; ring: THREE.Mesh; ry: number }
+interface Shared { st: number; p: [number, number, number][] }
 
 export class ChurchPuzzle {
-  private mirrors: Mirror[] = [];
-  private held: Mirror | null = null;
+  private pieces: Piece[] = [];
+  private held: Piece | null = null;
   private beams: [THREE.Mesh, THREE.Mesh][] = [];
-  private spark: THREE.Mesh;
+  private sparks: THREE.Mesh[] = [];
   private hint: THREE.Mesh;
   private crossM: THREE.MeshStandardMaterial;
   private crossL: THREE.PointLight;
+  private chalM: THREE.MeshStandardMaterial;
+  private chal: THREE.Group;
+  private emi: THREE.Group;
+  private blocks: THREE.Mesh[] = [];
+  private gems: { m: THREE.Mesh; i: number; j: number }[] = [];
+  private gemM: THREE.MeshStandardMaterial;
+  private gemOn: THREE.MeshStandardMaterial;
+  private candles: THREE.Mesh[] = [];
   private hero: Avatar;
   private strand: THREE.Mesh;
   private heroState: 'hidden' | 'descend' | 'hang' | 'leave' = 'hidden';
   private heroT = 0;
   private talkI = 0;
+  private talkUntil = 0;
+  private stage = 0;
+  private advanceT = -1;
+  private litGems = new Set<string>();
   solved: boolean;
   readonly interactables: Interactable[];
   private offs: (() => void)[] = [];
   private focusAt = new THREE.Vector3();
+  private extra0 = EXTRA_SOLIDS.length;
+  private mk: { plate: THREE.Material; mirM: THREE.Material; goldM: THREE.Material; pedM: THREE.Material; prismM: THREE.Material; ringG: THREE.BufferGeometry };
 
-  constructor(private ctx: WorldContext, root: THREE.Object3D, private giveWeb: () => void) {
+  constructor(private ctx: WorldContext, private root: THREE.Object3D, private giveWeb: () => void) {
     this.solved = ctx.flag('city.church');
     const plateM = mat(0x16121c, { roughness: 0.4, metalness: 0.5 });
     const runeM = new THREE.MeshBasicMaterial({ color: 0x6a3aff, transparent: true, opacity: 0.35, toneMapped: false });
@@ -59,69 +86,74 @@ export class ChurchPuzzle {
       r.position.set(gx(i), 0.125, gz(j));
       root.add(r);
     }
-    const stone = mat(0x6a6474, { roughness: 0.9 });
-    for (const [i, j] of BLK) {
-      box(1, 1.15, 1, stone, { parent: root, x: gx(i), y: 0.6, z: gz(j) }, 0.04);
-      EXTRA_SOLIDS.push([gx(i) - 0.5, gz(j) - 0.5, gx(i) + 0.5, gz(j) + 0.5, 1.2]);
-    }
     const goldM = mat(0xc9a24a, { metalness: 0.85, roughness: 0.3 });
     const pedM = mat(0x2a2630, { roughness: 0.7 });
-    const mirM = mat(0xe8eeff, { metalness: 1, roughness: 0.04 });
-    const ringG = new THREE.RingGeometry(0.42, 0.5, 20).rotateX(-Math.PI / 2);
-    const state = this.state();
-    START.forEach((_, k) => {
-      const g = new THREE.Group();
-      cyl(0.24, 0.32, 0.4, pedM, { parent: g, y: 0.3 }, 10);
-      const rot = new THREE.Group();
-      rot.position.y = 0.1;
-      g.add(rot);
-      box(1.1, 1, 0.1, goldM, { parent: rot, y: 0.92 });
-      box(0.98, 0.88, 0.12, mirM, { parent: rot, y: 0.92 });
-      const ring = new THREE.Mesh(ringG, new THREE.MeshBasicMaterial({ color: 0x9ae0ff, transparent: true, opacity: 0, toneMapped: false }));
-      ring.position.y = 0.14;
-      g.add(ring);
-      const [i, j, s] = state[k];
-      const m: Mirror = { i, j, s, held: false, g, rot, ring, ry: s ? Math.PI / 4 : -Math.PI / 4 };
-      g.position.set(gx(i), 0, gz(j));
-      root.add(g);
-      this.mirrors.push(m);
-    });
-    // laser emitter
-    const emi = new THREE.Group();
-    emi.position.set(12.5, 0, gz(0));
-    root.add(emi);
-    box(0.7, 0.55, 0.55, goldM, { parent: emi, y: 0.92 });
-    cyl(0.16, 0.26, 0.7, pedM, { parent: emi, y: 0.35 }, 8);
+    this.mk = {
+      plate: plateM, goldM, pedM,
+      mirM: mat(0xe8eeff, { metalness: 1, roughness: 0.04 }),
+      prismM: new THREE.MeshPhysicalMaterial({ color: 0x9ae8ff, roughness: 0.02, metalness: 0, transmission: 0.6, transparent: true, opacity: 0.55, emissive: 0x2a8aff, emissiveIntensity: 0.35 }),
+      ringG: new THREE.RingGeometry(0.42, 0.5, 20).rotateX(-Math.PI / 2),
+    };
+    // laser emitter (moves to the stage's row)
+    this.emi = new THREE.Group();
+    root.add(this.emi);
+    box(0.7, 0.55, 0.55, goldM, { parent: this.emi, y: 0.92 });
+    cyl(0.16, 0.26, 0.7, pedM, { parent: this.emi, y: 0.35 }, 8);
     const lens = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff3040, toneMapped: false }));
     lens.position.set(0.38, 0.92, 0);
-    emi.add(lens);
-    // inverted cross receiver
+    this.emi.add(lens);
+    // inverted cross receiver + three stage candles on its base
     this.crossM = new THREE.MeshStandardMaterial({ color: 0x2a1418, metalness: 0.7, roughness: 0.35, emissive: 0xff1030, emissiveIntensity: this.solved ? 2.4 : 0.15 });
     const cross = new THREE.Group();
     cross.position.set(gx(3), 0, 19.15);
     root.add(cross);
-    box(0.6, 0.3, 0.6, pedM, { parent: cross, y: 0.15 });
+    box(1.6, 0.3, 0.6, pedM, { parent: cross, y: 0.15 });
     box(0.18, 2.6, 0.18, this.crossM, { parent: cross, y: 1.6 });
     box(1.2, 0.18, 0.18, this.crossM, { parent: cross, y: 0.92 });
+    const waxM = mat(0xeee6d4, { roughness: 0.8 });
+    for (let k = 0; k < 3; k++) {
+      const x = (k - 1) * 0.6 + (k === 1 ? 0 : 0);
+      cyl(0.05, 0.05, 0.24, waxM, { parent: cross, x: k === 1 ? 0.5 : x - (k === 2 ? 0 : 0.1), y: 0.42, z: 0.12 }, 8);
+      const f = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffb040, toneMapped: false }));
+      f.scale.y = 1.8;
+      f.position.set(k === 1 ? 0.5 : x - (k === 2 ? 0 : 0.1), 0.6, 0.12);
+      f.visible = false;
+      cross.add(f);
+      this.candles.push(f);
+    }
     this.crossL = new THREE.PointLight(0xff2030, this.solved ? 6 : 1.2, 9, 1.8);
     this.crossL.position.set(17.5, 2.2, 19.3);
     root.add(this.crossL);
-    // beam segments
+    // chalice before the altar (stage 3's second target)
+    this.chalM = new THREE.MeshStandardMaterial({ color: 0x3a0a10, emissive: 0xff2030, emissiveIntensity: 0.1, roughness: 0.3 });
+    this.chal = new THREE.Group();
+    root.add(this.chal);
+    cyl(0.2, 0.28, 0.5, pedM, { parent: this.chal, y: 0.25 }, 10);
+    cyl(0.05, 0.08, 0.3, goldM, { parent: this.chal, y: 0.62 }, 8);
+    cyl(0.24, 0.06, 0.28, goldM, { parent: this.chal, y: 0.9 }, 14);
+    cyl(0.2, 0.2, 0.04, this.chalM, { parent: this.chal, y: 1.03 }, 14);
+    // crystals the beam must pass through
+    this.gemM = new THREE.MeshStandardMaterial({ color: 0x8a6aff, roughness: 0.1, metalness: 0.2, emissive: 0x4a2aff, emissiveIntensity: 0.25, flatShading: true, transparent: true, opacity: 0.85 });
+    this.gemOn = this.gemM.clone();
+    this.gemOn.emissive.setHex(0xff60ff);
+    this.gemOn.emissiveIntensity = 2.6;
+    // beam segments (the prism makes a tree: more segments)
     const beamM = new THREE.MeshBasicMaterial({ color: 0xff2a3a, toneMapped: false });
     const glowM = new THREE.MeshBasicMaterial({ color: 0xff1030, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     const bG = new THREE.BoxGeometry(1, 1, 1);
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 28; i++) {
       const b = new THREE.Mesh(bG, beamM), gl = new THREE.Mesh(bG, glowM);
       b.visible = gl.visible = false;
       root.add(b, gl);
       this.beams.push([b, gl]);
     }
-    this.spark = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffd0d8, toneMapped: false }));
-    root.add(this.spark);
-    this.hint = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.56, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7aff5a, transparent: true, opacity: 0.7, toneMapped: false }));
+    const spG = new THREE.SphereGeometry(0.14, 10, 8), spM = new THREE.MeshBasicMaterial({ color: 0xffd0d8, toneMapped: false });
+    for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(spG, spM); m.visible = false; root.add(m); this.sparks.push(m); }
+    this.hint = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.56, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, toneMapped: false }));
     this.hint.visible = false;
     root.add(this.hint);
-    this.drawBeam();
+    this.stage = this.solved ? STAGES.length - 1 : 0;
+    this.load(this.shared());
     // the Web-slinger, hanging upside down on a strand from the vault
     this.hero = new Avatar(HERO_FIT, t('wb.heroName'));
     this.hero.root.rotation.x = Math.PI;
@@ -133,9 +165,9 @@ export class ChurchPuzzle {
     this.interactables = [
       {
         id: 'mirror', noAim: true, radius: 1.7, at: this.focusAt,
-        label: () => (this.held ? t('wb.drop') : t('wb.pick')),
-        enabled: () => !!this.held || !!this.nearMirror(),
-        use: () => (this.held ? this.drop() : this.pick(this.nearMirror()!)),
+        label: () => (this.held ? t('wb.drop') : t(this.nearPiece()?.k === 's' ? 'wb.pickPrism' : 'wb.pick')),
+        enabled: () => !!this.held || !!this.nearPiece(),
+        use: () => (this.held ? this.drop() : this.pick(this.nearPiece()!)),
       },
       {
         id: 'hero', radius: 3.2, at: new THREE.Vector3(HP.x, 1.6, HP.z),
@@ -146,87 +178,176 @@ export class ChurchPuzzle {
     ];
     const kd = (e: KeyboardEvent) => {
       if (e.code !== 'KeyR' || e.repeat || ctx.input.blocked) return;
-      const m = this.held ?? this.nearMirror();
+      const m = this.held ?? this.nearPiece();
       if (m) this.rotate(m);
     };
     addEventListener('keydown', kd);
     this.offs.push(() => removeEventListener('keydown', kd));
-    this.offs.push(ctx.shared.watch('city.mir', () => this.applyShared()));
+    this.offs.push(ctx.shared.watch('city.lz', () => this.applyShared()));
     this.offs.push(ctx.net.onEvent('city.church', () => this.solve()));
   }
 
-  private state(): [number, number, number][] {
-    const s = this.ctx.shared.get<[number, number, number][] | null>('city.mir', null);
-    if (s && s.length === 3) return s;
-    return (this.solved ? SOL : START).map((q) => [...q] as [number, number, number]);
+  private shared(): Shared {
+    const s = this.ctx.shared.get<Shared | null>('city.lz', null);
+    const st = s && typeof s.st === 'number' ? Math.min(STAGES.length - 1, Math.max(0, s.st)) : this.stage;
+    const def = STAGES[st];
+    if (s && Array.isArray(s.p) && s.p.length === def.pieces.length) return { st, p: s.p };
+    const p = (this.solved && st === STAGES.length - 1 ? def.sol : def.pieces.map(([, i, j, r]) => [i, j, r] as [number, number, number]));
+    return { st, p: p.map((q) => [...q] as [number, number, number]) };
   }
+
+  /** Build the stage's blocks, crystals and pieces. */
+  private load(sh: Shared): void {
+    this.stage = sh.st;
+    const S = STAGES[this.stage];
+    EXTRA_SOLIDS.length = this.extra0;
+    for (const b of this.blocks) this.root.remove(b);
+    this.blocks = [];
+    const stone = mat(0x6a6474, { roughness: 0.9 });
+    for (const [i, j] of S.blk) {
+      this.blocks.push(box(1, 1.15, 1, stone, { parent: this.root, x: gx(i), y: 0.6, z: gz(j) }, 0.04));
+      EXTRA_SOLIDS.push([gx(i) - 0.5, gz(j) - 0.5, gx(i) + 0.5, gz(j) + 0.5, 1.2]);
+    }
+    for (const g of this.gems) this.root.remove(g.m);
+    this.gems = S.gem.map(([i, j]) => {
+      const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), this.gemM);
+      m.scale.y = 1.5;
+      m.position.set(gx(i), BEAMY, gz(j));
+      this.root.add(m);
+      return { m, i, j };
+    });
+    this.chal.visible = S.chal !== null;
+    if (S.chal !== null) this.chal.position.set(CHALX, 0, gz(S.chal));
+    this.emi.position.set(12.5, 0, gz(S.em));
+    for (const p of this.pieces) this.root.remove(p.g);
+    this.pieces = [];
+    this.held = null;
+    S.pieces.forEach(([k], n) => {
+      const g = new THREE.Group();
+      cyl(0.24, 0.32, 0.4, this.mk.pedM, { parent: g, y: 0.3 }, 10);
+      const rot = new THREE.Group();
+      rot.position.y = 0.1;
+      g.add(rot);
+      if (k === 'm') {
+        box(1.1, 1, 0.1, this.mk.goldM, { parent: rot, y: 0.92 });
+        box(0.98, 0.88, 0.12, this.mk.mirM, { parent: rot, y: 0.92 });
+      } else {
+        // prism: a glass slab on a gold frame, half-silvered (light goes through and bounces)
+        box(1.06, 0.92, 0.18, this.mk.prismM, { parent: rot, y: 0.92, shadow: false });
+        box(1.1, 0.06, 0.2, this.mk.goldM, { parent: rot, y: 1.4 });
+        box(1.1, 0.06, 0.2, this.mk.goldM, { parent: rot, y: 0.45 });
+      }
+      const ring = new THREE.Mesh(this.mk.ringG, new THREE.MeshBasicMaterial({ color: 0x9ae0ff, transparent: true, opacity: 0, toneMapped: false }));
+      ring.position.y = 0.14;
+      g.add(ring);
+      const [i, j, s] = sh.p[n];
+      const p: Piece = { k, i, j, s, held: false, g, rot, ring, ry: s ? Math.PI / 4 : -Math.PI / 4 };
+      g.position.set(gx(Math.max(0, i)), 0, gz(Math.max(0, j)));
+      this.root.add(g);
+      this.pieces.push(p);
+    });
+    for (let k = 0; k < this.candles.length; k++) this.candles[k].visible = this.solved || k < this.stage;
+    this.drawBeam();
+  }
+
   private applyShared(): void {
-    const s = this.state();
-    this.mirrors.forEach((m, k) => {
+    const sh = this.shared();
+    if (sh.st !== this.stage) { this.load(sh); return; }
+    this.pieces.forEach((m, k) => {
       if (m === this.held) return;
-      [m.i, m.j, m.s] = s[k];
+      [m.i, m.j, m.s] = sh.p[k];
     });
     this.drawBeam();
   }
   private push(): void {
-    this.ctx.shared.set('city.mir', this.mirrors.map((m) => [m.held ? -9 : m.i, m.held ? -9 : m.j, m.s]));
+    this.ctx.shared.set('city.lz', { st: this.stage, p: this.pieces.map((m) => [m.held ? -9 : m.i, m.held ? -9 : m.j, m.s]) });
   }
 
-  private trace(): { pts: [number, number][]; hit: boolean } {
-    const pts: [number, number][] = [[12.85, gz(0)]];
-    let c = -1, r = 0, dx = 1, dz = 0, hit = false;
-    for (let n = 0; n < 40; n++) {
-      c += dx; r += dz;
-      if (c < 0 || c >= NI || r < 0 || r >= NJ) {
-        c -= dx; r -= dz;
-        let ex: number, ez: number;
-        if (dz === 1 && c === 3) { ex = gx(3); ez = 19.05; hit = true; }
-        else if (dx === 1) { ex = 22.3; ez = gz(r); }
-        else if (dx === -1) { ex = 12.85; ez = gz(r); }
-        else if (dz === 1) { ex = gx(c); ez = 20.9; }
-        else { ex = gx(c); ez = 11.1; }
-        pts.push([ex, ez]);
-        break;
-      }
-      if (BLK.some(([i, j]) => i === c && j === r)) { pts.push([gx(c) - dx * 0.52, gz(r) - dz * 0.52]); break; }
-      const m = this.mirrors.find((q) => !q.held && q.i === c && q.j === r);
-      if (m) {
-        pts.push([gx(c), gz(r)]);
-        const tt = dx;
-        if (m.s === 0) { dx = dz; dz = tt; } else { dx = -dz; dz = -tt; }
+  /** Beam tree: segments, where it leaves the grid, which crystals it passes. */
+  private trace(): { segs: [number, number, number, number][]; ends: [number, number][]; cross: boolean; chal: boolean; gems: Set<string> } {
+    const S = STAGES[this.stage];
+    const segs: [number, number, number, number][] = [];
+    const ends: [number, number][] = [];
+    const gems = new Set<string>();
+    let cross = false, chal = false;
+    const seen = new Set<string>();
+    const stack: [number, number, number, number, number, number][] = [[-1, S.em, 1, 0, 12.85, gz(S.em)]];
+    while (stack.length && segs.length < 26) {
+      let [c, r, dx, dz, sx, sz] = stack.pop()!;
+      for (let n = 0; n < 40; n++) {
+        c += dx; r += dz;
+        const key = `${c},${r},${dx},${dz}`;
+        if (seen.has(key)) break;
+        seen.add(key);
+        if (c < 0 || c >= NI || r < 0 || r >= NJ) {
+          c -= dx; r -= dz;
+          let ex: number, ez: number;
+          if (dz === 1 && c === 3) { ex = gx(3); ez = 19.05; cross = true; }
+          else if (dx === 1 && S.chal === r) { ex = CHALX; ez = gz(r); chal = true; }
+          else if (dx === 1) { ex = 22.3; ez = gz(r); }
+          else if (dx === -1) { ex = 12.85; ez = gz(r); }
+          else if (dz === 1) { ex = gx(c); ez = 20.9; }
+          else { ex = gx(c); ez = 11.1; }
+          segs.push([sx, sz, ex, ez]); ends.push([ex, ez]);
+          break;
+        }
+        if (S.blk.some(([i, j]) => i === c && j === r)) { const ex = gx(c) - dx * 0.52, ez = gz(r) - dz * 0.52; segs.push([sx, sz, ex, ez]); ends.push([ex, ez]); break; }
+        if (S.gem.some(([i, j]) => i === c && j === r)) gems.add(`${c},${r}`);
+        const m = this.pieces.find((q) => !q.held && q.i === c && q.j === r);
+        if (m) {
+          segs.push([sx, sz, gx(c), gz(r)]);
+          sx = gx(c); sz = gz(r);
+          const ndx = m.s === 0 ? dz : -dz, ndz = m.s === 0 ? dx : -dx;
+          if (m.k === 's') stack.push([c, r, ndx, ndz, sx, sz]);
+          else { dx = ndx; dz = ndz; }
+        }
       }
     }
-    return { pts, hit };
+    return { segs, ends, cross, chal, gems };
   }
-  private drawBeam(): boolean {
-    const { pts, hit } = this.trace();
+  private drawBeam(): void {
+    const S = STAGES[this.stage];
+    const { segs, ends, cross, chal, gems } = this.trace();
     this.beams.forEach(([b, gl], i) => {
-      if (i < pts.length - 1) {
-        const a = pts[i], c = pts[i + 1], dx = c[0] - a[0], dz = c[1] - a[1], L = Math.hypot(dx, dz), ry = Math.atan2(-dz, dx);
-        b.position.set((a[0] + c[0]) / 2, BEAMY, (a[1] + c[1]) / 2);
-        b.scale.set(Math.max(0.01, L), 0.05, 0.05);
-        b.rotation.y = ry;
-        gl.position.copy(b.position);
-        gl.scale.set(Math.max(0.01, L), 0.2, 0.2);
-        gl.rotation.y = ry;
-        b.visible = gl.visible = true;
-      } else b.visible = gl.visible = false;
+      const q = segs[i];
+      if (!q) { b.visible = gl.visible = false; return; }
+      const dx = q[2] - q[0], dz = q[3] - q[1], L = Math.hypot(dx, dz), ry = Math.atan2(-dz, dx);
+      b.position.set((q[0] + q[2]) / 2, BEAMY, (q[1] + q[3]) / 2);
+      b.scale.set(Math.max(0.01, L), 0.05, 0.05);
+      b.rotation.y = ry;
+      gl.position.copy(b.position);
+      gl.scale.set(Math.max(0.01, L), 0.2, 0.2);
+      gl.rotation.y = ry;
+      b.visible = gl.visible = true;
     });
-    const e = pts[pts.length - 1];
-    this.spark.position.set(e[0], BEAMY, e[1]);
-    if (hit && !this.solved) this.ctx.net.event('city.church');
-    return hit;
+    this.sparks.forEach((m, i) => { const e = ends[i]; m.visible = !!e; if (e) m.position.set(e[0], BEAMY, e[1]); });
+    for (const g of this.gems) g.m.material = gems.has(`${g.i},${g.j}`) ? this.gemOn : this.gemM;
+    for (const k of gems) if (!this.litGems.has(k)) Audio.tone(1568, 0.25, 'sine', 0.05);
+    this.litGems = gems;
+    const lit = this.solved || cross;
+    this.crossM.emissiveIntensity = lit ? 2.4 : 0.15;
+    this.chalM.emissiveIntensity = chal ? 3 : 0.1;
+    const done = cross && (S.chal === null || chal) && gems.size === S.gem.length;
+    if (done && !this.solved && this.advanceT < 0) this.stageDone();
+  }
+
+  private stageDone(): void {
+    this.ctx.sfx('fix');
+    this.candles[this.stage].visible = true;
+    if (this.stage >= STAGES.length - 1) { this.ctx.net.event('city.church'); return; }
+    this.ctx.hud.toast(t('wb.stage', { n: this.stage + 1, total: STAGES.length }), true, 2600);
+    this.advanceT = 2.2;
   }
 
   private fwdPt(d: number): [number, number] {
     const p = this.ctx.player;
     return [p.pos.x - Math.sin(p.yaw) * d, p.pos.z - Math.cos(p.yaw) * d];
   }
-  private nearMirror(): Mirror | null {
+  private nearPiece(): Piece | null {
     const p = this.ctx.player.pos;
     if (this.held || !inChurch(p.x, p.z) || p.y > 2) return null;
-    let best: Mirror | null = null, bd = 1.6;
-    for (const m of this.mirrors) {
+    let best: Piece | null = null, bd = 1.6;
+    for (const m of this.pieces) {
       if (m.i < 0) continue;
       const d = Math.hypot(p.x - gx(m.i), p.z - gz(m.j));
       if (d < bd) { bd = d; best = m; }
@@ -234,14 +355,15 @@ export class ChurchPuzzle {
     return best;
   }
   private dropCell(): [number, number] | null {
+    const S = STAGES[this.stage];
     const f = this.fwdPt(1.4);
     const i = Math.round((f[0] - 13.6) / 1.3), j = Math.round((f[1] - 14.05) / 1.3);
     if (i < 0 || i >= NI || j < 0 || j >= NJ) return null;
     if (Math.hypot(gx(i) - f[0], gz(j) - f[1]) > 1.1) return null;
-    if (BLK.some(([a, b]) => a === i && b === j) || this.mirrors.some((m) => !m.held && m.i === i && m.j === j)) return null;
+    if (S.blk.some(([a, b]) => a === i && b === j) || S.gem.some(([a, b]) => a === i && b === j) || this.pieces.some((m) => !m.held && m.i === i && m.j === j)) return null;
     return [i, j];
   }
-  private pick(m: Mirror): void {
+  private pick(m: Piece): void {
     this.held = m;
     m.held = true;
     this.ctx.sfx('pickup');
@@ -257,17 +379,19 @@ export class ChurchPuzzle {
     this.push();
     this.drawBeam();
   }
-  private rotate(m: Mirror): void {
+  private rotate(m: Piece): void {
     m.s = 1 - m.s;
     this.ctx.sfx('card');
     if (!m.held) this.push();
     this.drawBeam();
   }
 
-  /** Dev panel: put the mirrors in the solved spots. */
+  /** Dev panel: solve the current stage. */
   devSolve(): void {
+    if (this.advanceT >= 0) { this.advanceT = 0.001; return; }
     this.held = null;
-    this.mirrors.forEach((m, k) => { [m.i, m.j, m.s] = SOL[k]; m.held = false; });
+    const S = STAGES[this.stage];
+    this.pieces.forEach((m, k) => { [m.i, m.j, m.s] = S.sol[k]; m.held = false; });
     this.push();
     this.drawBeam();
   }
@@ -280,20 +404,28 @@ export class ChurchPuzzle {
     this.ctx.hud.toast(t('wb.solved'), true, 4500);
     this.crossM.emissiveIntensity = 2.4;
     this.crossL.intensity = 6;
+    for (const c of this.candles) c.visible = true;
     this.heroState = 'descend';
     this.heroT = 0;
     this.heroShow(true);
   }
+  /** Mumble (a soft made-up language) instead of a beep: about one syllable per 4 letters. */
+  private say(text: string): void {
+    const now = performance.now();
+    if (now < this.talkUntil) return;
+    const len = Audio.babble(Math.max(4, Math.min(22, Math.round(text.length / 4.5))), 128, 0.045);
+    this.talkUntil = now + len * 1000;
+    this.hero.act('wave', Math.max(1.2, len));
+  }
   private talk(): void {
-    this.ctx.sfx('blip');
     const lines = ['wb.t1', 'wb.t2', 'wb.t3'] as const;
     if (!this.ctx.flag('city.web')) {
-      if (this.talkI < lines.length) { this.ctx.hud.toast('🕸 ' + t(lines[this.talkI]), false, 5200); this.talkI++; if (this.talkI < lines.length) return; }
+      if (this.talkI < lines.length) { const tx = t(lines[this.talkI]); this.say(tx); this.ctx.hud.toast('🕸 ' + tx, false, 5200); this.talkI++; if (this.talkI < lines.length) return; }
       this.giveWeb();
       this.heroState = 'leave';
       this.heroT = 0;
       this.talkI = 0;
-    } else this.ctx.hud.toast('🕸 ' + t('wb.again'), false, 3500);
+    } else { this.say(t('wb.again')); this.ctx.hud.toast('🕸 ' + t('wb.again'), false, 3500); }
   }
   private heroShow(v: boolean): void {
     this.hero.root.visible = this.strand.visible = v;
@@ -306,10 +438,22 @@ export class ChurchPuzzle {
   }
 
   update(dt: number, time: number): void {
-    // carried mirror floats in front of the player
+    // next stage after a short pause (whoever solved it sends the new layout)
+    if (this.advanceT >= 0) {
+      this.advanceT -= dt;
+      if (this.advanceT < 0) {
+        const st = Math.min(STAGES.length - 1, this.stage + 1);
+        this.load({ st, p: STAGES[st].pieces.map(([, i, j, r]) => [i, j, r]) });
+        this.push();
+        this.ctx.sfx('whoosh');
+        this.ctx.hud.toast(t(st === 1 ? 'wb.goal1' : 'wb.goal2'), true, 6000);
+      }
+    }
+    for (const g of this.gems) { g.m.rotation.y = time * 1.4; g.m.position.y = BEAMY + Math.sin(time * 2 + g.i) * 0.05; }
+    // carried piece floats in front of the player
     const p = this.ctx.player;
     if (this.held && (!inChurch(p.pos.x, p.pos.z) || p.pos.y > 2)) { this.held.held = false; this.held = null; this.applyShared(); this.push(); }
-    for (const m of this.mirrors) {
+    for (const m of this.pieces) {
       const tg = m.s ? Math.PI / 4 : -Math.PI / 4;
       m.ry += (tg - m.ry) * Math.min(1, dt * 10);
       m.rot.rotation.y = m.ry;
@@ -329,9 +473,9 @@ export class ChurchPuzzle {
         m.g.position.y += (0 - m.g.position.y) * k;
         m.g.rotation.y *= 1 - k;
       }
-      (m.ring.material as THREE.MeshBasicMaterial).opacity = this.nearMirror() === m ? 0.6 : 0;
+      (m.ring.material as THREE.MeshBasicMaterial).opacity = this.nearPiece() === m ? 0.6 : 0;
     }
-    const near = this.nearMirror();
+    const near = this.nearPiece();
     if (this.held) {
       const c = this.dropCell();
       this.hint.visible = !!c;
@@ -364,6 +508,6 @@ export class ChurchPuzzle {
   dispose(): void {
     this.offs.forEach((f) => f());
     this.hero.dispose();
-    EXTRA_SOLIDS.length = 0;
+    EXTRA_SOLIDS.length = this.extra0;
   }
 }

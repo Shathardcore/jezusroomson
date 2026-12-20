@@ -121,9 +121,15 @@ a.btn { text-decoration: none; display: inline-block; color: var(--muted); }
 #inv { position: absolute; right: 16px; bottom: 16px; padding: 8px 12px; border-radius: 14px; background: var(--bg); border: 1px solid var(--stroke); font-size: 24px; letter-spacing: 4px; }
 body.touch #inv { bottom: auto; top: 124px; }
 #compass { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); display: grid; justify-items: center; gap: 2px; text-shadow: 0 2px 6px #000; }
-#compass i { font-style: normal; font-size: 30px; color: var(--gold); display: block; transition: transform .1s linear; }
+#compass i { font-style: normal; font-size: 64px; line-height: 1; color: var(--gold); display: block; transition: transform .1s linear; filter: drop-shadow(0 0 10px rgba(255,210,74,.55)) drop-shadow(0 3px 4px #000); -webkit-text-stroke: 2px #2a1a08; }
 #compass i { rotate: -90deg; }
-#compass span { font-size: 13px; color: var(--muted); }
+#compass span { font-size: 15px; font-weight: 700; color: #f1ecf8; background: rgba(15,12,25,.55); padding: 2px 10px; border-radius: 10px; }
+.cargauge { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); width: 220px; display: none; gap: 4px; pointer-events: none; }
+.cargauge.on { display: grid; }
+.cargauge div { height: 8px; border-radius: 5px; background: rgba(15,12,25,.6); overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.12); }
+.cargauge b { display: block; height: 100%; width: 100%; background: #5be3a8; transition: width .15s; }
+.cargauge .n { height: 5px; }
+.cargauge .n b { background: linear-gradient(90deg, #3a8aff, #8ae0ff); }
 
 /* ---- classic wordmark ---- */
 .jzl { --s: 1; font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-weight: 800; font-size: calc(var(--s) * clamp(40px, 8.4vw, 96px)); line-height: .9; letter-spacing: -.055em; user-select: none; display: inline-block; padding: .32em .18em .14em; transform: rotate(-3deg); filter: drop-shadow(0 .18em .22em rgba(0,0,0,.55)); animation: jzF 5s ease-in-out infinite; }
@@ -537,3 +543,10 @@ body.touch #inv { bottom: auto; top: 124px; }
 .gh-scope::after { content: ''; position: absolute; left: 50%; top: 50%; width: 56vmin; height: 56vmin; transform: translate(-50%, -50%); background: linear-gradient(transparent calc(50% - .5px), rgba(255,90,58,.8) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)), linear-gradient(90deg, transparent calc(50% - .5px), rgba(255,90,58,.8) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)); }
 .gh-scope.on { opacity: 1; }
 body.touch .gh-ammo { bottom: 200px; }
+/* dog-people ambush score + combo (city) */
+.dogcombo { position: absolute; right: 26px; top: 120px; display: none; text-align: right; pointer-events: none; text-shadow: 0 3px 8px #000; }
+.dogcombo.on { display: grid; }
+.dogcombo b { font: 800 54px/1 'Bricolage Grotesque', system-ui, sans-serif; color: #ff5a5a; }
+.dogcombo span { font-size: 16px; font-weight: 700; color: #ffd24a; }
+.dogcombo.pop b { animation: dcPop .28s ease-out; }
+@keyframes dcPop { 0% { transform: scale(1.45); color: #fff; } 100% { transform: scale(1); } }

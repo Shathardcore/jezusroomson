@@ -11,11 +11,14 @@
 import * as THREE from 'three';
 import { Audio } from '@/engine/Audio';
 import type { WorldContext } from '@/game/types';
+import type { Avatar } from '@/game/Avatar';
+import { B } from '@/game/body';
 import { cityGround, cityHitY, solidsAround } from './gen';
 import { inChurch } from './church';
 
 type Mode = 'none' | 'swing' | 'air' | 'mantle';
 const G = 22;
+const WING_TRIS = 6;
 const UP = new THREE.Vector3(0, 1, 0);
 
 export class WebSwing {
@@ -41,6 +44,9 @@ export class WebSwing {
   private shakeT = 0;
   private held = false;
   private glide = false;
+  private wing: THREE.Mesh;
+  private wingK = 0;
+  private bank = 0;
   /** total airborne time of the current trip (for races / feel) */
   airTime = 0;
   /** extra hook: the race module wants to know ring passes */
@@ -51,7 +57,18 @@ export class WebSwing {
     this.rope.visible = false;
     this.rope.frustumCulled = false;
     root.add(this.rope);
-    this.ret = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.5, 24), new THREE.MeshBasicMaterial({ color: 0x7aff5a, transparent: true, opacity: 0.85, depthTest: false, side: THREE.DoubleSide, toneMapped: false }));
+    // flying-squirrel suit: membranes arm↔leg on each side and between the legs, rebuilt from the bones
+    const wg = new THREE.BufferGeometry();
+    wg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(WING_TRIS * 9), 3));
+    this.wing = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: 0x23262f, roughness: 0.7, side: THREE.DoubleSide, transparent: true, opacity: 0.92, emissive: 0x7aff5a, emissiveIntensity: 0.04 }));
+    this.wing.frustumCulled = false;
+    this.wing.visible = false;
+    root.add(this.wing);
+    // anchor marker: a small pulsing white dot (with a faint halo), red flash when nothing to grab
+    this.ret = new THREE.Mesh(new THREE.CircleGeometry(0.11, 20), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide, toneMapped: false }));
+    const halo = new THREE.Mesh(new THREE.RingGeometry(0.13, 0.2, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, depthTest: false, side: THREE.DoubleSide, toneMapped: false }));
+    halo.renderOrder = 999;
+    this.ret.add(halo);
     this.ret.renderOrder = 999;
     this.ret.visible = false;
     root.add(this.ret);
@@ -172,6 +189,8 @@ export class WebSwing {
     this.mant = null;
     this.rope.visible = false;
     this.glide = false;
+    this.wing.visible = false;
+    this.wingK = 0;
     pl.mount = '';
     const a = pl.avatar;
     a.state.pose = null;
@@ -200,8 +219,13 @@ export class WebSwing {
       const at = this.aim ?? this.eye().addScaledVector(this.dir(), 8);
       this.ret.position.copy(at);
       this.ret.lookAt(this.ctx.engine.camera.position);
-      this.ret.scale.setScalar(0.8 + at.distanceTo(this.ctx.engine.camera.position) * 0.035);
-      (this.ret.material as THREE.MeshBasicMaterial).color.setHex(this.badT > 0 && !this.aim ? 0xff4a4a : 0x7aff5a);
+      const pulse = 1 + Math.sin(performance.now() * 0.009) * 0.18;
+      this.ret.scale.setScalar((0.7 + at.distanceTo(this.ctx.engine.camera.position) * 0.03) * pulse);
+      const bad = this.badT > 0 && !this.aim;
+      (this.ret.material as THREE.MeshBasicMaterial).color.setHex(bad ? 0xff4a4a : 0xffffff);
+      const hm = (this.ret.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial;
+      hm.color.setHex(bad ? 0xff4a4a : 0xffffff);
+      hm.opacity = 0.42 - (pulse - 1) * 0.9;
     }
     if (this.mode === 'none') return false;
 
@@ -397,13 +421,20 @@ export class WebSwing {
       q.premultiply(tilt);
     } else if (this.mode === 'air' && this.glide) {
       a.state.pose = 'glide';
-      q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.15));
+      // belly down, nose a bit lower when diving, banking into turns, a small flutter
+      const dive = THREE.MathUtils.clamp(-this.V.y * 0.03, -0.15, 0.25);
+      const yawRate = this.lastFace === null ? 0 : Math.atan2(Math.sin(face - this.lastFace), Math.cos(face - this.lastFace)) / Math.max(dt, 1e-3);
+      this.bank += (THREE.MathUtils.clamp(-yawRate * 0.35, -0.6, 0.6) - this.bank) * Math.min(1, dt * 4);
+      q.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.42 - dive, 0, this.bank + Math.sin(this.airTime * 7) * 0.03, 'XZY')));
     } else a.state.pose = null;
+    this.lastFace = face;
     a.root.quaternion.slerp(q, Math.min(1, dt * 10));
     a.update(dt);
+    this.wingK += ((a.state.pose === 'glide' ? 1 : 0) - this.wingK) * Math.min(1, dt * 8);
+    this.drawWing(a);
     // the line from the raised hand to the anchor (it flies out first)
     if (this.mode === 'swing') {
-      const hand = new THREE.Vector3(0.18, 1.95, 0).applyQuaternion(a.root.quaternion).add(a.root.position);
+      const hand = a.handWorld(true, new THREE.Vector3());
       const tip = this.attached ? this.A : hand.clone().lerp(this.A, Math.min(1, this.t / 0.075));
       const len = hand.distanceTo(tip);
       this.rope.position.copy(hand);
@@ -411,6 +442,29 @@ export class WebSwing {
       this.rope.quaternion.setFromUnitVectors(UP, tip.clone().sub(hand).normalize());
       this.rope.visible = true;
     } else this.rope.visible = false;
+  }
+
+  private lastFace: number | null = null;
+  private wv = Array.from({ length: 9 }, () => new THREE.Vector3());
+  /** Rebuild the suit membranes from the bones; they fold away (shrink to the body) when not gliding. */
+  private drawWing(a: Avatar): void {
+    this.wing.visible = this.wingK > 0.02;
+    if (!this.wing.visible) return;
+    a.root.updateMatrixWorld(true);
+    const [shL, hdL, shR, hdR, hip, thL, ftL, thR, ftR] = this.wv;
+    a.boneWorld(B.shL, shL); a.boneWorld(B.handL, hdL); a.boneWorld(B.shR, shR); a.boneWorld(B.handR, hdR);
+    a.boneWorld(B.hips, hip); a.boneWorld(B.thighL, thL); a.boneWorld(B.footL, ftL); a.boneWorld(B.thighR, thR); a.boneWorld(B.footR, ftR);
+    const k = this.wingK;
+    // folded: hands and feet pulled in towards the body
+    hdL.lerp(shL, 1 - k); hdR.lerp(shR, 1 - k); ftL.lerp(thL, 1 - k); ftR.lerp(thR, 1 - k);
+    const pos = this.wing.geometry.getAttribute('position') as THREE.BufferAttribute;
+    let i = 0;
+    const tri = (p: THREE.Vector3, q: THREE.Vector3, r: THREE.Vector3) => { for (const v of [p, q, r]) pos.setXYZ(i++, v.x, v.y, v.z); };
+    tri(shL, hdL, ftL); tri(shL, ftL, thL);
+    tri(shR, hdR, ftR); tri(shR, ftR, thR);
+    tri(thL, ftL, ftR); tri(thL, ftR, thR);
+    pos.needsUpdate = true;
+    this.wing.geometry.computeVertexNormals();
   }
 
   private camera(dt: number): void {

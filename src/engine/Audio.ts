@@ -46,6 +46,22 @@ function osc(type: Osc, f1: number, f2: number, dur: number, g0: number, delay =
   o.stop(t + dur + 0.05);
 }
 
+/** Noise burst into a given node (for voices). */
+function nzTo(dst: AudioNode, dur: number, type: BiquadFilterType, f: number, q: number, g0: number, at: number) {
+  if (!ctx) return;
+  const s = ctx.createBufferSource();
+  s.buffer = noise;
+  const fl = ctx.createBiquadFilter();
+  fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(g0, Math.max(at, ctx.currentTime));
+  g.gain.exponentialRampToValueAtTime(0.0001, Math.max(at, ctx.currentTime) + dur);
+  s.connect(fl).connect(g).connect(dst);
+  s.start(Math.max(at, ctx.currentTime), Math.random());
+  s.stop(Math.max(at, ctx.currentTime) + dur + 0.02);
+}
+let hornNode: { g: GainNode; o: OscillatorNode[] } | null = null;
+
 const SFX = {
   step: () => { nz(0.09, 'lowpass', 900, 0.7, 0.22); osc('triangle', 92, 58, 0.07, 0.035); },
   jump: () => { osc('sine', 260, 520, 0.16, 0.18); nz(0.1, 'highpass', 1200, 0.5, 0.05); },
@@ -238,6 +254,96 @@ export const Audio = {
       l.g.disconnect();
     }
     loops.clear();
+    if (hornNode) { try { hornNode.o.forEach((o) => o.stop()); } catch { /* stopped */ } hornNode = null; }
+  },
+  /**
+   * Car horn while held: two buzzy disc-horn tones (≈ 410 + 515 Hz) through a soft clipper and the
+   * horn's resonance. `on` false fades it out. `far` 0..1 makes it quieter (someone else's car).
+   */
+  horn(on: boolean, far = 0): void {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    if (!hornNode) {
+      if (!on) return;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      const sh = ctx.createWaveShaper();
+      const cur = new Float32Array(256);
+      for (let i = 0; i < 256; i++) { const x = (i / 255) * 2 - 1; cur[i] = Math.tanh(x * 3.2); }
+      sh.curve = cur;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'peaking'; bp.frequency.value = 1900; bp.Q.value = 1.2; bp.gain.value = 9;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 4200; lp.Q.value = 0.7;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = 280;
+      const pre = ctx.createGain();
+      pre.gain.value = 0.55;
+      pre.connect(sh).connect(hp).connect(bp).connect(lp).connect(g).connect(sfxBus);
+      const o: OscillatorNode[] = [];
+      for (const [f, a] of [[412, 0.6], [517, 0.5], [824, 0.12]] as const) {
+        const os = ctx.createOscillator();
+        os.type = 'square';
+        os.frequency.value = f;
+        const og = ctx.createGain();
+        og.gain.value = a;
+        os.connect(og).connect(pre);
+        os.start();
+        o.push(os);
+      }
+      hornNode = { g, o };
+    }
+    const lvl = on ? 0.085 * (1 - far * 0.85) : 0;
+    hornNode.g.gain.cancelScheduledValues(t);
+    hornNode.g.gain.setTargetAtTime(lvl, t, on ? 0.012 : 0.04);
+    // a real horn sags a little in pitch when it starts
+    if (on) for (const [i, os] of hornNode.o.entries()) { const f = [412, 517, 824][i]; os.frequency.setValueAtTime(f * 0.97, t); os.frequency.setTargetAtTime(f, t, 0.05); }
+  },
+  /**
+   * Soft gibberish speech (Sims-like mumble): `n` syllables of formant-filtered voice at `pitch` Hz.
+   * Returns its length in seconds. Quiet on purpose: it sits under the music like a voice in a game.
+   */
+  babble(n: number, pitch = 190, gain = 0.05, seed = Math.random() * 1e6): number {
+    if (!ctx) return 0;
+    let r = seed % 2147483647 || 1;
+    const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+    const V: [number, number][] = [[750, 1150], [420, 2100], [300, 2500], [520, 880], [360, 760], [640, 1600]];
+    let t = ctx.currentTime + 0.02;
+    const out = ctx.createGain();
+    out.gain.value = gain;
+    out.connect(sfxBus);
+    const t0 = t;
+    for (let i = 0; i < n; i++) {
+      const dur = 0.085 + rnd() * 0.11;
+      const [f1, f2] = V[(rnd() * V.length) | 0];
+      // intonation: a lilt that falls towards the end of the phrase, questions rise
+      const f0 = pitch * (1 + (rnd() - 0.5) * 0.22) * (i === n - 1 ? (rnd() < 0.4 ? 1.18 : 0.86) : 1);
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.linearRampToValueAtTime(f0 * (0.92 + rnd() * 0.14), t + dur);
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.exponentialRampToValueAtTime(1, t + 0.018);
+      env.gain.setValueAtTime(1, t + dur * 0.65);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      const a = ctx.createBiquadFilter(), b = ctx.createBiquadFilter();
+      a.type = b.type = 'bandpass';
+      a.frequency.value = f1; a.Q.value = 6;
+      b.frequency.value = f2; b.Q.value = 9;
+      const bg = ctx.createGain();
+      bg.gain.value = 0.55;
+      o.connect(env);
+      env.connect(a).connect(out);
+      env.connect(b).connect(bg).connect(out);
+      o.start(t);
+      o.stop(t + dur + 0.02);
+      // consonant: a short breathy click before some syllables
+      if (rnd() < 0.55) nzTo(out, 0.035, 'bandpass', 2600 + rnd() * 2600, 1.4, 0.5, t - 0.01);
+      t += dur + (rnd() < 0.18 ? 0.12 + rnd() * 0.1 : 0.012);
+    }
+    setTimeout(() => out.disconnect(), (t - t0 + 0.5) * 1000);
+    return t - t0;
   },
   get musicBus() {
     return musicBus;

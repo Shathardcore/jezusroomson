@@ -31,6 +31,8 @@ insert into jr_rules (src, fam, amount, bonus, cap_n, gap_s, max_score) values
   ('race.web.fin', 'race', 6, 0, 4, 60, null),
   ('city.cleared', 'city', 150, 0, 1, 60, null),
   ('city.church', 'city', 100, 0, 1, 60, null),
+  ('city.taxi', 'city', 12, 0, 12, 40, null),
+  ('rec.dogs', 'rec', 10, 45, 12, 30, 400),
   ('daily.0', 'daily', 60, 0, 1, 0, null),
   ('daily.1', 'daily', 80, 0, 1, 0, null),
   ('daily.2', 'daily', 100, 0, 1, 0, null),

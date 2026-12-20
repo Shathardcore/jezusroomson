@@ -34,17 +34,17 @@ export interface VDef {
 const S = (x: number, y: number, z: number, pet = false): Seat => ({ x, y, z, pet });
 export const VDEFS: Record<VKind, VDef> = {
   sedan: { len: 4.2, wid: 1.84, mass: 1.3, max: 27, acc: 11, brake: 22, wb: 2.6, steer: 0.6, grip: 9, hp: 100, freq: 4, cam: 8.5,
-    seats: [S(-0.4, 0.42, 0.1), S(0.4, 0.42, 0.1), S(-0.42, 0.5, 1.0), S(0.42, 0.5, 1.0), S(0, 0.7, 1.05, true)] },
+    seats: [S(-0.4, 0.17, 0.1), S(0.4, 0.17, 0.1), S(-0.42, 0.22, 1.0), S(0.42, 0.22, 1.0), S(0, 0.7, 1.05, true)] },
   hatch: { len: 3.2, wid: 1.7, mass: 1.0, max: 24, acc: 12, brake: 22, wb: 2.0, steer: 0.62, grip: 10, hp: 80, freq: 3, cam: 7.5,
-    seats: [S(-0.38, 0.4, -0.05), S(0.38, 0.4, -0.05), S(0, 0.66, 0.85, true)] },
+    seats: [S(-0.38, 0.15, -0.05), S(0.38, 0.15, -0.05), S(0, 0.66, 0.85, true)] },
   taxi: { len: 4.2, wid: 1.84, mass: 1.3, max: 26, acc: 11, brake: 22, wb: 2.6, steer: 0.6, grip: 9, hp: 100, freq: 2, cam: 8.5,
-    seats: [S(-0.4, 0.42, 0.1), S(0.4, 0.42, 0.1), S(-0.42, 0.5, 1.0), S(0.42, 0.5, 1.0), S(0, 0.7, 1.05, true)] },
+    seats: [S(-0.4, 0.17, 0.1), S(0.4, 0.17, 0.1), S(-0.42, 0.22, 1.0), S(0.42, 0.22, 1.0), S(0, 0.7, 1.05, true)] },
   sport: { len: 4.3, wid: 1.9, mass: 1.2, max: 36, acc: 16, brake: 26, wb: 2.7, steer: 0.55, grip: 11, hp: 90, freq: 0.6, cam: 8,
-    seats: [S(-0.4, 0.3, 0.25), S(0.4, 0.3, 0.25), S(0, 0.5, 1.15, true)] },
+    seats: [S(-0.4, 0.1, 0.25), S(0.4, 0.1, 0.25), S(0, 0.5, 1.15, true)] },
   van: { len: 4.6, wid: 1.96, mass: 2.0, max: 22, acc: 8, brake: 18, wb: 2.9, steer: 0.58, grip: 8, hp: 140, freq: 1.5, cam: 9.5,
-    seats: [S(-0.45, 0.62, -1.05), S(0.45, 0.62, -1.05), S(-0.5, 0.62, 0.3), S(0.5, 0.62, 0.3), S(-0.5, 0.62, 1.3), S(0.5, 0.62, 1.3), S(0, 0.75, 1.6, true)] },
+    seats: [S(-0.45, 0.5, -1.05), S(0.45, 0.5, -1.05), S(-0.5, 0.5, 0.3), S(0.5, 0.5, 0.3), S(-0.5, 0.5, 1.3), S(0.5, 0.5, 1.3), S(0, 0.75, 1.6, true)] },
   pickup: { len: 4.6, wid: 1.9, mass: 1.8, max: 25, acc: 10, brake: 20, wb: 2.9, steer: 0.58, grip: 8.5, hp: 130, freq: 1.5, cam: 9,
-    seats: [S(-0.42, 0.55, -0.45), S(0.42, 0.55, -0.45), S(-0.5, 0.82, 1.2), S(0.5, 0.82, 1.2), S(0, 0.95, 1.9, true)] },
+    seats: [S(-0.42, 0.36, -0.45), S(0.42, 0.36, -0.45), S(-0.5, 0.82, 1.2), S(0.5, 0.82, 1.2), S(0, 0.95, 1.9, true)] },
   bus: { len: 8.8, wid: 2.4, mass: 5, max: 18, acc: 5.5, brake: 14, wb: 5.4, steer: 0.62, grip: 7, hp: 260, freq: 0.8, cam: 13,
     seats: [S(-0.7, 0.95, -3.35), S(-0.6, 0.95, -1.6), S(0.6, 0.95, -1.6), S(-0.6, 0.95, -0.2), S(0.6, 0.95, -0.2), S(-0.6, 0.95, 1.2), S(0.6, 0.95, 1.2), S(-0.6, 0.95, 2.6), S(0.6, 0.95, 2.6), S(0, 1.1, 3.5, true)] },
 };
@@ -76,7 +76,13 @@ const rimM = mat(0xb8bcc8, { metalness: 0.9, roughness: 0.3 });
 export const charM = mat(0x1a1614, { roughness: 1, metalness: 0.2 });
 
 /** Paint is shared per colour (cached), so 20 cars of 10 colours cost 10 materials. */
-const paintOf = (c: number) => mat(c, { roughness: 0.28, metalness: 0.5, physical: true, clearcoat: 1, clearcoatRoughness: 0.12 } as never);
+const paintOf = (c: number) => {
+  // light paints (white, silver, yellow) blew out under the sun + bloom: keep them satin, not mirror
+  const l = new THREE.Color(c).getHSL({ h: 0, s: 0, l: 0 }).l;
+  return l > 0.55
+    ? mat(c, { roughness: 0.5, metalness: 0.12, physical: true, clearcoat: 0.35, clearcoatRoughness: 0.35 } as never)
+    : mat(c, { roughness: 0.28, metalness: 0.5, physical: true, clearcoat: 1, clearcoatRoughness: 0.12 } as never);
+};
 
 /** Rim materials (tuning garage). */
 const RIM_M: Record<Rim, THREE.Material> = {
@@ -117,24 +123,29 @@ export function buildVehicle(kind: VKind, color: number, rim: Rim = 'steel'): VM
     case 'sedan':
     case 'taxi':
       box(W, 0.55, L - 0.1, paint, { ...P, y: 0.62 }, 0.18);
-      cabin(1.5, 0.5, 2.0, 1.13, 0.25);
+      cabin(1.5, 0.62, 2.0, 1.2, 0.25);
       box(1.5, 0.35, 0.6, seatM, { ...P, y: 0.95, z: 0.85 }, 0.08);
       bumpers(0.45); lights(0.72, 0.6);
       if (kind === 'taxi') {
         box(1.86, 0.1, 3.0, trimM, { ...P, y: 0.72 });
-        box(0.55, 0.2, 0.26, mat(0xffffff, { emissive: 0xfff0c0, emissiveIntensity: 1.2 }), { ...P, y: 1.55, z: 0.25 }, 0.05);
+        box(0.55, 0.2, 0.26, mat(0xffffff, { emissive: 0xfff0c0, emissiveIntensity: 1.2 }), { ...P, y: 1.66, z: 0.25 }, 0.05);
       }
       break;
     case 'hatch':
       box(W, 0.55, L - 0.1, paint, { ...P, y: 0.6 }, 0.18);
-      cabin(1.42, 0.55, 1.7, 1.13, 0.25);
+      cabin(1.42, 0.64, 1.7, 1.2, 0.25);
       bumpers(0.42); lights(0.68, 0.56);
       wr = 0.33; wz = [-1.0, 1.0];
       break;
     case 'sport':
       box(W, 0.42, L - 0.1, paint, { ...P, y: 0.48 }, 0.16);
       box(W - 0.1, 0.12, 1.3, paint, { ...P, y: 0.74, z: -1.3 }, 0.05);
-      cabin(1.46, 0.36, 1.55, 0.88, 0.35);
+      // open top (a convertible: big cartoon heads fit, and it reads as the fun car)
+      glass.push(box(1.5, 0.36, 0.06, glassM, { ...P, y: 0.9, z: -0.42, rx: 0.5, shadow: false }, 0.03));
+      box(1.56, 0.06, 0.08, paint, { ...P, y: 1.07, z: -0.33 });
+      box(1.5, 0.3, 0.12, seatM, { ...P, y: 0.82, z: 0.75 }, 0.05);
+      for (const s of [-1, 1]) box(0.1, 0.4, 0.1, trimM, { ...P, x: s * 0.62, y: 0.92, z: 0.85 });
+      box(1.34, 0.1, 0.1, trimM, { ...P, y: 1.12, z: 0.85 });
       box(1.7, 0.06, 0.34, trimM, { ...P, y: 1.02, z: 1.95 });
       for (const s of [-1, 1]) box(0.06, 0.28, 0.12, trimM, { ...P, x: s * 0.7, y: 0.86, z: 1.95 });
       for (const s of [-1, 1]) box(0.05, 0.04, L - 0.8, mat(0xffffff, { roughness: 0.4 }), { ...P, x: s * 0.25, y: 0.7, z: 0 });
@@ -151,10 +162,10 @@ export function buildVehicle(kind: VKind, color: number, rim: Rim = 'steel'): VM
       break;
     case 'pickup':
       box(W, 0.6, L - 0.1, paint, { ...P, y: 0.7 }, 0.14);
-      box(1.7, 0.66, 1.5, paint, { ...P, y: 1.32, z: -0.5 }, 0.1);
-      glass.push(box(1.5, 0.46, 0.06, darkGlass, { ...P, y: 1.36, z: -1.26, shadow: false }));
+      box(1.7, 0.84, 1.5, paint, { ...P, y: 1.41, z: -0.5 }, 0.1);
+      glass.push(box(1.5, 0.56, 0.06, darkGlass, { ...P, y: 1.45, z: -1.26, shadow: false }));
       for (const s of [-1, 1]) {
-        glass.push(box(0.06, 0.4, 0.9, darkGlass, { ...P, x: s * 0.86, y: 1.38, z: -0.5, shadow: false }));
+        glass.push(box(0.06, 0.5, 0.9, darkGlass, { ...P, x: s * 0.86, y: 1.47, z: -0.5, shadow: false }));
         box(0.08, 0.34, 1.9, paint, { ...P, x: s * 0.9, y: 1.15, z: 1.25 });
       }
       box(W, 0.34, 0.08, paint, { ...P, y: 1.15, z: L / 2 - 0.08 });
@@ -242,10 +253,23 @@ export class Vehicle {
   /** this is one of my bought cars (tuning applies, it never despawns) */
   own = false;
 
+  /** 0..1: how much the car is sliding sideways on purpose (handbrake drift), recovers after release */
+  drift = 0;
+  private ends0: [THREE.Vector3, THREE.Euler][] = [];
+
   constructor(readonly kind: VKind, readonly color: number, readonly mesh: VMesh) {
     this.def = VDEFS[kind];
     this.hp = this.def.hp;
     this.circles = circlesOf(this.def);
+    for (const o of [...mesh.ends[0], ...mesh.ends[1]]) this.ends0.push([o.position.clone(), o.rotation.clone()]);
+  }
+
+  /** Repair station: full health, crumpled ends straightened (a burnt wreck stays a wreck). */
+  repair(): boolean {
+    if (this.wrecked || this.hp >= this.def.hp) return false;
+    this.hp = this.def.hp;
+    [...this.mesh.ends[0], ...this.mesh.ends[1]].forEach((o, i) => { o.position.copy(this.ends0[i][0]); o.rotation.copy(this.ends0[i][1]); });
+    return true;
   }
 
   get mass(): number { return this.def.mass; }
@@ -269,15 +293,20 @@ export class Vehicle {
     if (throttle > 0) f += (f < -0.5 ? d.brake : d.acc * this.power * (this.nitro > 0 ? 1.6 : 1) * Math.max(0, 1 - Math.max(0, f) / top)) * throttle * dt;
     else if (throttle < 0) f += (f > 0.5 ? -d.brake : -d.acc * 0.6 * (f > -9 ? 1 : 0)) * -throttle * dt;
     else f -= Math.sign(f) * Math.min(Math.abs(f), 2.4 * dt);
-    if (handbrake) f -= Math.sign(f) * Math.min(Math.abs(f), 8 * dt);
+    // handbrake: a drift, not a stop. With throttle held the car keeps most of its speed while sliding.
+    const sliding = handbrake && Math.abs(f) > 6;
+    this.drift = sliding ? Math.min(1, this.drift + dt * 4) : Math.max(0, this.drift - dt * (throttle > 0 ? 1.1 : 2.2));
+    if (handbrake) f -= Math.sign(f) * Math.min(Math.abs(f), (throttle > 0 ? 2.2 : 7) * dt);
     if (f > top) f += (top - f) * Math.min(1, dt * 2);
     // steering: less lock at speed so the car stays controllable
     const lock = d.steer / (1 + Math.max(0, Math.abs(f) - 8) * 0.035);
     this.steer += (steerIn * lock - this.steer) * Math.min(1, dt * 7);
-    const grip = (handbrake ? 1.4 : d.grip * this.gripK) * (this.stun > 0 ? 0.35 : 1);
+    const grip = THREE.MathUtils.lerp(d.grip * this.gripK, 1.5, this.drift) * (this.stun > 0 ? 0.35 : 1);
     l *= Math.exp(-dt * grip);
+    // part of the lost sideways speed turns into forward speed while drifting (you exit the corner fast)
+    if (this.drift > 0 && throttle > 0) f += Math.min(Math.abs(l) * 0.8 * dt, 3 * dt) * Math.sign(f || 1);
     this.slip = Math.abs(l);
-    const want = (f / d.wb) * Math.tan(this.steer) * (handbrake ? 1.45 : 1) * (0.85 + this.gripK * 0.15);
+    const want = (f / d.wb) * Math.tan(this.steer) * (1 + this.drift * 0.7) * (0.85 + this.gripK * 0.15);
     this.yawV += (want - this.yawV) * Math.min(1, dt * (this.stun > 0 ? 1.5 : 9));
     this.vx = fx * f + rx * l;
     this.vz = fz * f + rz * l;

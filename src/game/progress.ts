@@ -48,6 +48,7 @@ export const RECORDS: RecordDef[] = [
   { id: 'mine', name: 'pr.r.mine', icon: '⛏', value: rec('rec.mine'), unit: 'pr.u.pts', quick: { world: 'nether', unlocked: () => Save.get('rec.mine', 0) > 0 } },
   { id: 'bsnake', name: 'pr.r.bsnake', icon: '🐙', value: rec('rec.bsnake'), unit: 'pr.u.pts' },
   { id: 'snakeland', name: 'pr.r.snakeland', icon: '🌋', value: rec('rec.snakeland'), unit: 'pr.u.pts', quick: { world: 'room', unlocked: () => Save.get('rec.snakeland', 0) > 0 } },
+  { id: 'dogs', name: 'pr.r.dogs', icon: '🐕', value: rec('rec.dogs'), unit: 'pr.u.pts' },
   { id: 't21', name: 'pr.r.t21', icon: '🃏', value: rec('rec.t21.wins'), unit: 'pr.u.wins' },
   { id: 'tea', name: 'pr.r.tea', icon: '🫖', value: rec('rec.tea.wins'), unit: 'pr.u.wins' },
   ...([['kv', 'rc.kv', 24, 29, 36], ['big', 'rc.big', 50, 58, 70], ['air', 'rc.air', 42, 50, 62], ['web', 'rc.web', 80, 95, 110]] as const).map(([id, name, g, sv, b]): RecordDef => ({
@@ -65,6 +66,7 @@ export const ACHIEVEMENTS: AchDef[] = [
   { flag: 'room.portalLit', icon: '🔥', name: 'pr.a.portal', desc: 'pr.a.portal.d', secret: true },
   { flag: 'city.cleared', icon: '🏙', name: 'pr.a.city', desc: 'pr.a.city.d' },
   { flag: 'city.church', icon: '✝', name: 'pr.a.church', desc: 'pr.a.church.d' },
+  { flag: 'ach.dogs25', icon: '🐕', name: 'pr.a.dogs25', desc: 'pr.a.dogs25.d' },
   { flag: 'ach.race', icon: '🏁', name: 'pr.a.race', desc: 'pr.a.race.d' },
   { flag: 'ach.ghast', icon: '👻', name: 'ne.ghastAch', desc: 'pr.a.ghast.d', secret: true },
   { flag: 'story.dog', icon: '🐕', name: 'pr.a.dog', desc: 'pr.a.dog.d', secret: true },

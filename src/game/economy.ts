@@ -30,6 +30,8 @@ export const SOURCES: Source[] = [
   ...race('kv', 18), ...race('big', 40), ...race('air', 32), ...race('web', 60),
   { src: 'city.cleared', fam: 'city', amount: 150, cap: 1, gap: 60 },
   { src: 'city.church', fam: 'city', amount: 100, cap: 1, gap: 60 },
+  { src: 'city.taxi', fam: 'city', amount: 12, cap: 12, gap: 40 },
+  rec('dogs', 400, 30),
   { src: 'daily.0', fam: 'daily', amount: 60, cap: 1, gap: 0 },
   { src: 'daily.1', fam: 'daily', amount: 80, cap: 1, gap: 0 },
   { src: 'daily.2', fam: 'daily', amount: 100, cap: 1, gap: 0 },

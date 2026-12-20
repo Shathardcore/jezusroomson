@@ -15,9 +15,11 @@ import { CELL, bld } from './gen';
 interface Deb { g: THREE.Group; type: Brk['type']; th: number; w: number; ax: THREE.Vector3; dx: number; dz: number; sl: number; life: number; age: number; lamp?: THREE.Mesh; spray?: number; x: number; z: number }
 interface Win { m: THREE.Mesh; key: string; x: number; z: number }
 
-const RAD: Record<Brk['type'], number> = { t: 0.38, l: 0.22, u: 0.55, n: 0.8, h: 0.25, b: 0.35 };
-const SLOW: Record<Brk['type'], number> = { t: 0.7, l: 0.84, u: 0.95, n: 0.9, h: 0.88, b: 0.96 };
-const DMG: Record<Brk['type'], number> = { t: 10, l: 6, u: 0, n: 2, h: 5, b: 0 };
+const RAD: Record<Brk['type'], number> = { t: 0.38, l: 0.22, u: 0.55, n: 0.8, h: 0.25, b: 0.35, f: 0.5 };
+const SLOW: Record<Brk['type'], number> = { t: 0.7, l: 0.84, u: 0.95, n: 0.9, h: 0.88, b: 0.96, f: 0.55 };
+const DMG: Record<Brk['type'], number> = { t: 10, l: 6, u: 0, n: 2, h: 5, b: 0, f: 14 };
+/** radius of a prop (fountains come in two sizes) */
+const radOf = (b: Brk) => RAD[b.type] * (b.type === 'f' ? b.s : 1);
 const BACK_AFTER = 120; // s
 
 function holeTex(): THREE.CanvasTexture {
@@ -105,7 +107,8 @@ export class Destruct {
       m.instanceMatrix.needsUpdate = true;
     }
     const sp = Math.hypot(vx, vz) || 1, dx = vx / sp, dz = vz / sp;
-    const d: Deb = { g, type: b.type, th: 0, w: b.type === 'u' ? 0 : 1.2 + sp * 0.1, ax: new THREE.Vector3(dz, 0, -dx), dx, dz, sl: sp * (b.type === 't' ? 0.3 : b.type === 'b' || b.type === 'n' ? 0.7 : 0.45), life: b.type === 'u' ? 1.4 : 9, age: 0, lamp, x: b.x, z: b.z };
+    const flat = b.type === 'u' || b.type === 'f';
+    const d: Deb = { g, type: b.type, th: 0, w: flat ? 0 : 1.2 + sp * 0.1, ax: new THREE.Vector3(dz, 0, -dx), dx, dz, sl: sp * (b.type === 't' ? 0.3 : b.type === 'b' || b.type === 'n' ? 0.7 : 0.45), life: b.type === 'u' ? 1.4 : b.type === 'f' ? 16 : 9, age: 0, lamp, x: b.x, z: b.z };
     const fx = this.fx;
     switch (b.type) {
       case 't': fx.leaf(b.x, 2.6 * b.s, b.z, 34, b.color ?? 0x4f9a3a, vx, vz, 1.6); this.ctx.sfx('crack'); break;
@@ -114,6 +117,14 @@ export class Destruct {
       case 'n': fx.debris(b.x, 0.5, b.z, 6, 0x8a5a32, 4); this.ctx.sfx('crack'); break;
       case 'h': d.spray = 9; this.ctx.sfx('water'); break;
       case 'b': fx.debris(b.x, 0.6, b.z, 8, 0xd8d0c0, 4); break;
+      case 'f':
+        // the basin cracks, stone chunks fly and the pipe turns into a big geyser
+        fx.debris(b.x, 0.7, b.z, 18, 0xc8c2b6, 7);
+        fx.debris(b.x, 0.5, b.z, 8, 0x8a8478, 5);
+        d.spray = 14;
+        this.ctx.sfx('crack');
+        this.ctx.sfx('water');
+        break;
     }
     this.debs.push(d);
     while (this.debs.length > 18) { const o = this.debs.shift()!; this.root.remove(o.g); }
@@ -123,13 +134,13 @@ export class Destruct {
   /** Gunfire: nearest breakable prop along a ray (vertical cylinders). Small props break on any hit, trees and lamps need a heavy one. */
   ray(o: THREE.Vector3, d: THREE.Vector3, max: number): { d: number; hit: (dmg: number) => void } | null {
     let best = max, hitB: Brk | null = null;
-    const H: Record<Brk['type'], number> = { t: 4.5, l: 4.8, u: 1.1, n: 1, h: 0.9, b: 1.2 };
+    const H: Record<Brk['type'], number> = { t: 4.5, l: 4.8, u: 1.1, n: 1, h: 0.9, b: 1.2, f: 1.1 };
     for (const b of this.C0.breakables) {
       const ex = b.x - o.x, ez = b.z - o.z;
       if (Math.abs(ex) > max + 2 || Math.abs(ez) > max + 2) continue;
       const a = d.x * d.x + d.z * d.z;
       if (a < 1e-6) continue;
-      const r = RAD[b.type] * (b.type === 't' ? 0.7 : 1.1);
+      const r = radOf(b) * (b.type === 't' ? 0.7 : 1.1);
       const bb = -2 * (ex * d.x + ez * d.z), c = ex * ex + ez * ez - r * r;
       const disc = bb * bb - 4 * a * c;
       if (disc < 0) continue;
@@ -141,7 +152,7 @@ export class Destruct {
     }
     if (!hitB) return null;
     const b = hitB;
-    return { d: best, hit: (dmg) => { if (b.type === 't' || b.type === 'l' ? dmg >= 40 : true) this.breakIt(b, d.x * 6, d.z * 6); } };
+    return { d: best, hit: (dmg) => { if (b.type === 't' || b.type === 'l' || b.type === 'f' ? dmg >= 40 : true) this.breakIt(b, d.x * 6, d.z * 6); } };
   }
 
   /** Smash a shop window on the wall at (x, z) facing (nx, nz). */
@@ -188,7 +199,7 @@ export class Destruct {
       const b = list[i];
       const ex = b.x - v.x, ez = b.z - v.z;
       if (ex * ex + ez * ez > (hl + 2) * (hl + 2)) continue;
-      const r = RAD[b.type];
+      const r = radOf(b);
       if (Math.abs(ex * fx + ez * fz) < hl + r && Math.abs(ex * rx + ez * rz) < hw + r) {
         this.breakIt(b, v.vx, v.vz, mine);
         v.vx *= SLOW[b.type]; v.vz *= SLOW[b.type];
@@ -201,9 +212,10 @@ export class Destruct {
     for (let i = this.debs.length - 1; i >= 0; i--) {
       const d = this.debs[i];
       d.age += dt;
-      if (d.type === 'u') {
+      if (d.type === 'u' || d.type === 'f') {
         const k = Math.min(1, d.age / 0.25);
-        d.g.scale.set(1 + k * 0.3, 1 - k * 0.85, 1 + k * 0.3);
+        if (d.type === 'u') d.g.scale.set(1 + k * 0.3, 1 - k * 0.85, 1 + k * 0.3);
+        else d.g.scale.set(1 + k * 0.15, 1 - k * 0.7, 1 + k * 0.15);
       } else {
         if (d.th < 1.52) {
           d.w += (4.5 * Math.sin(d.th + 0.15) + 1.2) * dt;
@@ -226,7 +238,7 @@ export class Destruct {
       }
       if (d.spray !== undefined && d.spray > 0) {
         d.spray -= dt;
-        for (let k = 0; k < 2; k++) this.fx.spray(d.x, 0.7, d.z);
+        for (let k = 0; k < (d.type === 'f' ? 5 : 2); k++) this.fx.spray(d.x, d.type === 'f' ? 0.4 : 0.7, d.z);
       }
       if (d.age > d.life) {
         d.g.position.y -= dt * 0.5;

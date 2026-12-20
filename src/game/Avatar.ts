@@ -178,6 +178,24 @@ export class Avatar {
     this.emoteT = e === 'sit' ? 1e9 : 2.6;
     this.say(EMOJI[e], 2.6);
   }
+  /** Play an emote's body animation without the speech bubble (NPCs). */
+  act(e: Emote, seconds = 2.6): void {
+    this.state.emote = e;
+    this.emoteT = seconds;
+  }
+  /** World position of a bone by its index in `B` (call after `update`). */
+  boneWorld(i: number, out = new THREE.Vector3()): THREE.Vector3 {
+    const b = this.bones[i];
+    if (!b) return out.copy(this.root.position);
+    return b.getWorldPosition(out);
+  }
+  /** World position of a hand (after `update`): the web line starts here. */
+  handWorld(right: boolean, out = new THREE.Vector3()): THREE.Vector3 {
+    const b = this.bones[right ? B.handR : B.handL];
+    if (!b) return out.copy(this.root.position).setY(this.root.position.y + 1.5);
+    this.root.updateMatrixWorld(true);
+    return b.getWorldPosition(out);
+  }
   /** Hold the sitting pose without a speech bubble (mounts, chairs). */
   sit(on: boolean): void {
     this.state.emote = on ? 'sit' : null;

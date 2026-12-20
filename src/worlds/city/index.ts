@@ -17,6 +17,7 @@ import { cityHit } from './gen';
 import { ChurchPuzzle } from './laser';
 import { buildCity } from './layout';
 import { CityMissions } from './missions';
+import { CarFx } from './carfx';
 import { PlaneCtl } from './plane';
 import { Races } from './races';
 import { Shops } from './shops';
@@ -32,6 +33,8 @@ import { RIMS } from '@/game/economy';
 const DAY = { fog: 0xa6b4c6, bg: 0xa6b4c6, hemi: 0xe4ecf6, ground: 0x5e5c58 };
 const DARK = { fog: 0x52123a, bg: 0x52123a, hemi: 0xc0508e, ground: 0x2a0a18 };
 const UP = new THREE.Vector3(0, 1, 0);
+/** Avatar scale in car seats (the big cartoon head has to fit under the roof). */
+const SEATED = 0.88;
 
 interface Thrown { a: Avatar; vx: number; vz: number; vy: number; st: 'fly' | 'lie' | 'up' | 'run'; t: number; spin: number; hd: number }
 interface RemoteCar { mesh: VMesh; kind: VKind; color: number; rim: Rim; lx: number; lz: number; vx: number; vz: number; seat: THREE.Vector3 }
@@ -62,6 +65,8 @@ const factory: WorldFactory = (ctx) => {
   headL.target.position.set(0, 0, -14);
 
   let drive: Car | null = null; // the car I'm driving
+  let lookYaw = 0, lookPitch = 0, lookIdle = 9; // free camera while driving
+  let fpBefore: boolean | null = null;
   let ride: { id: string; seat: number } | null = null; // passenger in someone's car
   let nitro = 3;
   const camPos = new THREE.Vector3(0, 6, 10);
@@ -98,7 +103,15 @@ const factory: WorldFactory = (ctx) => {
     headL.intensity = dark ? 60 : 0;
     engine.grade.set(dark ? 'cityNight' : 'city', false);
   };
-  const missions = new CityMissions(ctx, C.root, setMood);
+  const missions = new CityMissions(ctx, C.root, setMood, {
+    car: () => drive?.v ?? null,
+    hurtCar: (a) => { if (drive) fleet.damage(drive, a, null); },
+    eject: () => leaveWheel(),
+    knock: (vx, vy, vz) => knock(vx, vy, vz),
+    shake: (k) => { shakeK = Math.max(shakeK, k); },
+    busy: (): boolean => races.running,
+  });
+  const carFx = new CarFx(ctx, C.root, fx);
 
   // ---- web, church, plane, races, shops ----
   const giveWeb = () => {
@@ -110,7 +123,7 @@ const factory: WorldFactory = (ctx) => {
   const church = new ChurchPuzzle(ctx, C.root, giveWeb);
   const plane = new PlaneCtl(ctx, C.root, fx);
   plane.bindWeb(web);
-  const races = new Races(ctx, C.root, { web, plane, car: () => drive?.v ?? null, fleet });
+  const races = new Races(ctx, C.root, { web, plane, car: () => drive?.v ?? null, fleet, busy: (): boolean => missions.active });
   const shops = new Shops(ctx, C.root, (id) => openStore(ctx, id, {
     deliver: (k) => deliver(k),
     equip: (w) => guns.select(w),
@@ -169,7 +182,10 @@ const factory: WorldFactory = (ctx) => {
     },
     props: (o, dir, max) => {
       let best: { d: number; hit: (dmg: number) => void } | null = destruct.ray(o, dir, max);
+      const dog = missions.ray(o, dir, best ? best.d : max);
+      if (dog) best = dog;
       for (const c of fleet.cars) {
+        if (c === drive) continue;
         const dx = c.v.x - o.x, dz = c.v.z - o.z;
         if (dx * dx + dz * dz > (max + 6) ** 2) continue;
         // ray vs the car's box in its local frame
@@ -193,7 +209,8 @@ const factory: WorldFactory = (ctx) => {
       for (let i = 0; i < 6; i++) { const r = destruct.ray(p.clone().add(new THREE.Vector3(Math.cos(i) * 4, 0, Math.sin(i) * 4)), new THREE.Vector3(-Math.cos(i), 0, -Math.sin(i)), 4); r?.hit(99); }
       shakeK = Math.max(shakeK, 0.6);
     },
-    allowed: () => !drive && !ride && !web.active && !plane.active,
+    // shooting from the car window is fine; not as a passenger, on a web line or in the plane
+    allowed: () => !ride && !web.active && !plane.active && !(drive && drive.v.wrecked),
   }, {
     owned: () => WEAPON_IDS.filter((w) => ctx.wallet.owns('w.' + w)),
     regen: true,
@@ -227,9 +244,12 @@ const factory: WorldFactory = (ctx) => {
     nitro = nitroMax;
     player.mount = `v:${c.v.kind}:${c.v.color.toString(16)}:${c.v.rim}`;
     player.avatar.sit(true);
+    player.avatar.root.scale.setScalar(SEATED);
+    lookYaw = lookPitch = 0;
+    // the chase camera is third person: a gun is held in the hand, not as a first-person viewmodel
+    if (fpBefore === null) { fpBefore = player.thirdPerson; player.thirdPerson = true; }
     ctx.sfx('door');
     hud.toast(t('ci.drive'), false, 5000);
-    missions.begin();
     web.stop();
   };
   const exitSpot = (x: number, z: number, h: number, wid: number) => {
@@ -253,8 +273,11 @@ const factory: WorldFactory = (ctx) => {
     drive = null;
     player.mount = '';
     player.avatar.sit(false);
+    player.avatar.root.scale.setScalar(1);
     player.avatar.root.quaternion.identity();
+    if (fpBefore !== null) { player.thirdPerson = fpBefore; fpBefore = null; }
     ctx.sfx('door');
+    Audio.horn(false);
     Audio.hum('engine', 0, 40);
     Audio.hiss('skid', 0, 1800);
   };
@@ -374,7 +397,7 @@ const factory: WorldFactory = (ctx) => {
           C.root.add(rope);
           remoteRopes.set(r.id, rope);
         }
-        const hand = tmpV.copy(r.root.position).add(new THREE.Vector3(0, 1.95, 0));
+        const hand = r.avatar.handWorld(true, tmpV);
         const tip = new THREE.Vector3(ax, ay, az);
         rope.position.copy(hand);
         rope.scale.set(1, Math.max(0.01, hand.distanceTo(tip)), 1);
@@ -400,7 +423,11 @@ const factory: WorldFactory = (ctx) => {
     const st = VDEFS[rc.kind].seats[Math.min(seat, VDEFS[rc.kind].seats.length - 1)], h = r.root.rotation.y, s = Math.sin(h), c = Math.cos(h);
     return { pos: out.set(o.x + st.x * c + st.z * s, st.y, o.z - st.x * s + st.z * c), yaw: h };
   };
+  const placeV = new THREE.Vector3();
   net.setPlacer((_id, mount, root, pitch) => {
+    // big cartoon heads fit under the car roofs only a bit smaller
+    const sc = (mount.startsWith('v:') && !mount.startsWith('v:plane')) || (mount.startsWith('p:') && !plane.remoteSeat(mount.split(':')[1], 1, placeV)) ? SEATED : 1;
+    if (root.scale.x !== sc) root.scale.setScalar(sc);
     if (mount.startsWith('p:')) {
       const [, d, s] = mount.split(':');
       const at = seatOf(d, +s || 1, new THREE.Vector3());
@@ -434,6 +461,7 @@ const factory: WorldFactory = (ctx) => {
     ride = { id: driverId, seat: free[0] };
     player.mount = `p:${driverId}:${free[0]}`;
     player.avatar.sit(true);
+    player.avatar.root.scale.setScalar(kind === 'plane' ? 1 : SEATED);
     camYaw = 0;
     ctx.sfx('door');
     hud.toast(t('ci.ride', { name: net.nameOf(driverId) }), false, 3500);
@@ -448,6 +476,7 @@ const factory: WorldFactory = (ctx) => {
     ride = null;
     player.mount = '';
     player.avatar.sit(false);
+    player.avatar.root.scale.setScalar(1);
     ctx.sfx('door');
   };
 
@@ -488,20 +517,39 @@ const factory: WorldFactory = (ctx) => {
     },
   };
 
+  // horn: sounds while H is held (others hear it too, quieter with distance)
+  let horning = false;
   const offKeys = (() => {
     const kd = (e: KeyboardEvent) => {
-      if (!drive || input.blocked) return;
-      if (e.code === 'KeyH' && !e.repeat) { ctx.sfx('horn'); net.event('city.horn'); }
+      if (!drive || input.blocked || e.code !== 'KeyH' || e.repeat) return;
+      horning = true;
+      Audio.horn(true);
+      net.event('city.horn', { on: 1 });
+    };
+    const ku = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyH' || !horning) return;
+      horning = false;
+      Audio.horn(false);
+      net.event('city.horn', { on: 0 });
     };
     addEventListener('keydown', kd);
-    return () => removeEventListener('keydown', kd);
+    addEventListener('keyup', ku);
+    return () => { removeEventListener('keydown', kd); removeEventListener('keyup', ku); };
   })();
-  const offHorn = net.onEvent('city.horn', (_d, from) => from !== net.myId && ctx.sfx('horn'));
+  const offHorn = net.onEvent('city.horn', (d, from) => {
+    if (from === net.myId || horning) return;
+    const r = net.others('city').find((q) => q.id === from);
+    const far = r ? Math.min(1, r.root.position.distanceTo(player.pos) / 120) : 0.5;
+    const on = !!(d as { on?: number })?.on;
+    if (far < 1) Audio.horn(on, far);
+    if (on) setTimeout(() => { if (!horning) Audio.horn(false); }, 2500);
+  });
 
   // ---- camera helpers ----
-  const chase = (dt: number, x: number, z: number, h: number, sp: number, dist: number, yOff: number, orbit = 0, y0 = 0) => {
-    const back = new THREE.Vector3(0, 3.2 + yOff, dist + Math.abs(sp) * 0.08).applyAxisAngle(UP, h + orbit);
-    camPos.lerp(back.add(new THREE.Vector3(x, y0, z)), Math.min(1, dt * 5));
+  const chase = (dt: number, x: number, z: number, h: number, sp: number, dist: number, yOff: number, orbit = 0, y0 = 0, tilt = 0) => {
+    const L = dist + Math.abs(sp) * 0.08;
+    const back = new THREE.Vector3(0, 3.2 + yOff + Math.sin(tilt) * L, L * Math.cos(tilt)).applyAxisAngle(UP, h + orbit);
+    camPos.lerp(back.add(new THREE.Vector3(x, y0, z)), Math.min(1, dt * (orbit || tilt ? 12 : 5)));
     // keep the camera out of buildings
     if (cityHit(camPos.x, camPos.z, 0.3)) camPos.lerp(new THREE.Vector3(x, camPos.y + 2, z), 0.35);
     engine.camera.position.copy(camPos);
@@ -532,7 +580,8 @@ const factory: WorldFactory = (ctx) => {
     if (drive) {
       const v = drive.v;
       const mv = input.move;
-      if (input.run && nitro > 0 && !v.wrecked) { v.nitro = 0.1; nitro -= dt; } else nitro = Math.min(nitroMax, nitro + dt * (races.boost() ? 0.6 : 0.25) * (nitroMax / 3));
+      const nitroOn = input.run && nitro > 0 && !v.wrecked && Math.abs(v.speed) > 1;
+      if (nitroOn) { v.nitro = 0.1; nitro -= dt; } else nitro = Math.min(nitroMax, nitro + dt * (races.boost() ? 0.6 : 0.25) * (nitroMax / 3));
       driveDist += Math.abs(v.speed) * dt;
       if (driveDist > 100) { ctx.wallet.track('drive', Math.floor(driveDist)); driveDist %= 1; }
       const impact = v.drive(dt, mv.y, -mv.x, input.held('Space'), (x, z) => cityHit(x, z, 0.05));
@@ -552,8 +601,15 @@ const factory: WorldFactory = (ctx) => {
       player.avatar.root.rotation.set(0, v.heading, 0);
       player.avatar.root.visible = true;
       player.avatar.update(dt);
-      input.consumeLook();
-      chase(dt, v.x, v.z, v.heading, v.speed, v.def.cam, v.kind === 'bus' ? 1.5 : 0);
+      // free look: the mouse orbits the camera; it eases back behind the car (not while a gun is out)
+      const [lx, ly] = input.consumeLook();
+      if (lx || ly) lookIdle = 0; else lookIdle += dt;
+      lookYaw -= lx * 0.0032;
+      lookPitch = THREE.MathUtils.clamp(lookPitch + ly * 0.0024, -0.35, 0.9);
+      if (lookIdle > 1.4 && !guns.drawn) { lookYaw *= Math.exp(-dt * 2.5); lookPitch *= Math.exp(-dt * 2.5); }
+      lookYaw = Math.atan2(Math.sin(lookYaw), Math.cos(lookYaw));
+      chase(dt, v.x, v.z, v.heading, v.speed, v.def.cam, v.kind === 'bus' ? 1.5 : 0, lookYaw, 0, lookPitch);
+      carFx.update(dt, time, v, nitroOn, nitro / nitroMax, v.x, v.z);
       if (v.wrecked && drive.burn < 0) { hud.toast(t('ci.wrecked')); leaveWheel(); }
     } else if (ride) {
       const at = seatOf(ride.id, ride.seat, tmpV)!;
@@ -575,7 +631,7 @@ const factory: WorldFactory = (ctx) => {
       if (!webOn) footVsCars(dt, proxies);
       if (Math.hypot(px, pz + 4.5) < 1.1 && player.pos.y < 1) ctx.goTo('room', { x: -1.6, z: 1.0, yaw: 0 });
     }
-    if (!drive) { Audio.hum('engine', 0, 40); Audio.hiss('skid', 0, 1800); }
+    if (!drive) { Audio.hum('engine', 0, 40); Audio.hiss('skid', 0, 1800); carFx.update(dt, time, null, false, 0, px, pz); }
     plane.update(dt, time);
     C.stream(px, pz);
     C.tick(time);
@@ -592,8 +648,7 @@ const factory: WorldFactory = (ctx) => {
     for (const c of fleet.cars) if (c !== drive && c.v.stun > 0) destruct.scan(c.v, false);
     (C.portalPlane.material as THREE.MeshBasicMaterial).opacity = 0.4 + Math.sin(time * 3) * 0.12;
     findVehicle();
-    const mCar = drive ? { x: drive.v.x, z: drive.v.z, speed: drive.v.speed } : { x: px, z: pz, speed: 0 };
-    const mTarget = missions.update(dt, time, mCar, !!drive);
+    const mTarget = missions.update(dt, time);
     races.update(dt, time);
     const target = races.target() ?? mTarget;
     if (target) {
@@ -603,15 +658,15 @@ const factory: WorldFactory = (ctx) => {
     } else hud.compass(null);
   };
 
-  setMood(missions.stage === 'dogs');
+  setMood(false);
 
   const world: World = {
     id: 'city',
     root: C.root,
     collision: C.col,
     spawn: { x: 0, z: -1.5, yaw: Math.PI },
-    env: { background: DAY.bg, fog: { color: DAY.fog, density: 0.012 }, envIntensity: 0.6, grade: missions.stage === 'dogs' ? 'cityNight' : 'city' },
-    interactables: [vehicleIt, ...church.interactables, ...plane.interactables, ...races.interactables, ...shops.interactables],
+    env: { background: DAY.bg, fog: { color: DAY.fog, density: 0.012 }, envIntensity: 0.6, grade: 'city' },
+    interactables: [vehicleIt, ...missions.interactables, ...church.interactables, ...plane.interactables, ...races.interactables, ...shops.interactables],
     get customControl() {
       return !!drive || !!ride || web.active || plane.active;
     },
@@ -661,6 +716,8 @@ const factory: WorldFactory = (ctx) => {
       offKeys(); offHorn(); offBump();
       web.stop();
       missions.dispose();
+      carFx.dispose();
+      Audio.horn(false);
       church.dispose();
       plane.dispose();
       races.dispose();
@@ -674,10 +731,12 @@ const factory: WorldFactory = (ctx) => {
       player.avatar.sit(false);
       player.avatar.state.pose = null;
       player.avatar.root.quaternion.identity();
+      player.avatar.root.scale.setScalar(1);
+      if (fpBefore !== null) player.thirdPerson = fpBefore;
     },
   };
   // handle for headless tests and the browser console (jr.game.world.dbg)
-  Object.assign(world, { dbg: { fleet, races, web, plane, church, destruct, C, guns, get drive() { return drive; } } });
+  Object.assign(world, { dbg: { fleet, races, web, plane, church, destruct, C, guns, missions, carFx, takeWheel, get drive() { return drive; } } });
   return world;
 };
 export default factory;

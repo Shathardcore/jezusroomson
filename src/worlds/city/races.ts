@@ -73,7 +73,7 @@ export class Races {
   private ringNext = new THREE.MeshBasicMaterial({ color: 0x66e0ff, transparent: true, opacity: 0.35, toneMapped: false });
   private now = 0;
 
-  constructor(private ctx: WorldContext, private root: THREE.Object3D, private d: { web: WebSwing; plane: PlaneCtl; car: () => Vehicle | null; fleet: Fleet }) {
+  constructor(private ctx: WorldContext, private root: THREE.Object3D, private d: { web: WebSwing; plane: PlaneCtl; car: () => Vehicle | null; fleet: Fleet; busy: () => boolean }) {
     const P = d.plane;
     this.tracks = makeTracks(P.field.pad, Math.atan2(-P.field.doorN.x, -P.field.doorN.z));
     root.add(this.marks);
@@ -129,12 +129,12 @@ export class Races {
         id: 'race.' + tr.id, noAim: true, radius: tr.kind === 'web' ? 2.2 : 6.5,
         at: tr.kind === 'web' ? this.bone.position : tr.start.clone().setY(1),
         label: () => `${t(tr.kind === 'web' ? 'rc.bone' : 'rc.start', { name: t(tr.name) })}${this.best(tr.id) ? ' · ' + t('rc.rec', { t: fmt(this.best(tr.id)) }) : ''}`,
-        enabled: () => !this.run && this.ready(tr),
+        enabled: () => !this.run && !d.busy() && this.ready(tr),
         use: () => this.begin(tr, true),
       });
     }
     this.offs.push(ctx.net.onEvent('race.go', (dd, from) => {
-      if (from === ctx.net.myId || this.run) return;
+      if (from === ctx.net.myId || this.run || d.busy()) return;
       const e = dd as { id: string; in: number };
       const tr = this.tracks.find((q) => q.id === e.id);
       if (!tr) return;
@@ -153,6 +153,9 @@ export class Races {
     this.offs.push(ctx.input.on('action', (a) => { if (a === 'quit' && this.run) this.end(false, t('rc.quit')); }));
   }
 
+  /** A race is on (counting down or running): no taxi jobs then. */
+  get running(): boolean { return !!this.run || !!this.invite; }
+
   best(id: string): number {
     return Save.get<Record<string, number>>('rec.race', {})[id] ?? 0;
   }
@@ -165,7 +168,7 @@ export class Races {
   }
   /** The vehicle prompt must not exit the car while a race can be started here. */
   wantsUse(): boolean {
-    return !this.run && this.tracks.some((tr) => tr.kind !== 'web' && this.ready(tr));
+    return !this.run && !this.d.busy() && this.tracks.some((tr) => tr.kind !== 'web' && this.ready(tr));
   }
   /** Catch-up for whoever is behind in a multiplayer race. */
   boost(): boolean {
