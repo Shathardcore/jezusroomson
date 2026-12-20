@@ -95,7 +95,7 @@ export class CarFx {
     this.gauge.innerHTML = '<div><b></b></div><div class="n"><b></b></div>';
     this.hpBar = this.gauge.querySelector('b')!;
     this.nBar = this.gauge.querySelector('.n b')!;
-    document.getElementById('ui')?.append(this.gauge);
+    document.getElementById('hud')?.append(this.gauge); // #ui is the menu's and is cleared when it closes
     this.wrenchM = new THREE.MeshBasicMaterial({ map: wrenchTex(), transparent: true, toneMapped: false, side: THREE.DoubleSide });
     this.stripM = new THREE.MeshBasicMaterial({ color: 0x5be3a8, transparent: true, opacity: 0.55, toneMapped: false, depthWrite: false });
   }

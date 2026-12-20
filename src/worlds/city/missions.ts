@@ -160,7 +160,7 @@ export class CityMissions {
     root.add(this.ghostDest);
     this.comboEl = document.createElement('div');
     this.comboEl.className = 'dogcombo';
-    document.getElementById('ui')?.append(this.comboEl);
+    document.getElementById('hud')?.append(this.comboEl);
 
     this.interactables.push({
       id: 'booth', radius: 1.8, at: this.focus,

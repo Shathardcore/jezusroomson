@@ -33,7 +33,7 @@ export class Minimap {
     const hint = document.createElement('small');
     hint.textContent = t('mm.hint');
     this.el.append(this.cv, hint);
-    document.getElementById('ui')?.append(this.el);
+    document.getElementById('hud')?.append(this.el); // #ui is the menu's and is cleared when it closes
     const kd = (e: KeyboardEvent) => {
       if (e.code !== 'KeyM' || e.repeat || (e.target as HTMLElement | null)?.closest?.('input, textarea')) return;
       this.want = this.want === NEAR ? FAR : NEAR;
