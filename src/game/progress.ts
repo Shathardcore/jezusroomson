@@ -1,0 +1,66 @@
+/**
+ * Registry for the menu's "Records" and "Achievements" screens.
+ * Adding a mini-game record or an achievement = one line here + its text keys in `i18n/ru.ts`.
+ * Records are read from `Save` (`best.<id>` via bestScore, or `rec.<id>`); achievements are flags (`ctx.flag`).
+ */
+import { Save } from '@/engine/Save';
+import type { Key } from '@/i18n';
+
+export interface RecordDef {
+  id: string;
+  name: Key;
+  icon: string;
+  /** Returns 0 when never played. */
+  value(): number;
+  /** Second line, e.g. best survival time. */
+  extra?(): string | null;
+  unit?: Key;
+  /** Mini-games that can be started straight from the menu once this returns true. */
+  quick?: { world: string; unlocked(): boolean };
+}
+
+export interface AchDef {
+  flag: string;
+  icon: string;
+  name: Key;
+  desc: Key;
+  /** Description stays "???" until unlocked. */
+  secret?: boolean;
+}
+
+const best = (id: string) => () => Save.get<Record<string, number>>('best', {})[id] ?? 0;
+const rec = (key: string) => () => Save.get(key, 0);
+const flag = (f: string) => !!Save.get<Record<string, boolean>>('flags', {})[f];
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+export const RECORDS: RecordDef[] = [
+  { id: 'snake', name: 'pr.r.snake', icon: '🐍', value: best('snake'), unit: 'pr.u.pts' },
+  { id: 'simon', name: 'pr.r.simon', icon: '🎵', value: best('simon'), unit: 'pr.u.round' },
+  { id: 'rack', name: 'pr.r.rack', icon: '🖥', value: best('rack'), unit: 'pr.u.pts' },
+  { id: 'korridor', name: 'pr.r.korr', icon: '🐈', value: rec('rec.korr'), unit: 'pr.u.pts', quick: { world: 'pool', unlocked: () => Save.get('rec.korr', 0) > 0 || flag('ach.catrun') } },
+  {
+    id: 'megalodon', name: 'pr.r.meg', icon: '🦈', value: rec('rec.meg'), unit: 'pr.u.pts',
+    extra: () => (Save.get('rec.megT', 0) > 0 ? mmss(Save.get('rec.megT', 0)) : null),
+    quick: { world: 'island', unlocked: () => flag('story.end') },
+  },
+  { id: 't21', name: 'pr.r.t21', icon: '🃏', value: rec('rec.t21.wins'), unit: 'pr.u.wins' },
+  { id: 'tea', name: 'pr.r.tea', icon: '🫖', value: rec('rec.tea.wins'), unit: 'pr.u.wins' },
+];
+
+export const ACHIEVEMENTS: AchDef[] = [
+  { flag: 'room.window', icon: '🪟', name: 'pr.a.window', desc: 'pr.a.window.d' },
+  { flag: 'ach.snake20', icon: '🐍', name: 'pr.a.snake20', desc: 'pr.a.snake20.d' },
+  { flag: 'ach.simon10', icon: '🎵', name: 'pr.a.simon10', desc: 'pr.a.simon10.d' },
+  { flag: 'ach.rack25', icon: '🖥', name: 'pr.a.rack25', desc: 'pr.a.rack25.d' },
+  { flag: 'room.portalLit', icon: '🔥', name: 'pr.a.portal', desc: 'pr.a.portal.d', secret: true },
+  { flag: 'city.cleared', icon: '🏙', name: 'pr.a.city', desc: 'pr.a.city.d' },
+  { flag: 'ach.ghast', icon: '👻', name: 'ne.ghastAch', desc: 'pr.a.ghast.d', secret: true },
+  { flag: 'story.dog', icon: '🐕', name: 'pr.a.dog', desc: 'pr.a.dog.d', secret: true },
+  { flag: 'ach.catrun', icon: '🐈', name: 'pr.a.catrun', desc: 'pr.a.catrun.d' },
+  { flag: 'ach.t21', icon: '🃏', name: 'pr.a.t21', desc: 'ach.t21' },
+  { flag: 'ach.tea', icon: '🫖', name: 'pr.a.tea', desc: 'ach.tea' },
+  { flag: 'story.end', icon: '🏝', name: 'pr.a.end', desc: 'pr.a.end.d', secret: true },
+  { flag: 'ach.meg', icon: '🦈', name: 'pr.a.meg', desc: 'ach.meg' },
+];
+
+export const achieved = (a: AchDef) => flag(a.flag);

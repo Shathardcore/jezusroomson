@@ -89,6 +89,11 @@ function boot() {
       history.replaceState(null, '', url);
       menu.main();
     },
+    quick: (id) => void (async () => {
+      await start();
+      const make = id === 'megalodon' ? (await import('@/minigames/megalodon')).megalodon : (await import('@/minigames/korridor')).korridor;
+      game.ctx.startMinigame(make(game.ctx));
+    })(),
     copyLink: () => (net.online ? `${location.origin}${location.pathname}?room=${net.room}` : null),
   });
 
