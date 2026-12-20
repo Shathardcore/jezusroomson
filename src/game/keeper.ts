@@ -23,6 +23,7 @@ export class Keeper {
   private az = Math.PI * 0.25;
   private zoom = 1;
   private drag: { x: number; az: number } | null = null;
+  private apT = 0;
   private ap: { x: number; z: number; r: number; it: Interactable | null; best: number; stuck: number } | null = null;
   private pop = document.createElement('div');
   private hint = document.createElement('div');
@@ -111,7 +112,8 @@ export class Keeper {
         this.ap = null;
         if (it && (!it.enabled || it.enabled())) it.use();
       } else {
-        if (d < this.ap.best - 0.05) { this.ap.best = d; this.ap.stuck = 0; } else this.ap.stuck += dt;
+        if (d < this.ap.best - 0.05) { this.ap.best = d; this.ap.stuck = 0; } else this.ap.stuck += Math.min(0.05, (performance.now() - this.apT) / 1000);
+        this.apT = performance.now();
         if (this.ap.stuck > 1) {
           // blocked by furniture: still use the thing if it is within its own reach
           const it = this.ap.it;
@@ -196,7 +198,7 @@ export class Keeper {
       .sort((a, b) => a.d - b.d)
       .slice(0, 5)
       .map((x) => x.it);
-    const opts: { n: string; k?: boolean; f: () => void }[] = near.map((it) => ({ n: label(it), k: true, f: () => (this.ap = { x: it.at.x, z: it.at.z, r: Math.min(it.radius * 0.7, 1.4), it, best: 1e9, stuck: 0 }) }));
+    const opts: { n: string; k?: boolean; f: () => void }[] = near.map((it) => ({ n: label(it), k: true, f: () => (this.ap = { x: it.at.x, z: it.at.z, r: Math.min(it.radius * 0.7, 1.4), it, best: 1e9, stuck: 0 }, this.apT = performance.now()) }));
     opts.push({ n: t('kp.walk'), f: () => (this.ap = { x: pt.x, z: pt.z, r: 0.3, it: null, best: 1e9, stuck: 0 }) });
     const R = opts.length > 1 ? 78 : 0;
     opts.forEach((o, i) => {

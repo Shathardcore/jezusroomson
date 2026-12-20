@@ -79,12 +79,14 @@ Needs a real playtest: megalodon and korridor balance (both were tuned with bots
 1. **Mini-games**
    - **Шахта** (classic `mine` 11495–11847): steady cart (no wobble), mobs that don't kill instantly, power-ups that change the weapon type, keep the pretty locations, record + MP mode.
    - **Змеиный край** (`snk-js` 12902–13351) and **Большая змейка** (`bsn-js` 13352–13526): port both, with records and MP. In the classic their unlocks came from the PC snake.
-2. **Classic story leftovers:**
-   - Rhythm game with cassettes and the original songs.
-   - NG+ cycles.
-   - Padded cell and true ending.
-   - Backrooms and god mode.
-   - See PORTING.md for line ranges.
+2. ~~**Classic story leftovers**~~ done 2026-12-20:
+   - **Rhythm game** (`minigames/rhythm/`): room speaker, 25 original songs (`songs.ts`, verbatim), lanes D F J K, modes normal/×1.3/×1.7, auto-restart, versus via shared `rh.race`. Record `rec.rh`. Songs 0–8 open with 1+ cassette, the rest by points (sum of bests + cassettes×25000). Rank A/S → `ach.simon10`.
+   - **Golden cassettes** (`game/tapes.ts`, Save `tapes`): room shelf, Nether peak, city (-60,-120), flight (sky, from dragon), pool rack, island beach, table (flawless shells), attic (3 wins at 21).
+   - **NG+** (`game/cycle.ts`, Save `ng`/`ngOn`): each dog wake = depth+1. Grey cat on the epilogue bed (or island «again») starts the next cycle: quest flags reset, cycle II = sepia+film (`grade.cycle`) + ruined room (`worlds/room/ruin.ts`), cycle III = mirror world (flipped picture + mirrored controls). Mini-games get harder per level (shells, city timer, flight rings). Third wake → `pad`.
+   - **Padded cell + true ending** (`worlds/pad`): dance → collapse → void → dawn in the room with cats, card, `ach.truend`; «В меню» resets the cycle.
+   - **Backrooms** (`worlds/backrooms`): enter by walking into a room corner for 2.5 s or the city glitch tile. Random connected maze, one real door (kid drawing), fake exits, Eye (look >2.2 s or touch → back to the room).
+   - **Keeper mode** (`game/keeper.ts`, key K, Save `god`/`godOn`): green crystal in the Nether grants it, red one toggles. Top-down dollhouse camera (walls/ceiling near camera hidden), click → bubble with nearby actions, the hero walks there and uses it.
+   - Needs the user's playtest: rhythm difficulty, backrooms Eye timing, keeper camera feel.
 3. **Menu:** done. Leftovers: help texts with hard-coded keys (`ci.drive`, `t21.help`, `tea.help`, mini-game hints) still name the default keys; only the «E — …» use prompt follows the binding (`bindName()`). New mini-games (mine, snakes, rhythm) must add their record and achievements to `game/progress.ts`.
 4. ~~**Audio**~~ done 2026-12-20: classic generative music ported (`engine/Music.ts`, moods room/city/night/nether/flight/island/fight, `music` slider in settings); SFX are CC0 recordings (Kenney + Wyzowl, `public/sfx`, credits in `public/sfx/CREDITS.md`) played by `engine/Samples.ts`, preloaded per world, procedural fallback while loading. Still procedural: meow, horn, roar (no good CC0 recording yet). Later blocks: car engine loop + tyre sounds (city), rug = carpet footsteps (`Audio.surface`), new mini-games set `music: 'fight'` or `null`.
 5. ~~**Accounts:**~~ done 2026-12-20. How it works:
