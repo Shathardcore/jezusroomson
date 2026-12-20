@@ -2,6 +2,8 @@
 import { t } from '@/i18n';
 import type { PeerInfo } from '@/net/protocol';
 import { EmoteWheel } from './EmoteWheel';
+import { iconEl, iconUrl } from './icons';
+import { rich } from './rich';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -20,19 +22,32 @@ export class Hud {
   show(v: boolean): void {
     this.root.hidden = !v;
   }
+  private promptText = '';
   prompt(text: string | null): void {
     this.promptEl.hidden = !text;
-    if (text && this.promptEl.textContent !== text) this.promptEl.textContent = text;
+    if (text && this.promptText !== text) { this.promptText = text; this.promptEl.replaceChildren(...rich(dropIcons(text))); }
     this.cross.classList.toggle('on', !!text);
   }
+  private statusText = '';
   status(text: string): void {
-    this.statusEl.textContent = text;
+    if (text === this.statusText) return;
+    this.statusText = text;
+    this.statusEl.hidden = !text;
+    this.statusEl.replaceChildren(...rich(text));
   }
   toast(text: string, gold = false, ms = 3200): void {
     const d = document.createElement('div');
     d.className = 'toast' + (gold ? ' gold' : '');
-    d.textContent = text;
+    const { lead, rest } = splitLead(text);
+    if (lead) d.append(iconEl(lead, 'ti'));
+    else d.classList.add('bare');
+    const body = document.createElement('div');
+    body.className = 'tx';
+    body.append(...rich(rest));
+    d.append(body);
+    ms = Math.max(ms, 1800 + rest.length * 38);
     this.toastsEl.append(d);
+    while (this.toastsEl.children.length > 4) this.toastsEl.firstElementChild!.remove();
     setTimeout(() => d.classList.add('out'), ms);
     setTimeout(() => d.remove(), ms + 450);
   }
@@ -45,11 +60,13 @@ export class Hud {
     el.hidden = angle === null;
     if (angle === null) return;
     (el.firstElementChild as HTMLElement).style.transform = `rotate(${angle}rad)`;
-    el.lastElementChild!.textContent = text;
+    const lab = el.lastElementChild as HTMLElement;
+    lab.textContent = text;
+    lab.hidden = !text;
   }
   inventory(icons: string[]): void {
     const el = $('inv');
-    el.textContent = icons.join(' ');
+    el.replaceChildren(...icons.map((i) => { const c = document.createElement('i'); c.append(iconEl(i)); return c; }));
     el.hidden = !icons.length;
   }
   private coinEl: HTMLElement | null = null;
@@ -131,4 +148,13 @@ export class Hud {
     inp.addEventListener('blur', bl);
   }
 
+}
+
+/** Prompts stay plain words: decorative icons in front of an action are dropped. */
+const dropIcons = (text: string) => text.replace(/(^| — )(\S{1,3})\s+/gu, (m, pre: string, e: string) => (iconUrl(e) ? pre : m));
+/** Splits a leading icon symbol off a message: it goes into the icon slot, the text stays clean. */
+function splitLead(text: string): { lead: string | null; rest: string } {
+  const m = /^(\S{1,3})\s+/u.exec(text);
+  if (m && iconUrl(m[1])) return { lead: m[1].replace('\uFE0F', ''), rest: text.slice(m[0].length) };
+  return { lead: null, rest: text };
 }

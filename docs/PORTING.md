@@ -41,7 +41,7 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | fake, hello-js, logo-js | 12665–12807 | Fake "simple room" intro in an iframe (~37 KB of embedded HTML) + hello screen | 🗑 dropped; the real room is the intro |
 | snk-js | 12902–13351 | «Змеиный край» open-world snake roguelite | ✅ `minigames/snakeland` (PC snake at 20 with the lamp OFF → glitch → here). 6 snakes, 6 weapons with branches, 5 lands + night, meta upgrades (`jr3.sl.meta`); versus: shared seed, a destroyed nest sends shades to rivals; record `rec.snakeland` |
 | bsn-js | 13352–13526 | «Большая змейка» on the PC monitor | ✅ `minigames/bigsnake` (PC snake at 20 with the lamp ON → gate opens on the right wall). Ring enemies with your body, octopus boss, hearts; versus by shared seed; record `rec.bsnake` |
-| models-js | 13569–13688 | Dragon and car models | ⬜ |
+| models-js | 13569–13688 | Dragon and car models | ✅ dragon rebuilt faceted in `game/props/dragon.ts` (flight model `dragonRide.ts`) |
 | traffic-spawn-js, feel-js, hud2-js | 13689–13832 | Traffic spawn tweaks, game feel, HUD v2 | ⬜ |
 | backrooms-js | 13833–14111 | Backrooms level | ✅ |
 | ghs-js | 14112–14162 | Ghast related | ⬜ |

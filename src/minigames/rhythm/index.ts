@@ -13,6 +13,7 @@ import { tapesN, TAPE_IDS } from '@/game/tapes';
 import { SONGS, type Song } from './songs';
 import { hitScore, makeChart, rankOf, type Built, type Hit } from './chart';
 import './style.css';
+import { setRich } from '@/ui/rich';
 
 export const LANE_COLORS = ['#ff5a5a', '#5b8fd9', '#f2d14a', '#5bd98f'];
 const LANE_KEYS = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
@@ -248,7 +249,7 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
     go.disabled = lk;
     go.addEventListener('click', () => begin());
     dt.append(go);
-    sel.replaceChildren(hd, el('div', 'rh-bd'), el('div', 'rh-ft', ctx.input.touch ? t('rh.helpT') : t('rh.help')));
+    sel.replaceChildren(hd, el('div', 'rh-bd'), setRich(el('div', 'rh-ft'), ctx.input.touch ? t('rh.helpT') : t('rh.help')));
     sel.children[1].append(ls, dt);
     ls.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
   };

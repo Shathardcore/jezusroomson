@@ -59,7 +59,9 @@ export function windowVista(renderer: THREE.WebGLRenderer, root: THREE.Object3D)
     // heading = derivative of the ellipse
     const dx = -Math.sin(a) * RX, dz = Math.cos(a) * RZ;
     D.root.rotation.set(Math.cos(a * 2.3) * 0.12, Math.atan2(-dx, -dz), -0.35, 'YXZ');
-    D.flap(t, 0.8);
+    // long glides broken by a few lazy beats on the climbs
+    D.steer(0.55, Math.cos(a * 2.3) * 0.5);
+    D.flap(t, Math.max(0, Math.cos(a * 2.3)) * 0.7);
   };
   return {
     update,

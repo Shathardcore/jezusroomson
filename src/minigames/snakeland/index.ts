@@ -10,6 +10,7 @@ import type { Minigame, WorldContext } from '@/game/types';
 import { BI, CH, META0, UPS, WIDS, WP, upCost, type Char, type CId, type Meta, type WId } from './defs';
 import { LandDraw } from './draw';
 import { SnakeLand, type Card } from './sim';
+import { setRich } from '@/ui/rich';
 
 interface Racer { name: string; score: number; land: number; hp: number; over: string; at: number }
 const RACE = 'sl.race';
@@ -34,7 +35,7 @@ export function snakeLand(ctx: WorldContext): Minigame {
   const wbox = el('div', 'sl-w');
   const bossEl = el('div', 'sl-boss'); const bossN = el('span'), bossS = el('s'), bossI = el('i'); bossI.append(bossS); bossEl.append(bossN, bossI); bossEl.hidden = true;
   const msgEl = el('div', 'sl-msg');
-  const hint = el('div', 'sl-hint', t('sl.hint'));
+  const hint = setRich(el('div', 'sl-hint'), t('sl.hint'));
   const tj = el('button', 'sl-tj', '⤴');
   const card = el('div', 'meg-card');
   const board = el('div', 'meg-board');

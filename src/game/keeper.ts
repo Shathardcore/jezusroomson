@@ -13,6 +13,7 @@ import { t } from '@/i18n';
 import type { Hud } from '@/ui/Hud';
 import type { Player } from './Player';
 import type { Interactable, World } from './types';
+import { setRich } from '@/ui/rich';
 
 const CFG: Record<string, [number, number]> = { room: [8.2, 0.98], nether: [11, 0.9], city: [15, 0.92], island: [12, 0.85], pool: [10, 0.95], epilogue: [8.2, 0.98] };
 const label = (it: Interactable) => (typeof it.label === 'function' ? it.label() : t(it.label));
@@ -40,7 +41,7 @@ export class Keeper {
     this.hint.hidden = true;
     document.body.append(this.pop, this.hint);
     const style = document.createElement('style');
-    style.textContent = `.kp-hint{position:fixed;left:16px;bottom:14px;z-index:30;display:flex;gap:12px;align-items:center;background:rgba(10,30,18,.72);border:1px solid rgba(80,255,130,.35);color:#d8ffe2;border-radius:14px;padding:7px 14px;font:12px 'Bricolage Grotesque',system-ui;pointer-events:none}
+    style.textContent = `.kp-hint{position:fixed;left:16px;bottom:14px;z-index:30;display:flex;gap:12px;align-items:center;background:var(--hud);border:1px solid var(--hud-line);box-shadow:var(--hud-shadow);backdrop-filter:blur(12px);color:var(--text);border-radius:12px;padding:6px 14px 6px 8px;font:600 13px 'Bricolage Grotesque',system-ui;pointer-events:none}
 .kp-pop{position:fixed;inset:0;z-index:60;pointer-events:none}
 .kp-pop button{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;border:2px solid rgba(255,255,255,.85);background:linear-gradient(#3a8ee8,#1f5fb4);color:#fff;font:600 13px 'Bricolage Grotesque',system-ui;border-radius:999px;padding:7px 14px;white-space:nowrap;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.4);animation:kpIn .16s cubic-bezier(.3,1.6,.5,1)}
 .kp-pop button.k{background:linear-gradient(#3cc86a,#1f8a44)}
@@ -93,7 +94,7 @@ export class Keeper {
     } else if (!ok && this.live) this.leave();
     if (this.world !== world) { this.restore(); this.closePop(); this.ap = null; this.world = world; }
     this.hint.hidden = !ok;
-    if (ok) this.hint.textContent = t('kp.hint');
+    if (ok) setRich(this.hint, t('kp.hint'));
     if (!ok) return false;
     // WASD relative to the camera, autopilot otherwise; the hero faces where he walks
     this.input.auto = null;

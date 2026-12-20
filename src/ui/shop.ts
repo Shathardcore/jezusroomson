@@ -8,6 +8,7 @@ import { Audio } from '@/engine/Audio';
 import { fmtTok } from '@/game/economy';
 import type { WalletApi } from '@/game/types';
 import { t } from '@/i18n';
+import { setRich } from './rich';
 
 type El = HTMLElement;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {}, ...kids: (El | string)[]): HTMLElementTagNameMap[K] {
@@ -202,7 +203,8 @@ export function shopPanel(o: ShopOpts): El {
     const key = tab.id + ':' + pickId;
     if (key !== shownModel) { shownModel = key; setModel(it?.model?.() ?? null, it?.focus); }
     drawInfo(it);
-    hint.textContent = tab.hint ?? '';
+    setRich(hint, tab.hint ?? '');
+    hint.style.justifyContent = 'flex-start';
     hint.hidden = !tab.hint;
     drawBal();
   };
