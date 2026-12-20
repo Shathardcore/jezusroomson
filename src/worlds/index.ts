@@ -15,7 +15,6 @@ export const WORLDS: Record<string, () => Promise<{ default: WorldFactory }>> = 
   pool: () => import('./pool'),
   epilogue: () => import('./epilogue'),
   island: () => import('./island'),
-  catrun: () => import('./catrun'),
 };
 
 /** Worlds that exist in the classic game but are not ported yet. */

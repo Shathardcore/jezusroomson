@@ -44,7 +44,7 @@ export const GRADES: Record<string, Grade> = {
   island: P(0.8, 1.3, 1.1, [1.03, 1, 0.96], [0, 0, 0.012], 0.25, 0.97, 0.4),
   table: P(1, 1.06, 1.12, [1.08, 0.96, 0.88], [0.012, 0.004, 0], 0.75, 0.75, 0.72),
   attic: P(0.82, 1.05, 1.14, [1.06, 0.97, 0.9], [0.008, 0.004, 0.016], 0.6, 0.86, 0.72),
-  catrun: P(1, 1.15, 1.08, [1.0, 0.97, 1.05], [0.01, 0, 0.02], 1.1, 0.6, 0.55),
+  korr: P(1, 1.15, 1.08, [1.0, 0.97, 1.05], [0.01, 0, 0.02], 1.1, 0.6, 0.55),
 };
 
 export class GradeEffect extends Effect {
@@ -61,7 +61,10 @@ export class GradeEffect extends Effect {
       ]),
     });
   }
+  /** Preset currently blended towards (so an overlay can restore it). */
+  key = 'room';
   set(key: string, instant = false) {
+    this.key = key;
     this.target = GRADES[key] ?? GRADES.room;
     if (instant) this.cur = structuredClone(this.target);
   }

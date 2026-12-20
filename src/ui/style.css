@@ -254,3 +254,34 @@ body.touch #inv { bottom: auto; top: 124px; }
 .meg-bt { font-weight: 800; color: #ffd24a; }
 .meg-br.me b { color: #5be3a8; }
 .meg-br.dead { opacity: .45; text-decoration: line-through; }
+
+/* ---------- «Которидор» ---------- */
+#korr { position: fixed; inset: 0; z-index: 80; font-family: 'Bricolage Grotesque', system-ui, sans-serif; color: #ffe9c8; user-select: none; touch-action: none; }
+#korr .meg-card { background: rgba(10,4,14,.62); }
+.kr-hud { position: absolute; left: 16px; right: 16px; top: 14px; display: flex; gap: 16px; align-items: center; font-weight: 800; font-size: 17px; text-shadow: 0 2px 0 #000; pointer-events: none; }
+.kr-hud .off { opacity: .28; }
+.kr-hp { display: flex; gap: 3px; color: #ff5a6a; }
+.kr-lk { display: flex; gap: 2px; align-items: center; }
+.kr-lk i { display: block; width: 7px; height: 13px; border-radius: 2px; background: rgba(255,255,255,.15); }
+.kr-lk i.on { background: #ff5a3a; box-shadow: 0 0 6px #ff5a3a; }
+.kr-cb { color: #9affe0; }
+.kr-rn { font-size: 15px; letter-spacing: 1px; }
+.kr-sec { font-size: 14px; padding: 2px 10px; border-radius: 999px; background: rgba(255,255,255,.08); }
+.kr-sec.build { background: rgba(255,170,60,.25); animation: kr-blink .25s steps(2) infinite; }
+.kr-sec.drop { background: #ff2a3a; color: #fff; }
+.kr-t { margin-left: auto; }
+.kr-xp { position: absolute; left: 0; right: 0; top: 0; height: 5px; background: rgba(0,0,0,.4); pointer-events: none; }
+.kr-xp i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #9affe0, #ffd24a); transition: width .15s; }
+.kr-boss { position: absolute; left: 50%; top: 50px; transform: translateX(-50%); width: min(60vw, 520px); text-align: center; font-weight: 800; font-size: 14px; color: #ffb0a0; pointer-events: none; letter-spacing: 2px; }
+.kr-boss[hidden] { display: none; }
+.kr-boss i { display: block; height: 9px; border-radius: 5px; background: rgba(255,255,255,.12); margin-top: 4px; overflow: hidden; position: relative; }
+.kr-boss i::after { content: ''; position: absolute; inset: 0; width: var(--w, 100%); background: linear-gradient(90deg, #ff3a3a, #ffb04a); }
+.kr-msg { position: absolute; left: 0; right: 0; top: 28%; text-align: center; font-weight: 900; font-size: clamp(24px, 5vw, 46px); color: #ffd27a; text-shadow: 0 4px 0 #3a1008, 0 0 24px rgba(255,120,40,.6); pointer-events: none; opacity: 0; }
+.kr-msg.drop { color: #fff; text-shadow: 0 4px 0 #5a0010, 0 0 30px #ff2a3a; animation: kr-shake .12s infinite; }
+.kr-hurt { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, rgba(220,0,0,.65)); opacity: 0; }
+.kr-tip { position: absolute; left: 0; right: 0; bottom: 22px; text-align: center; font-weight: 700; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity 1s; }
+.kr-dash { position: absolute; right: 18px; bottom: 18px; width: 74px; height: 74px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3); background: rgba(154,255,224,.18); font-size: 32px; display: none; }
+@media (pointer: coarse) { .kr-dash { display: block; } }
+#korr.dropping::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 120px rgba(255,20,40,.35); }
+@keyframes kr-blink { 50% { opacity: .55; } }
+@keyframes kr-shake { 0% { transform: translate(1px, 0); } 50% { transform: translate(-1px, 1px); } 100% { transform: translate(0, -1px); } }

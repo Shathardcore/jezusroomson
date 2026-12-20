@@ -23,7 +23,7 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | parkour | 9660–9690 | Shift run, slide, running jump, landing roll | 🟡 run ✅, slide/roll ⬜ |
 | flightworld | 9691–9727 | Flight terrain: mountains, forest | ✅ `worlds/flight` (ring flight on a dragon; ghast escape variant ⬜) |
 | round6 | 9728–9807 | Compass, cats in car, mechanic smoke | ⬜ |
-| catrun | 9808–10002 | "Cat gates" runner: cat squad, gates, upgrades, dog swarms | ✅ `worlds/catrun` (3D, entered by breaking pool glass with the hammer) |
+| catrun | 9808–10002 | "Cat gates" runner: cat squad, gates, upgrades, dog swarms | ❌ dropped (leftover; in the classic the pool glass already launched Kotoridor) |
 | round7 | 10003–10117 | Bookshelf secret, glass pool pavilion over rift, hammer, cat-gates entrance | 🟡 bookshelf ✅, pool pavilion ✅, hammer ✅, cat-gates ⬜ |
 | round8 | 10118–10383 | NG+ cycles, padded cell + true ending, jetpack, car theft, traffic variety, roads | ⬜ |
 | round9 | 10384–10505 | Dog-people crowds (hit 100), horn, tyre marks, pool scoreboard | ⬜ |
@@ -32,7 +32,7 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | round12 | 11126–11404 | Breakable city, dark night, dogs eat, portal, girls, sleeping dog, megalodon | ⬜ |
 | round13 | 11405–11494 | Story items (lighter/key/ring), portal, NG+ room, ghast, mechanic | ⬜ |
 | mine | 11495–11847 | Nether secret mine: first-person minecart shooting gallery | ⬜ |
-| korr | 11848–12059 | "Kotoridor" corridor shooter roguelite | ⬜ |
+| korr | 11848–12059 | "Kotoridor" corridor shooter roguelite | ✅ `minigames/korridor` (pool glass + hammer). 3 weapons, 15 runes + 4 evolutions, own techno track: drops make dogs sprint; shop with fewer coins; versus by shared seed; record `rec.korr` |
 | r14 | 12060–12129 | Beyond-portal drawn kids world behind a barrier | ✅ `worlds/room/kidworld.ts` (shown until the portal is lit with the lighter) |
 | r15, r16 | 12130–12202 | Ring-flight timer, compass home | ⬜ |
 | rec, srun, r17 | 12203–12304 | Records, speedrun timer, leaderboard after activities, NG+ variants | ⬜ |

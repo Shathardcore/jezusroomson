@@ -92,6 +92,16 @@ export class Engine {
     this.resize();
   }
 
+  /**
+   * Render another scene/camera through the same post chain (bloom, grade) — for full-screen
+   * 3D mini-games with their own stage. Pass null to go back to the world. AO is skipped there.
+   */
+  setView(scene: THREE.Scene | null, camera?: THREE.Camera): void {
+    this.composer.setMainScene(scene ?? this.scene);
+    this.composer.setMainCamera(camera ?? this.camera);
+    this.ao.enabled = !scene && this.quality !== 'low';
+  }
+
   resize(): void {
     const w = innerWidth;
     const h = innerHeight;

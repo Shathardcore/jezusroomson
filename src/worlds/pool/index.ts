@@ -2,6 +2,7 @@
  * Pool finale: a glass pavilion hanging over a glowing rift. Credits board, the familiar
  * furniture and a sleeping dog. Jumping into the pool → the dog wakes up → epilogue.
  */
+import { korridor } from '@/minigames/korridor';
 import * as THREE from 'three';
 import { box, canvasTex, cyl, glow, mat, noiseTex, rng, sphere } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
@@ -240,7 +241,7 @@ const factory: WorldFactory = (ctx) => {
         use: () => {
           if (!ctx.items.has('hammer')) { ctx.sfx('bad'); ctx.hud.toast(t('q.needHammer')); return; }
           ctx.sfx('glass');
-          ctx.goTo('catrun');
+          ctx.startMinigame(korridor(ctx));
         },
       },
     ],
