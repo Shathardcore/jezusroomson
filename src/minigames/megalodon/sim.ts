@@ -315,7 +315,8 @@ export class Sim {
         const nb = grid.get((((e.x / 40) | 0) * 7919) ^ ((e.y / 40) | 0));
         if (nb) for (let j = 0; j < nb.length && j < 8; j++) { const o = nb[j]; if (o === e) continue; const sx = e.x - o.x, sy = e.y - o.y, sd = Math.hypot(sx, sy); if (sd > 0 && sd < e.r + o.r) { const pu = (e.r + o.r - sd) * 0.5; e.x += (sx / sd) * pu; e.y += (sy / sd) * pu; } }
       }
-      if (d > 1400 && !e.boss) { this.E.splice(i, 1); continue; }
+      // despawn only well past the spawn ring: on big screens (1440p+) the ring itself was beyond 1400, so every enemy vanished on spawn
+      if (d > Math.max(1400, vw * 0.62 + 450) && !e.boss) { this.E.splice(i, 1); continue; }
       if (cs && this.tick(e.cd, 'cat', dt, 0, 0)) {
         for (const q of cats.pos) if (Math.hypot(q.x - e.x, q.y - e.y) < e.r + 16) { this.hurt(e, cs.dmg, (e.x - p.x) * 0.8, (e.y - p.y) * 0.8); e.cd.set('cat', cs.cd); break; }
       }
@@ -328,7 +329,7 @@ export class Sim {
       const g = this.gems[i], gx = p.x - g.x, gy = p.y - g.y, gd = Math.hypot(gx, gy) || 1;
       if (gd < mag || g.m) { g.m = true; const gs = Math.max(260, gd * 5); g.x += (gx / gd) * gs * dt; g.y += (gy / gd) * gs * dt; }
       if (gd < 16) { this.gain(g.v * this.xpK()); this.gems.splice(i, 1); this.onSfx('gem'); }
-      else if (gd > 1600) this.gems.splice(i, 1);
+      else if (gd > Math.max(1600, vw * 0.62 + 650)) this.gems.splice(i, 1);
     }
     this.fx = this.fx.filter((f) => (f.t += dt) < f.l);
     this.nums = this.nums.filter((n) => { n.t += dt; n.y -= dt * 40; return n.t < 0.6; });
