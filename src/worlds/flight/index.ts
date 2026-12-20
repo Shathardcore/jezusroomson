@@ -19,7 +19,7 @@ const factory: WorldFactory = (ctx) => {
   let x = 1.4, y = 3, z = -6, yaw = 0, pitch = 0.15, roll = 0, spd = 0, time = 0, idx = 0, done = false, doneT = 0, missT = 0;
   const fwd = new THREE.Vector3();
   const prev = new THREE.Vector3();
-  const camPos = new THREE.Vector3(1.4, 6, 4);
+  const camPos = new THREE.Vector3(1.4, 8, 3);
   const camLook = new THREE.Vector3();
   const q = new THREE.Quaternion();
   const e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -74,7 +74,7 @@ const factory: WorldFactory = (ctx) => {
     dragon.flap(tt, THREE.MathUtils.clamp(-fwd.y * 2 + 0.4, 0, 1));
     // rider
     q.setFromEuler(e.set(pitch, yaw, roll));
-    const seat = new THREE.Vector3(0, 0.95, -0.2).applyQuaternion(q).add(dragon.root.position);
+    const seat = dragon.seat.clone().applyQuaternion(q).add(dragon.root.position);
     player.pos.copy(seat);
     player.yaw = yaw;
     player.pitch = pitch;
@@ -82,14 +82,19 @@ const factory: WorldFactory = (ctx) => {
     player.avatar.root.quaternion.copy(q);
     player.avatar.update(dt);
     // chase camera
-    const back = new THREE.Vector3(0, 2.6, 7.5).applyQuaternion(new THREE.Quaternion().setFromEuler(e.set(pitch * 0.5, yaw, 0)));
+    const back = new THREE.Vector3(0, 3.6, 10).applyQuaternion(new THREE.Quaternion().setFromEuler(e.set(pitch * 0.5, yaw, 0)));
     camPos.lerp(back.add(dragon.root.position), Math.min(1, dt * 4));
     camLook.lerp(fwd.clone().multiplyScalar(6).add(dragon.root.position), Math.min(1, dt * 6));
+    // keep the chase camera out of the home house and above the snow
+    if (Math.abs(camPos.x) < 5.2 && Math.abs(camPos.z) < 4.4) camPos.y = Math.max(camPos.y, 7.4);
+    camPos.y = Math.max(camPos.y, terrainH(camPos.x, camPos.z) + 2.5);
     engine.camera.position.copy(camPos);
     engine.camera.lookAt(camLook);
     engine.camera.rotateZ(-roll * 0.25);
     engine.camera.fov += (70 + (spd - 18) * 0.8 - engine.camera.fov) * Math.min(1, dt * 3);
     engine.camera.updateProjectionMatrix();
+
+    F.tick(tt, engine.camera.position, dt);
 
     // ---- rings ----
     if (!done) {
@@ -131,8 +136,9 @@ const factory: WorldFactory = (ctx) => {
     for (const rt of roots) {
       let d = mounts.get(rt);
       if (!d) {
-        d = makeDragon(0x7a3a6a, 0xe0b0a0, 0x5a2a7a).root;
-        d.position.set(0, -0.95, 0.2);
+        const md = makeDragon(0x3a2f4a, 0xb08a60, 0x2a5a8a);
+        d = md.root;
+        d.position.copy(md.seat).negate();
         rt.add(d);
         mounts.set(rt, d);
       }
@@ -144,7 +150,7 @@ const factory: WorldFactory = (ctx) => {
     root: F.root,
     collision: F.col,
     spawn: { x, z, yaw: 0, y },
-    env: { background: 0x0b1d3d, fog: { color: 0x2a4566, density: 0.0035 }, envIntensity: 0.5 },
+    env: { background: 0x0b1d3d, fog: { color: 0x34607a, density: 0.0028 }, envIntensity: 0.5 },
     interactables: [],
     customControl: true,
     update,
