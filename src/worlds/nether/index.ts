@@ -200,7 +200,7 @@ const factory: WorldFactory = (ctx) => {
         id: 'anvil', label: 'it.anvil', at: new THREE.Vector3(ANVIL.x, 0.9, ANVIL.z), radius: 2.6,
         use: () => {
           if (ctx.items.has('hammer')) return ctx.hud.toast(t('ne.hasHammer'));
-          if (ctx.player.avatar.outfitId !== 'smith') { ctx.sfx('bad'); return ctx.hud.toast(t('ne.needSmith')); }
+          if (ctx.player.avatar.fit.top !== 'apron') { ctx.sfx('bad'); return ctx.hud.toast(t('ne.needSmith')); }
           if (!ctx.items.has('scrap')) { ctx.sfx('bad'); return ctx.hud.toast(t('ne.needScrap')); }
           ctx.items.take('scrap');
           ctx.items.give('hammer');

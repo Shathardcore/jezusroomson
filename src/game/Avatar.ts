@@ -4,11 +4,12 @@
  * Look = style (mesh variant) + body (0 masculine … 1 feminine build), synced over the network.
  */
 import * as THREE from 'three';
-import { mat, sphere } from '@/engine/build';
-import { outfitById, type Outfit } from './outfits';
+import { mat } from '@/engine/build';
+import { fitFromOutfit, fitFromStr, outfitById, type Fit, type Outfit } from './outfits';
+import { buildAcc, buildHat, disposeGroup } from './wear';
 import { HAIRSTYLES, defaultHair, type HairStyle } from './hair';
-import { B, SLOT, SLOTS, bodyGeometry, makeSkeleton, styleFlat, styleNeon, type BodyStyle, BODY_STYLES } from './body';
-export type { Outfit, BodyStyle };
+import { B, SLOT, SLOTS, bodyGeometry, headCenterY, headRadius, makeSkeleton, styleFlat, styleNeon, type BodyStyle, BODY_STYLES } from './body';
+export type { Outfit, Fit, BodyStyle };
 
 export const EMOTES = ['wave', 'dance', 'laugh', 'heart', 'angry', 'sit'] as const;
 export type Emote = (typeof EMOTES)[number];
@@ -44,6 +45,11 @@ export class Avatar {
   private cur = Array.from({ length: NB }, () => new THREE.Vector3());
   private hipY = 0;
   private hat = new THREE.Group();
+  private accHead = new THREE.Group();
+  private accNeck = new THREE.Group();
+  private kinds = '';
+  private wearKey = '';
+  fit: Fit = fitFromOutfit(outfitById('default'));
   private mats: THREE.MeshStandardMaterial[];
   private phase = 0;
   private time = 0;
@@ -54,11 +60,10 @@ export class Avatar {
   state: AvatarState = { speed: 0, air: false, flip: 0, emote: null };
   outfitId = 'default';
   look: Look = { ...DEFAULT_LOOK };
-  private outfit: Outfit = outfitById('default');
 
-  constructor(outfit: string | Outfit = 'default', name?: string, look?: Look | string) {
+  constructor(outfit: string | Outfit | Fit = 'default', name?: string, look?: Look | string) {
     this.mats = Array.from({ length: SLOTS }, (_, i) =>
-      mat(0xffffff, { roughness: [0.55, 0.8, 0.85, 0.6, 0.85, 0.4, 0.15, 0.2, 0.2, 0.6][i], side: i === SLOT.hair ? THREE.DoubleSide : THREE.FrontSide }, false));
+      mat(0xffffff, { roughness: [0.55, 0.8, 0.85, 0.6, 0.85, 0.4, 0.15, 0.2, 0.2, 0.6, 0.7, 0.75][i], side: i === SLOT.hair ? THREE.DoubleSide : THREE.FrontSide }, false));
     this.mats[SLOT.eye].color.setHex(0x17131f);
     this.mats[SLOT.eye].emissive.setHex(0x2a2238);
     this.mats[SLOT.white].color.setHex(0xf4f1ee);
@@ -66,30 +71,36 @@ export class Avatar {
     this.mats[SLOT.lip].color.setHex(0x7a3a3a);
     this.root.add(this.body);
     if (look) this.look = typeof look === 'string' ? lookFromStr(look) : { ...look };
-    this.rebuild();
     this.setOutfit(outfit);
+    this.rebuild();
     if (name) this.setName(name);
   }
 
-  /** Change mesh variant / build. Cheap: geometry is cached per (style, 5%-step). */
+  /** Change build / hairstyle. Cheap: geometry is cached per (style, 5%-step, hair, garment kinds). */
   setLook(look: Look | string): void {
     const l = typeof look === 'string' ? lookFromStr(look) : look;
     if (l.style === this.look.style && Math.abs(l.body - this.look.body) < 0.01 && l.hair === this.look.hair && this.mesh) return;
     this.look = { ...l };
     this.rebuild();
-    this.setOutfit(this.outfit);
+  }
+
+  private hairFor(): HairStyle {
+    const h = this.look.hair ?? defaultHair(this.look.body);
+    const hat = this.fit.hat;
+    if ((hat === 'cap' || hat === 'beanie') && (h === 'spiky' || h === 'bun')) return 'crop';
+    return h;
   }
 
   private rebuild(): void {
     if (this.mesh) { this.body.remove(this.mesh); this.mesh.skeleton.dispose(); }
     const { style, body } = this.look;
-    const bg = bodyGeometry(style, body, this.look.hair ?? defaultHair(body));
+    const f = this.fit;
+    const bg = bodyGeometry(style, body, this.hairFor(), { top: f.top, bottom: f.bottom, shoe: f.shoe });
     const { bones, skeleton } = makeSkeleton(bg.t, style);
     const flat = styleFlat(style);
     this.mats.forEach((m, i) => { m.flatShading = flat && i !== SLOT.eye; m.needsUpdate = true; });
     const mesh = new THREE.SkinnedMesh(bg.geo, this.mats);
     mesh.castShadow = true;
-    mesh.frustumCulled = true;
     mesh.add(bones[0]);
     mesh.updateMatrixWorld(true);
     mesh.bind(skeleton);
@@ -98,88 +109,51 @@ export class Avatar {
     this.bones = bones;
     this.hipY = bones[0].position.y;
     this.body.scale.setScalar(L(1, 0.955, bg.t));
-    // hat follows the head bone; old hat models were sized for a 0.17 m head
-    const hr = 0.108 * (style === 'soft' ? 1.62 : style === 'facet' ? 1.12 : 1);
-    this.hat.position.set(0, hr * (style === 'soft' ? 0.92 : 1.04), 0.004);
-    this.hat.scale.set(hr * 1.1 / 0.17, hr * 1.14 / 0.17, hr * 1.12 / 0.17);
-    bones[B.head].add(this.hat);
+    this.kinds = [f.top, f.bottom, f.shoe, this.hairFor()].join();
     for (const v of this.cur) v.set(0, 0, 0);
+    this.rebuildWear();
   }
 
-  setOutfit(id: string | Outfit): void {
-    const o: Outfit = typeof id === 'string' ? outfitById(id) : id;
-    this.outfit = o;
-    this.outfitId = o.id;
+  private rebuildWear(): void {
+    for (const g of [this.hat, this.accHead, this.accNeck]) { g.parent?.remove(g); disposeGroup(g); }
+    const hr = headRadius(this.look.style);
+    const f = this.fit;
+    this.hat = buildHat(f.hat, f.hatC, hr);
+    const acc = buildAcc(f.acc, f.accC, hr);
+    this.accHead = acc.head;
+    this.accNeck = acc.neck;
+    const head = this.bones[B.head], neck = this.bones[B.neck];
+    for (const g of [this.hat, this.accHead]) { g.position.set(0, headCenterY(this.look.style), 0.005); head.add(g); }
+    neck.add(this.accNeck);
+    this.wearKey = [f.hat, f.hatC, f.acc, f.accC].join();
+  }
+
+  /** Wear a preset id, a fit string ("f1|…"), a preset object or a Fit. */
+  setOutfit(o: string | Outfit | Fit): void {
+    let fit: Fit;
+    if (typeof o === 'string') { fit = fitFromStr(o); this.outfitId = o.startsWith('f1|') ? 'custom' : outfitById(o).id; }
+    else if ('shirt' in o) { fit = fitFromOutfit(o); this.outfitId = o.id; }
+    else { fit = { ...o }; this.outfitId = 'custom'; }
+    this.fit = fit;
     const M = this.mats;
-    M[SLOT.top].color.setHex(o.shirt);
-    M[SLOT.bottom].color.setHex(o.pants);
-    M[SLOT.skin].color.setHex(o.skin);
-    M[SLOT.hair].color.setHex(o.hair);
-    M[SLOT.shoes].color.setHex(o.shoes);
-    M[SLOT.top].emissive.setHex(o.glow ? o.hair : 0);
-    M[SLOT.top].emissiveIntensity = o.glow ? 0.25 : 0;
-    const neon = o.glow ? o.hair : (o.hatColor ?? 0xb46bff);
+    M[SLOT.top].color.setHex(fit.topC);
+    M[SLOT.bottom].color.setHex(fit.bottomC);
+    M[SLOT.skin].color.setHex(fit.skin);
+    M[SLOT.hair].color.setHex(fit.hairC);
+    M[SLOT.shoes].color.setHex(fit.shoeC);
+    M[SLOT.top].emissive.setHex(fit.glow ? fit.hairC : 0);
+    M[SLOT.top].emissiveIntensity = fit.glow ? 0.25 : 0;
+    const trim = fit.trimC || (fit.top === 'jacket' ? 0xeae6f2 : fit.top === 'apron' ? 0x5a3a26 : new THREE.Color(fit.topC).multiplyScalar(0.78).getHex());
+    M[SLOT.trim].color.setHex(trim);
+    M[SLOT.sole].color.setHex(fit.shoe === 'boots' ? 0x2a2018 : 0xf2efe8);
+    const neon = fit.glow ? fit.hairC : fit.top === 'robe' || fit.top === 'apron' ? 0xd9b45a : 0xb46bff;
     M[SLOT.accent].color.setHex(neon);
-    M[SLOT.accent].emissive.setHex(neon);
-    M[SLOT.accent].emissiveIntensity = styleNeon(this.look.style) ? 1.6 : 0;
-    this.hat.clear();
-    const hc = mat(o.hatColor ?? 0xffffff, { roughness: 0.5, metalness: o.hat === 'crown' ? 0.9 : 0.1 });
-    switch (o.hat) {
-      case 'cap': {
-        const c = new THREE.Mesh(new THREE.SphereGeometry(0.185, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), hc);
-        c.position.y = 0.03;
-        const v = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.02, 20, 1, false, -Math.PI / 2, Math.PI), hc);
-        v.position.set(0, 0.04, -0.12);
-        this.hat.add(c, v);
-        break;
-      }
-      case 'beanie': {
-        const c = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), hc);
-        c.scale.y = 1.15;
-        this.hat.add(c);
-        sphere(0.05, hc, { y: 0.22, parent: this.hat }, 10);
-        break;
-      }
-      case 'crown': {
-        const c = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.13, 0.12, 8, 1, true), hc);
-        c.position.y = 0.2;
-        this.hat.add(c);
-        for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * Math.PI * 2;
-          const sp = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.08, 4), hc);
-          sp.position.set(Math.sin(a) * 0.14, 0.3, Math.cos(a) * 0.14);
-          this.hat.add(sp);
-        }
-        break;
-      }
-      case 'halo': {
-        const h = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.018, 8, 32), mat(o.hatColor ?? 0xffe58a, { emissive: o.hatColor ?? 0xffe58a, emissiveIntensity: 2 }, false));
-        h.rotation.x = Math.PI / 2;
-        h.position.y = 0.3;
-        this.hat.add(h);
-        break;
-      }
-      case 'catEars':
-      case 'dogEars':
-        for (const s of [-1, 1]) {
-          const cat = o.hat === 'catEars';
-          const e = new THREE.Mesh(cat ? new THREE.ConeGeometry(0.06, 0.14, 4) : new THREE.CapsuleGeometry(0.045, 0.12, 4, 8), hc);
-          e.position.set(s * (cat ? 0.1 : 0.17), cat ? 0.17 : 0.02, 0);
-          e.rotation.z = cat ? -s * 0.25 : -s * 0.3;
-          this.hat.add(e);
-        }
-        break;
-      case 'horns':
-        for (const s of [-1, 1]) {
-          const h = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.14, 10), hc);
-          h.position.set(s * 0.09, 0.17, -0.02);
-          h.rotation.z = -s * 0.35;
-          this.hat.add(h);
-        }
-        break;
-    }
+    M[SLOT.accent].emissive.setHex(fit.glow || styleNeon(this.look.style) ? neon : 0);
+    M[SLOT.accent].emissiveIntensity = fit.glow || styleNeon(this.look.style) ? 1.4 : 0;
+    if (!this.mesh) return;
+    if ([fit.top, fit.bottom, fit.shoe, this.hairFor()].join() !== this.kinds) this.rebuild();
+    else if ([fit.hat, fit.hatC, fit.acc, fit.accC].join() !== this.wearKey) this.rebuildWear();
   }
-
 
   setName(name: string): void {
     if (this.nameTag) this.root.remove(this.nameTag);
@@ -309,7 +283,7 @@ export class Avatar {
           tg[B.foreL].x = tg[B.foreR].x = 0.55;
           tg[B.spine].x = 0.04;
           tg[B.head].y = Math.sin(T * 0.4) * 0.2;
-          hipDy = -0.43;
+          hipDy = 0.48 / this.body.scale.y - this.hipY; // seat height the mounts were built for
           break;
       }
       if (this.emoteT <= 0 || (s.emote === 'sit' && sp > 0.1 && this.emoteT < 1e8)) { s.emote = null; this.emoteT = 0; }
@@ -333,7 +307,7 @@ export class Avatar {
   }
 
   dispose(): void {
-    this.hat.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    for (const g of [this.hat, this.accHead, this.accNeck]) disposeGroup(g);
     this.mesh?.skeleton.dispose();
     this.mats.forEach((m) => m.dispose());
   }

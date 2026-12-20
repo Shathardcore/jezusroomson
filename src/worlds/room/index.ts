@@ -1,7 +1,6 @@
 /** The starting room: wires interactables, shared state and mini-games to the layout. */
 import * as THREE from 'three';
 import { canvasTex, rng } from '@/engine/build';
-import { Save } from '@/engine/Save';
 import { t } from '@/i18n';
 import { OUTFITS } from '@/game/outfits';
 import type { Interactable, World, WorldFactory } from '@/game/types';
@@ -148,15 +147,8 @@ const factory: WorldFactory = (ctx) => {
     {
       id: 'closet', label: 'it.closet', at: v3(0.2, 1.3, 2.5), radius: 1.6,
       use: () => {
-        const avail = OUTFITS.filter((o) => !o.unlock || ctx.flag(o.unlock));
-        const cur = avail.findIndex((o) => o.id === ctx.player.avatar.outfitId);
-        const next = avail[(cur + 1) % avail.length];
-        ctx.player.avatar.setOutfit(next.id);
-        Save.set('outfit', next.id);
-        net.setOutfit(next.id);
         ctx.sfx('whoosh');
-        ctx.hud.toast(t('outfit.changed', { name: next.name }));
-        if (!ctx.player.thirdPerson) ctx.player.toggleView();
+        ctx.openWardrobe();
       },
     },
     {

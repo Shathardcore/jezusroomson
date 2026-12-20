@@ -5,13 +5,16 @@
  */
 import * as THREE from 'three';
 import { hairGeometries, type HairStyle } from './hair';
+import type { TopKind, BottomKind, ShoeKind } from './outfits';
+
+export interface Garments { top: TopKind; bottom: BottomKind; shoe: ShoeKind }
 
 export type BodyStyle = 'facet' | 'soft' | 'sculpt';
 export const BODY_STYLES: BodyStyle[] = ['facet', 'soft', 'sculpt'];
 
 /** Material slots (geometry groups). */
-export const SLOT = { skin: 0, top: 1, bottom: 2, shoes: 3, hair: 4, accent: 5, eye: 6, white: 7, iris: 8, lip: 9 } as const;
-export const SLOTS = 10;
+export const SLOT = { skin: 0, top: 1, bottom: 2, shoes: 3, hair: 4, accent: 5, eye: 6, white: 7, iris: 8, lip: 9, sole: 10, trim: 11 } as const;
+export const SLOTS = 12;
 
 export const B = {
   hips: 0, spine: 1, chest: 2, neck: 3, head: 4,
@@ -30,6 +33,9 @@ const STYLE: Record<BodyStyle, StyleDef> = {
   soft: { radial: 18, ringStep: 0.02, flat: false, head: 1.62, limb: 1.26, detail: false, neon: false, kLeg: 0.8, kTorso: 0.9 },
   sculpt: { radial: 22, ringStep: 0.016, flat: false, head: 1.0, limb: 1.0, detail: true, neon: false, kLeg: 1, kTorso: 1 },
 };
+export const headRadius = (s: BodyStyle): number => 0.108 * STYLE[s].head;
+/** Head centre above the head bone. */
+export const headCenterY = (s: BodyStyle): number => headRadius(s) * (STYLE[s].head > 1.2 ? 0.84 : 0.92);
 export const styleFlat = (s: BodyStyle): boolean => STYLE[s].flat;
 export const styleNeon = (s: BodyStyle): boolean => STYLE[s].neon;
 
@@ -127,7 +133,7 @@ class Builder {
 interface Sec { rx: number; rf: number; rb: number; dx?: number; dz?: number; bump?: (th: number) => number }
 interface LoftOpts {
   y0: number; y1: number; x: number; z?: number; step: number; radial: number;
-  sec: (y: number) => Sec; w: (y: number) => [number, number][]; slot: (y: number) => number;
+  sec: (y: number) => Sec; w: (y: number) => [number, number][]; slot: (y: number, th: number) => number;
   capTop?: boolean; capBot?: boolean; inflate?: number;
 }
 function loft(b: Builder, o: LoftOpts): void {
@@ -149,8 +155,9 @@ function loft(b: Builder, o: LoftOpts): void {
   }
   const R = o.radial;
   for (let i = 0; i < n; i++) {
-    const slot = o.slot((ys[i] + ys[i + 1]) / 2);
+    const ym = (ys[i] + ys[i + 1]) / 2;
     for (let k = 0; k < R; k++) {
+      const slot = o.slot(ym, ((k + 1) / R) * Math.PI * 2);
       const a = rings[i][k], bb = rings[i][(k + 1) % R], c = rings[i + 1][k], d = rings[i + 1][(k + 1) % R];
       b.tri(slot, a, bb, c); b.tri(slot, bb, d, c);
     }
@@ -160,8 +167,8 @@ function loft(b: Builder, o: LoftOpts): void {
     const ctr = b.vert(o.x + (s.dx ?? 0), y + (up ? 1 : -1) * Math.min(s.rx, s.rf) * 0.35, (o.z ?? 0) + (s.dz ?? 0), o.w(y));
     for (let k = 0; k < R; k++) up ? b.tri(slot, ctr, ring[(k + 1) % R], ring[k]) : b.tri(slot, ctr, ring[k], ring[(k + 1) % R]);
   };
-  if (o.capTop) cap(rings[0], o.y0, true, o.slot(o.y0));
-  if (o.capBot) cap(rings[n], o.y1, false, o.slot(o.y1));
+  if (o.capTop) cap(rings[0], o.y0, true, o.slot(o.y0, FRONT));
+  if (o.capBot) cap(rings[n], o.y1, false, o.slot(o.y1, FRONT));
 }
 
 /** Bone weights along a vertical chain: boundaries (descending) between `above` and `below` bones. */
@@ -191,15 +198,15 @@ const ARM_F: Key[] = [[1.42, 0.04], [1.4, 0.048], [1.26, 0.04], [1.15, 0.032], [
 
 export interface BodyGeo { geo: THREE.BufferGeometry; t: number; style: BodyStyle }
 const cache = new Map<string, BodyGeo>();
-export function bodyGeometry(style: BodyStyle, body: number, hair: HairStyle): BodyGeo {
+export function bodyGeometry(style: BodyStyle, body: number, hair: HairStyle, gw: Garments): BodyGeo {
   const t = Math.round(Math.min(1, Math.max(0, body)) * 20) / 20;
-  const key = style + t + hair;
+  const key = [style, t, hair, gw.top, gw.bottom, gw.shoe].join();
   let g = cache.get(key);
-  if (!g) cache.set(key, (g = { geo: buildBody(style, t, hair), t, style }));
+  if (!g) cache.set(key, (g = { geo: buildBody(style, t, hair, gw), t, style }));
   return g;
 }
 
-function buildBody(style: BodyStyle, t: number, hair: HairStyle): THREE.BufferGeometry {
+function buildBody(style: BodyStyle, t: number, hair: HairStyle, gw: Garments): THREE.BufferGeometry {
   const S = STYLE[style];
   const J = jointsRaw(t);
   const b = new Builder(yMap(style));
@@ -207,9 +214,22 @@ function buildBody(style: BodyStyle, t: number, hair: HairStyle): THREE.BufferGe
   // ---- torso + neck
   const tk = mixKeys(TORSO_M, TORSO_F, t);
   const torsoW = (y: number): [number, number][] => chain(y, [[1.53, B.head, B.neck, 0.03], [1.455, B.neck, B.chest, 0.035], [1.15, B.chest, B.spine, 0.06], [0.99, B.spine, B.hips, 0.05]]);
-  loft(b, {
-    y0: 1.56, y1: 0.8, x: 0, step: S.ringStep, radial: R + 4, capBot: true,
-    sec: (y) => {
+  const top = gw.top, bottom = gw.bottom, shoe = gw.shoe;
+  const fd = (th: number): number => Math.abs(Math.atan2(Math.sin(th - FRONT), Math.cos(th - FRONT)));
+  const neckline = top === 'hoodie' || top === 'jacket' ? 1.47 : top === 'tank' ? 1.43 : 1.455;
+  const hem = top === 'robe' ? 0.6 : 1.02;
+  const torsoSlot = (y: number, th: number): number => {
+    if (y > neckline) return SLOT.skin;
+    if (top === 'tank' && y > 1.36 && fd(th) > 0.5 && fd(th) < 2.6 && Math.abs(Math.cos(th)) > 0.75) return SLOT.skin; // open shoulders
+    if (y > hem) {
+      if (top === 'jacket' && fd(th) < 0.3 && y < neckline - 0.005) return SLOT.trim;
+      if (top === 'apron' && fd(th) < 1.05 && y < 1.36) return SLOT.trim;
+      if (top === 'hoodie' && fd(th) < 0.65 && y < 1.13 && y > 1.04) return SLOT.trim;
+      return SLOT.top;
+    }
+    return SLOT.bottom;
+  };
+  const torsoSec = (y: number): Sec => {
       const [rx, rf, rb] = keyAt(tk, Math.min(1.53, y));
       return {
         rx, rf, rb,
@@ -220,27 +240,61 @@ function buildBody(style: BodyStyle, t: number, hair: HairStyle): THREE.BufferGe
           return bust + glute + pec;
         },
       };
-    },
-    w: torsoW,
-    slot: (y) => (y > 1.455 ? SLOT.skin : y > 1.02 ? SLOT.top : SLOT.bottom),
+  };
+  loft(b, { y0: 1.56, y1: 0.8, x: 0, step: S.ringStep, radial: R + 4, capBot: true, sec: torsoSec, w: torsoW, slot: torsoSlot });
+  const band = (y0: number, y1: number, inflate: number, slot: number, x = 0, z = 0, sec = torsoSec, w = torsoW, radial = R + 4): void =>
+    loft(b, { y0, y1, x, z, step: S.ringStep, radial, inflate, sec, w, slot: () => slot });
+  if (top !== 'tank') band(neckline + 0.012, neckline - 0.004, 0.004, top === 'jacket' ? SLOT.trim : SLOT.top); // collar
+  if (top === 'hoodie') {
+    const hood = new THREE.SphereGeometry(0.1, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.62);
+    hood.rotateX(Math.PI * 0.62);
+    hood.scale(1.25, 0.75, 1.0);
+    hood.translate(0, 1.47, 0.05);
+    b.geom(hood, SLOT.top, (p) => (p.y > 1.48 ? [[B.neck, 0.5], [B.chest, 0.5]] : [[B.chest, 1]]));
+    band(1.135, 1.035, 0.008, SLOT.trim, 0, 0, (y) => ({ ...torsoSec(y), bump: (th) => (fd(th) < 0.62 ? 0 : -0.5) }));
+  }
+  if (top === 'robe' || top === 'apron') band(1.04, 1.01, 0.008, SLOT.accent);
+  // skirts and tunics: flared shell over the hips that follows the thighs a little
+  const flare = (y0: number, y1: number, slot: number, out: number): void => loft(b, {
+    y0, y1, x: 0, step: S.ringStep, radial: R + 8, capBot: false,
+    sec: (y) => { const k = keyAt(tk, Math.max(0.8, Math.min(y0, y))); const f = sm(y0, y1, y); const e = 0.012 + f * out; return { rx: k[0] + e, rf: k[1] + e, rb: k[2] + e }; },
+    w: (y) => { const f = sm(y0 - 0.06, y1, y) * 0.55; return [[B.hips, 1 - f], [B.thighL, f / 2], [B.thighR, f / 2]]; },
+    slot: () => slot,
   });
+  if (top === 'robe') flare(1.02, 0.56, SLOT.top, 0.09);
+  if (bottom === 'skirt') flare(1.03, 0.64, SLOT.bottom, 0.08);
   // ---- legs
   const lk = mixKeys(LEG_M, LEG_F, t);
   for (const side of [-1, 1]) {
     const th = side < 0 ? B.thighL : B.thighR, sh = th + 1, ft = th + 2, x = J[th].x;
-    loft(b, {
-      y0: 0.98, y1: 0.07, x, step: S.ringStep, radial: R, capBot: true,
-      sec: (y) => {
+    const legW = (y: number): [number, number][] => chain(y, [[0.93, B.hips, th, 0.05], [0.5, th, sh, 0.05], [0.1, sh, ft, 0.03]]);
+    const legSec = (y: number): Sec => {
         const r = keyAt(lk, y)[0] * S.limb;
         const calf = Math.exp(-(((y - 0.37) / 0.08) ** 2)) * 0.012;
         return { rx: r * 0.98, rf: r * 0.97 - calf * 0.4, rb: r + calf, dx: side * sm(0.8, 0.98, y) * -0.012, bump: (a) => 0.06 * t * lobe(a, side < 0 ? Math.PI : 0, 0.7) * Math.exp(-(((y - 0.8) / 0.1) ** 2)) };
+    };
+    loft(b, {
+      y0: 0.98, y1: 0.07, x, step: S.ringStep, radial: R, capBot: true,
+      sec: legSec,
+      w: legW,
+      slot: (y) => {
+        if (shoe === 'boots' && y < 0.27) return SLOT.shoes;
+        if (shoe === 'sneakers' && y < 0.115) return SLOT.shoes;
+        if (bottom === 'shorts') return y > 0.6 ? SLOT.bottom : SLOT.skin;
+        if (bottom === 'skirt') return y > 0.8 ? SLOT.bottom : SLOT.skin;
+        return y > 0.11 ? SLOT.bottom : SLOT.skin;
       },
-      w: (y) => chain(y, [[0.93, B.hips, th, 0.05], [0.5, th, sh, 0.05], [0.1, sh, ft, 0.03]]),
-      slot: (y) => (y > 0.13 ? SLOT.bottom : SLOT.shoes),
     });
+    const lb = (y0: number, y1: number, inf: number, slot: number): void => band(y0, y1, inf, slot, x, 0, legSec, legW, R);
+    if (bottom === 'shorts') lb(0.63, 0.585, 0.008, SLOT.bottom);
+    if (bottom === 'joggers') lb(0.16, 0.115, 0.007, SLOT.bottom);
+    if (bottom === 'jeans') lb(0.135, 0.115, 0.004, SLOT.bottom);
+    if (shoe === 'boots') lb(0.29, 0.255, 0.008, SLOT.shoes);
+    if (shoe === 'sneakers') lb(0.125, 0.105, 0.006, SLOT.sole);
     // foot / shoe
-    const fg = S.flat ? new THREE.BoxGeometry(0.095, 0.075, 0.25, 1, 1, 2) : new THREE.CapsuleGeometry(0.046, 0.15, 4, 12);
-    if (!S.flat) { fg.rotateX(Math.PI / 2); fg.scale(1.0, 0.78, 1); }
+    const boot = shoe === 'boots', bare = shoe === 'bare';
+    const fg = S.flat ? new THREE.BoxGeometry(0.095, 0.075, 0.25, 1, 1, 2) : new THREE.CapsuleGeometry(bare ? 0.04 : 0.048, bare ? 0.13 : 0.15, 4, 12);
+    if (!S.flat) { fg.rotateX(Math.PI / 2); fg.scale(boot ? 1.08 : 1.0, boot ? 0.95 : 0.78, 1); }
     const fp = fg.getAttribute('position');
     for (let i = 0; i < fp.count; i++) { // flatten the sole, taper the toe
       let y = fp.getY(i); const z = fp.getZ(i);
@@ -249,23 +303,30 @@ function buildBody(style: BodyStyle, t: number, hair: HairStyle): THREE.BufferGe
       fp.setXYZ(i, fp.getX(i) * (1 - toe * 0.15), y * (1 - toe * 0.25) - toe * 0.004, z);
     }
     fg.translate(x, 0.036, -0.045);
-    b.geom(fg, SLOT.shoes, (p) => (p.z > 0.01 && p.y > 0.06 ? [[sh, 0.5], [ft, 0.5]] : [[ft, 1]]));
-    if (S.neon) {
-      const sole = new THREE.BoxGeometry(0.1, 0.014, 0.255);
-      sole.translate(x, 0.007, -0.045);
-      b.geom(sole, SLOT.accent, () => [[ft, 1]]);
+    b.geom(fg, bare ? SLOT.skin : SLOT.shoes, (p) => (p.z > 0.01 && p.y > 0.06 ? [[sh, 0.5], [ft, 0.5]] : [[ft, 1]]));
+    if (S.neon || !bare) {
+      const sole = new THREE.CapsuleGeometry(0.05, 0.155, 3, 12);
+      sole.rotateX(Math.PI / 2);
+      sole.scale(boot ? 1.1 : 1.04, 0.16, 1.03);
+      sole.translate(x, 0.008, -0.045);
+      b.geom(sole, S.neon ? SLOT.accent : SLOT.sole, () => [[ft, 1]]);
     }
   }
   // ---- arms + hands
   const ak = mixKeys(ARM_M, ARM_F, t);
+  const sleeve = top === 'tank' ? 2 : top === 'tee' || top === 'apron' ? 1.25 : 0.9;
   for (const side of [-1, 1]) {
     const up = side < 0 ? B.armL : B.armR, fo = up + 1, hd = up + 2, x = J[up].x, z = J[up].z;
+    const armSec = (y: number): Sec => ({ rx: keyAt(ak, y)[0] * S.limb, rf: keyAt(ak, y)[0] * S.limb * 0.95, rb: keyAt(ak, y)[0] * S.limb * 0.95, dx: -side * 0.025 * sm(1.36, 1.425, y) });
+    const armW = (y: number): [number, number][] => chain(y, [[1.41, B.chest, up, 0.03], [1.14, up, fo, 0.045], [0.9, fo, hd, 0.025]]);
     loft(b, {
       y0: 1.425, y1: 0.865, x, z, step: S.ringStep, radial: Math.max(6, R - 4), capTop: true,
-      sec: (y) => ({ rx: keyAt(ak, y)[0] * S.limb, rf: keyAt(ak, y)[0] * S.limb * 0.95, rb: keyAt(ak, y)[0] * S.limb * 0.95, dx: -side * 0.025 * sm(1.36, 1.425, y) }),
-      w: (y) => chain(y, [[1.41, B.chest, up, 0.03], [1.14, up, fo, 0.045], [0.9, fo, hd, 0.025]]),
-      slot: (y) => (y > 1.25 ? SLOT.top : SLOT.skin),
+      sec: armSec, w: armW,
+      slot: (y) => (y > sleeve ? SLOT.top : SLOT.skin),
     });
+    const ab = (y0: number, y1: number, inf: number, slot: number): void => band(y0, y1, inf, slot, x, z, armSec, armW, Math.max(6, R - 4));
+    if (top === 'tee' || top === 'apron') ab(1.27, 1.235, 0.007, SLOT.top);
+    else if (sleeve < 1) ab(0.93, 0.895, 0.006, top === 'jacket' ? SLOT.top : SLOT.top);
     const hw = L(0.058, 0.05, t) * S.limb;
     const hg = S.flat ? new THREE.BoxGeometry(hw * 0.75, 0.1, hw * 1.5, 1, 2, 1) : new THREE.SphereGeometry(1, 12, 10);
     if (!S.flat) hg.scale(hw * 0.45, 0.07, hw * 0.9);

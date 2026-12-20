@@ -311,3 +311,28 @@ body.touch #inv { bottom: auto; top: 124px; }
 #korr.dropping::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 120px rgba(255,20,40,.35); }
 @keyframes kr-blink { 50% { opacity: .55; } }
 @keyframes kr-shake { 0% { transform: translate(1px, 0); } 50% { transform: translate(-1px, 1px); } 100% { transform: translate(0, -1px); } }
+
+/* ---------- Character screen ---------- */
+.panel.wd { width: min(900px, 100%); max-height: calc(100vh - 40px); }
+.wd-grid { display: grid; grid-template-columns: 300px 1fr; gap: 18px; min-height: 0; }
+.wd-left { display: grid; gap: 6px; justify-items: center; align-content: start; }
+.wd-view { width: 300px; height: 400px; border-radius: 16px; background: radial-gradient(70% 60% at 50% 45%, rgba(180,107,255,.28), rgba(20,16,32,.9)); border: 1px solid var(--stroke); cursor: grab; touch-action: none; }
+.wd-right { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.wd-body { overflow-y: auto; max-height: min(430px, calc(100vh - 230px)); padding-right: 4px; }
+.wd-tab { display: grid; gap: 10px; }
+.wd-row { display: grid; grid-template-columns: 120px 1fr; gap: 10px; align-items: center; }
+.wd-row.sub { margin-top: -4px; }
+.wd-row > label { color: var(--muted); font-size: 14px; }
+.wd-range { display: flex; gap: 8px; align-items: center; }
+.wd-range input { flex: 1; }
+.wd-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 6px 11px; border-radius: 999px; border: 1px solid var(--stroke); background: rgba(255,255,255,.04); cursor: pointer; font-size: 14px; }
+.chip[aria-pressed='true'] { background: var(--accent); color: #0f2a1f; border-color: transparent; font-weight: 600; }
+.chip:disabled { opacity: .45; cursor: not-allowed; }
+.wd-sw { display: flex; flex-wrap: wrap; gap: 4px; }
+.sw { width: 20px; height: 20px; border-radius: 50%; border: 2px solid rgba(255,255,255,.18); cursor: pointer; padding: 0; }
+.sw[aria-pressed='true'] { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.wd-sets { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.chip.set { display: flex; gap: 8px; align-items: center; border-radius: 12px; padding: 8px 10px; text-align: left; }
+.chip.set i { width: 18px; height: 18px; border-radius: 6px; flex: none; }
+@media (max-width: 700px) { .wd-grid { grid-template-columns: 1fr; } .wd-view { width: 220px; height: 290px; } .wd-row { grid-template-columns: 1fr; } }

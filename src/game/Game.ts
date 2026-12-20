@@ -30,6 +30,8 @@ export class Game {
   private switching = false;
   overlay = false; // chat / wheel open
   running = false;
+  /** Set by main: open the character screen (wardrobe interactables). */
+  onWardrobe: () => void = () => {};
 
   constructor(readonly engine: Engine, readonly input: Input, readonly hud: Hud, readonly net: NetSession) {
     this.player = new Player(engine, input);
@@ -40,6 +42,7 @@ export class Game {
       goTo: (w, sp) => void this.goTo(w, sp),
       startMinigame: (g) => this.startMinigame(g),
       stopMinigame: () => this.stopMinigame(),
+      openWardrobe: () => this.onWardrobe(),
       items: {
         has: (id) => Items.has(id),
         give: (id) => {

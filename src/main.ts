@@ -96,9 +96,24 @@ function boot() {
       const make = id === 'megalodon' ? (await import('@/minigames/megalodon')).megalodon : (await import('@/minigames/korridor')).korridor;
       game.ctx.startMinigame(make(game.ctx));
     })(),
+    dress: (look, fit) => {
+      Save.set('look', look);
+      Save.set('outfit', fit);
+      game.player.avatar.setLook(look);
+      game.player.avatar.setOutfit(fit);
+      net.setLook(look);
+      net.setOutfit(fit);
+    },
     copyLink: () => (net.online ? `${location.origin}${location.pathname}?room=${net.room}` : null),
   });
 
+  game.onWardrobe = () => {
+    if (menu.open || !game.running) return;
+    input.unlock();
+    input.blocked = true;
+    if (!net.online) engine.paused = true;
+    menu.wardrobe(() => void start());
+  };
   input.on('action', (a) => a === 'menu' && (menu.open && game.running ? void start() : pause()));
   input.on('lock', (locked) => {
     // losing pointer lock on desktop (Esc) opens the pause menu unless an overlay took it

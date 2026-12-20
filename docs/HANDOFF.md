@@ -54,7 +54,7 @@ Remaster: https://shathardcore.github.io/jezusroomson/ (`main` → GitHub Pages 
   - Guests keep local-only progress.
   - Do NOT import classic progress.
   - Supabase ref is `keatnvvybupiauqysouj`. The user was asked to add redirect `https://shathardcore.github.io/jezusroomson/**`; this is unconfirmed.
-- **Character:** replace the model FIRST and show 2–3 looks. Then add ONE appearance slider (male↔female body). No "self-identity" slider (rejected). Make clothes only for the new model.
+- **Character:** the user picked the big-head cartoon look (style `soft`; reference was a stylised CG cartoon, keep it our own). ONE appearance slider (male↔female body). No "self-identity" slider (rejected).
 - **Honey** is always a negative effect in-game.
 - **Cars:** others join only by walking up and pressing "sit as passenger", never automatically. Pets ride along with their owner.
 - **Economy:**
@@ -87,7 +87,12 @@ Needs a real playtest: megalodon and korridor balance (both were tuned with bots
 3. **Menu:** done. Leftovers: help texts with hard-coded keys (`ci.drive`, `t21.help`, `tea.help`, mini-game hints) still name the default keys; only the «E — …» use prompt follows the binding (`bindName()`). New mini-games (mine, snakes, rhythm) must add their record and achievements to `game/progress.ts`.
 4. ~~**Audio**~~ done 2026-12-20: classic generative music ported (`engine/Music.ts`, moods room/city/night/nether/flight/island/fight, `music` slider in settings); SFX are CC0 recordings (Kenney + Wyzowl, `public/sfx`, credits in `public/sfx/CREDITS.md`) played by `engine/Samples.ts`, preloaded per world, procedural fallback while loading. Still procedural: meow, horn, roar (no good CC0 recording yet). Later blocks: car engine loop + tyre sounds (city), rug = carpet footsteps (`Audio.surface`), new mini-games set `music: 'fight'` or `null`.
 5. **Accounts:** Steam, Google and email login through Supabase Auth. Check `steam-auth` against the new origin.
-6. **Character:** new rigged procedural model (2–3 variants), appearance slider, animations, emotes. Then layered clothing and a clothes shop.
+6. **Character:** DONE (2026-12-20). Left: a clothes shop in the city (economy block) that sells new pieces/colours.
+   - `game/body.ts`: one skinned mesh, 19 bones, vertical lofts with smooth joint weights; garments are material groups + inflated bands / flared shells built into the same geometry (cached per style, body 5%-step, hair, top/bottom/shoe kinds). Styles `facet`/`sculpt` are the rejected alternatives, kept only as code paths.
+   - `game/hair.ts` (8 hairstyles), `game/wear.ts` (hats + accessories, rigid on head/neck bones), `game/outfits.ts` (`Fit` = separate top/bottom/shoes/hat/accessory with colours; old outfits are presets whose unlock frees their pieces).
+   - `ui/Wardrobe.ts`: «Персонаж» screen (menu, pause, room closet via `ctx.openWardrobe()`), own small preview renderer.
+   - Saves: `look` = "soft:25:crop", `outfit` = fit string "f1|…" (or an old preset id). Net: `PeerInfo.look` + `look` msg; `outfit` msg carries the fit string.
+   - Smith check in the Nether is now `avatar.fit.top === 'apron'`.
 7. **City:**
    - Distinct vehicles with collisions and theft.
    - Passenger seats by button; pets in the car.

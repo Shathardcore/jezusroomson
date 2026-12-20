@@ -8,6 +8,8 @@ import { Save } from '@/engine/Save';
 import { OUTFITS } from '@/game/outfits';
 import { ACHIEVEMENTS, RECORDS, achieved } from '@/game/progress';
 import { makeLogo } from './logo';
+import { wardrobePanel } from './Wardrobe';
+import { DEFAULT_LOOK, lookToStr } from '@/game/Avatar';
 import { LANGS, getLang, setLang, t, type Key } from '@/i18n';
 
 export interface MenuHandlers {
@@ -19,6 +21,8 @@ export interface MenuHandlers {
   copyLink(): string | null;
   /** Start a mini-game straight from the Records screen. */
   quick(id: string): void;
+  /** Character screen saved: look + fit wire strings. */
+  dress(look: string, fit: string): void;
 }
 
 type El = HTMLElement;
@@ -56,6 +60,7 @@ export class Menu {
     const col = h('div', { class: 'col' },
       btn('menu.play', () => this.on.play(), 'primary'),
       btn('menu.multiplayer', () => this.lobby(invite ?? '')),
+      btn('menu.character', () => this.wardrobe(() => this.main())),
       btn('menu.progress', () => this.progress(() => this.main())),
       btn('menu.settings', () => this.settings(() => this.main())),
       btn('menu.controls', () => this.controls(() => this.main())),
@@ -116,6 +121,16 @@ export class Menu {
       btn('menu.back', back, 'ghost small'),
     );
     this.show(panel, true);
+  }
+
+  /** Character screen (appearance slider, hair, separate clothes, sets). */
+  wardrobe(back: () => void): void {
+    this.show(wardrobePanel({
+      look: Save.get('look', lookToStr(DEFAULT_LOOK)),
+      fit: Save.get('outfit', 'default'),
+      apply: (l, f) => this.on.dress(l, f),
+      back,
+    }), true);
   }
 
   /** Records + achievements on one laconic panel with two tabs. */
@@ -189,7 +204,7 @@ export class Menu {
     const items: El[] = [btn('menu.resume', () => this.on.resume(), 'primary')];
     const link = this.on.copyLink();
     if (link) items.push(btn('mp.copy', () => { void navigator.clipboard?.writeText(link); this.toastInPlace(t('mp.copied')); }));
-    items.push(btn('menu.progress', () => this.progress(() => this.pause())), btn('menu.settings', () => this.settings(() => this.pause())), btn('menu.controls', () => this.controls(() => this.pause())), btn('menu.leave', () => this.on.leave(), 'ghost'));
+    items.push(btn('menu.character', () => this.wardrobe(() => this.pause())), btn('menu.progress', () => this.progress(() => this.pause())), btn('menu.settings', () => this.settings(() => this.pause())), btn('menu.controls', () => this.controls(() => this.pause())), btn('menu.leave', () => this.on.leave(), 'ghost'));
     this.show(h('div', { class: 'col' }, ...items), true);
   }
   private toastInPlace(text: string): void {

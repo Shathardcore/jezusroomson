@@ -116,6 +116,8 @@ export interface WorldContext {
   items: { has(id: ItemId): boolean; give(id: ItemId): boolean; take(id: ItemId): void };
   /** Persistent per-player flags (achievements, unlocks). */
   flag(name: string, value?: boolean): boolean;
+  /** Open the character screen (pauses offline). */
+  openWardrobe(): void;
 }
 
 export type WorldFactory = (ctx: WorldContext) => World | Promise<World>;
