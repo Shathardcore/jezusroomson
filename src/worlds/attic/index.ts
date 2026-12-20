@@ -4,6 +4,7 @@ import { box, cyl, glow, mat, noiseTex, sphere, woodPlanks } from '@/engine/buil
 import { Collision } from '@/engine/Collision';
 import { t } from '@/i18n';
 import { Avatar } from '@/game/Avatar';
+import { candles, jarShelf, ringRug } from '@/game/props/den';
 import type { World, WorldFactory } from '@/game/types';
 import { blackjack, blackjackSurface } from '@/minigames/blackjack';
 
@@ -71,6 +72,16 @@ const factory: WorldFactory = (ctx) => {
   root.add(warm);
   root.add(new THREE.HemisphereLight(0x9a88b4, 0x3a2418, 0.65));
 
+  // cosy bits (classic): rug under the table, jar shelf on the knee wall, candles on the crates
+  const rug = ringRug(['#2a4a6a', '#c8a04a', '#1a3048', '#e0c890'], 2.4, 1.7);
+  rug.position.y = 0.012;
+  root.add(rug);
+  const shelf = jarShelf(2);
+  shelf.position.set(-3.82, 0, 0.6);
+  shelf.rotation.y = Math.PI / 2;
+  root.add(shelf);
+  const flicker = candles(root, [[-3, 1.1, -1.8], [3, 0.7, -1.8]]);
+
   // ---- blackjack table + dealer ----
   const felt = mat(0x1d5a3a, { roughness: 0.95 });
   const wood = mat(0x4a2418, { roughness: 0.4, metalness: 0.1 });
@@ -113,8 +124,9 @@ const factory: WorldFactory = (ctx) => {
       { id: 'hatch', label: 'it.down', at: new THREE.Vector3(0.8, 0.05, 1.75), radius: 1.3, use: () => ctx.goTo('room', { x: 0.8, z: 1.2, yaw: Math.PI }) },
     ],
     ceiling: 1.6,
-    update(dt) {
+    update(dt, time) {
       dealer.update(dt);
+      flicker(time);
     },
     dispose() {
       dealer.dispose();

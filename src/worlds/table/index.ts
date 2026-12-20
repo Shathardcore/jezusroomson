@@ -3,7 +3,8 @@
  * The door leads back to the Nether.
  */
 import * as THREE from 'three';
-import { box, canvasTex, cyl, glow, mat, noiseTex, sphere, woodPlanks } from '@/engine/build';
+import { box, canvasTex, cyl, glow, mat, sphere, woodPlanks } from '@/engine/build';
+import { candles, jarShelf, moonWindow, ringRug, wallpaperTex } from '@/game/props/den';
 import { Collision } from '@/engine/Collision';
 import { t } from '@/i18n';
 import { Avatar } from '@/game/Avatar';
@@ -20,9 +21,9 @@ const factory: WorldFactory = (ctx) => {
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   root.add(floor);
-  const wallT = noiseTex('#3a1418', 0.08, 3);
-  const wallM = mat(0xffffff, { map: wallT, roughness: 0.95 }, false);
+  // classic striped wallpaper with dots (one material per wall so the stripes keep their width)
   for (const [w, x, z, ry] of [[10, 0, -4, 0], [10, 0, 4, Math.PI], [8, -5, 0, Math.PI / 2], [8, 5, 0, -Math.PI / 2]] as const) {
+    const wallM = mat(0xffffff, { map: wallpaperTex('#4a1a26', 'rgba(220,140,90,.16)', w / 2.2, 1.6), roughness: 0.92 }, false);
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, 3.4), wallM);
     m.position.set(x, 1.7, z);
     m.rotation.y = ry;
@@ -73,6 +74,16 @@ const factory: WorldFactory = (ctx) => {
   const shellAt = new THREE.Vector3(0, 0.82, -1.2);
   cyl(0.75, 0.75, 0.06, mat(0x1d5a3a, { roughness: 0.95 }), { ...P, x: shellAt.x, y: 0.79, z: shellAt.z }, 40);
   cyl(0.08, 0.2, 0.78, wood, { ...P, x: shellAt.x, y: 0.39, z: shellAt.z });
+  const rug = ringRug(['#7a1a2a', '#b8862a', '#5a1020', '#d8b070'], 2.6, 1.9);
+  rug.position.set(shellAt.x, 0.012, shellAt.z + 0.3);
+  root.add(rug);
+  // jar shelves either side of the sign, a night window, candles on the bar
+  // the left one sits higher, above the bottle shelf of the bar
+  for (const x of [-2.6, 2.6]) { const sh = jarShelf(x > 0 ? 1 : 0); sh.position.set(x, x < 0 ? 0.5 : 0, -3.8); root.add(sh); }
+  const wnd = moonWindow();
+  wnd.position.set(3.4, 1.9, 3.96);
+  wnd.rotation.y = Math.PI;
+  root.add(wnd);
   const S = shellProps(root, shellAt);
   S.ball.visible = false;
   const girls = [0xd9a37a, 0xf0c8a0, 0xc08060].map((skin, i) => {
@@ -90,7 +101,11 @@ const factory: WorldFactory = (ctx) => {
   box(3, 1.05, 0.6, wood, { ...P, x: -3.4, y: 0.52, z: -2.6 }, 0.04);
   for (let i = 0; i < 7; i++) cyl(0.05, 0.06, 0.3, mat([0x3a8a5a, 0x8a3a2a, 0xd9b45a][i % 3], { roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.85 }), { ...P, x: -4.6 + i * 0.35, y: 1.2, z: -3.7 }, 12);
   box(3, 0.05, 0.3, wood, { ...P, x: -3.4, y: 1.03, z: -3.75 });
-  root.add(new THREE.HemisphereLight(0xff8a8a, 0x200808, 0.35));
+  const flicker = candles(root, [[-4.4, 1.05, -2.6], [-2.5, 1.05, -2.6]]);
+  root.add(new THREE.HemisphereLight(0xffb0a0, 0x2a0c0c, 0.6));
+  const warm = new THREE.PointLight(0xffb070, 6, 12, 1.6);
+  warm.position.set(1.5, 2.8, 1.5);
+  root.add(warm);
 
   const col = new Collision();
   col.bounds = { x0: -4.8, z0: -3.8, x1: 4.8, z1: 3.8 };
@@ -119,6 +134,7 @@ const factory: WorldFactory = (ctx) => {
         if (!g.state.emote && Math.random() < dt * 0.05) g.emote((['laugh', 'wave', 'heart'] as const)[i]);
       });
       neon.intensity = 5 + Math.sin(time * 9) * 0.6 + (Math.random() < 0.01 ? -4 : 0);
+      flicker(time);
     },
     dispose() {
       girls.forEach((g) => g.dispose());
