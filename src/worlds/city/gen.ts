@@ -65,11 +65,15 @@ export function cityHitY(x: number, z: number, r: number, y: number): boolean {
   return eachSolid(x, z, (x0, z0, x1, z1, top) => x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r && top > y + 0.4);
 }
 
-/** Highest surface at (x, z) that feet at height `y` can stand on (roofs, church roof, 0 = street). */
-export function cityGround(x: number, z: number, y: number): number {
+/**
+ * Highest surface at (x, z) that feet at height `y` can stand on (roofs, church roof, 0 = street).
+ * `m` widens every roof by the walker's radius: walls block a body `r` away from them, so a roof that
+ * ended exactly at the wall let you step off into that band and fall into a pocket you could not leave.
+ */
+export function cityGround(x: number, z: number, y: number, m = 0): number {
   let g = 0;
   eachSolid(x, z, (x0, z0, x1, z1, top) => {
-    if (x >= x0 && x <= x1 && z >= z0 && z <= z1 && top <= y + 0.45 && top > g) g = top;
+    if (x >= x0 - m && x <= x1 + m && z >= z0 - m && z <= z1 + m && top <= y + 0.45 && top > g) g = top;
   });
   if (x >= 12 && x <= 23.4 && z >= 10.4 && z <= 21.6 && !(inChurch(x, z) && y < WALLH - 0.5)) {
     const rh = roofH(z);

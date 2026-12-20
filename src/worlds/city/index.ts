@@ -485,7 +485,9 @@ const factory: WorldFactory = (ctx) => {
   let vehTarget: { kind: 'car'; c: Car } | { kind: 'remote'; id: string; vk: VKind | 'plane' } | null = null;
   const findVehicle = () => {
     vehTarget = null;
-    if (drive || ride || web.active || plane.active || player.pos.y > 2.5) return;
+    // the exit prompt must follow me: it used to stay where I got in, so 99 m later E did nothing
+    if (drive || ride) { vehAt.copy(player.pos); return; }
+    if (web.active || plane.active || player.pos.y > 2.5) return;
     const p = player.pos;
     let bd = 1.6;
     const c = fleet.nearest(p.x, p.z, 1.6, (q) => q.role !== 'wreck' && !q.v.wrecked);

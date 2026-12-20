@@ -172,7 +172,7 @@ export function buildCity() {
 
   const col = new Collision();
   col.test = (x, z, r, y) => cityHitY(x, z, r, y);
-  col.groundFn = (x, z, y) => cityGround(x, z, y);
+  col.groundFn = (x, z, y) => cityGround(x, z, y, col.radius + 0.05);
 
   const O = new THREE.Object3D();
   const C = new THREE.Color();
