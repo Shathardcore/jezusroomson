@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { tapeSpot } from '@/game/tapes';
+import { keeper } from '@/game/keeper';
 import { box, canvasTex, glow, mat, rng } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
 import { t } from '@/i18n';
@@ -35,6 +36,22 @@ function nPeak() {
   }
   return best ?? { x: 6, z: 4, h: 0, d: 0 };
 }
+/** Farthest reachable cell from the portal: the keeper crystal sits there (classic `god`). */
+function farCell() {
+  const sk: [number, number][] = [[0, -1]], seen = new Set(['0,-1']);
+  let best = { x: 0, z: -1, h: 0, d: 0 };
+  for (let q = 0; q < sk.length; q++) {
+    const [cx, cz] = sk[q], h = nh(cx, cz), d = Math.hypot(cx, cz + 1);
+    if (d > best.d && d < 19) best = { x: cx, z: cz, h, d };
+    for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = cx + ox, nz = cz + oz, k = nx + ',' + nz, hh = nh(nx, nz);
+      if (seen.has(k) || hh < 0 || hh - h > 1 || Math.abs(nx) > 18 || Math.abs(nz) > 18) continue;
+      seen.add(k);
+      sk.push([nx, nz]);
+    }
+  }
+  return best;
+}
 const gh = (x: number, z: number) => nh(Math.round(x), Math.round(z));
 /** Classic netherrack: 32×32 pixel noise with dark pits and warm specks, nearest-filtered. */
 function netherrackTex() {
@@ -61,6 +78,31 @@ const factory: WorldFactory = (ctx) => {
   const r = rng(77);
   const pk = nPeak();
   const tape = tapeSpot(ctx, 'nether', root, new THREE.Vector3(pk.x, pk.h + 0.75, pk.z), { scale: 2.2, beam: true });
+  // keeper crystal: green turns the top-down keeper view on, red (in its place) turns it off
+  const fc = farCell();
+  const gemAt = new THREE.Vector3(fc.x, fc.h + 1.25, fc.z);
+  const mkGem = (c: number) => {
+    const g = new THREE.Group();
+    const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 1.3, roughness: 0.15, transparent: true, opacity: 0.92, flatShading: true }));
+    m.scale.y = 1.75;
+    g.add(m);
+    const bm = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.35, 40, 12, 1, true), new THREE.MeshBasicMaterial({ color: c, fog: false, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    bm.position.y = 19;
+    g.add(bm, new THREE.PointLight(c, 6, 9));
+    g.position.copy(gemAt);
+    root.add(g);
+    return g;
+  };
+  const gemG = mkGem(0x34e85a), gemR = mkGem(0xff3048);
+  let gemLock = false;
+  const gemTick = (time: number) => {
+    const k = keeper(), on = !!k?.on;
+    gemG.visible = !on; gemR.visible = on;
+    for (const g of [gemG, gemR]) { g.rotation.y = time * 1.2; g.position.y = gemAt.y + Math.sin(time * 2) * 0.1; }
+    const p = ctx.player.pos, near = Math.hypot(p.x - gemAt.x, p.z - gemAt.z) < 0.9 && Math.abs(p.y + 1 - gemAt.y) < 1.5;
+    if (near && !gemLock && k) { gemLock = true; ctx.sfx('pickup'); if (on) k.toggle(false); else if (k.has) k.toggle(true); else k.grant(); }
+    if (!near) gemLock = false;
+  };
   // ---- voxel terrain ----
   const cells: [number, number, number, boolean][] = [];
   for (let ix = -20; ix < 20; ix++) for (let iz = -20; iz < 20; iz++) {
@@ -222,6 +264,7 @@ const factory: WorldFactory = (ctx) => {
     update(dt, time) {
       lavaU.uT.value = time;
       tape.update(time);
+      gemTick(time);
       const p = ctx.player.pos;
       // ghast circles and stares
       const ga = time * 0.12;
