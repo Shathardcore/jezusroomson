@@ -112,6 +112,10 @@ function boot() {
   menu.main();
   classicIntro();
   (window as unknown as { jr: unknown }).jr = { engine, game, net };
+  // tester panel: ?dev in the URL (remembered until ?dev=0)
+  const dev = params.get('dev');
+  if (dev !== null) Save.set('dev', dev !== '0');
+  if (Save.get('dev', false)) void import('@/ui/dev').then((m) => m.initDev(game, input, start));
 }
 
 function roomCode(): string {
