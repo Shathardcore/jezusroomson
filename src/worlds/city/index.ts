@@ -21,8 +21,10 @@ import { CarFx } from './carfx';
 import { PlaneCtl } from './plane';
 import { Races } from './races';
 import { Shops } from './shops';
-import { Fleet, type Car, type Proxy } from './traffic';
-import { buildVehicle, VDEFS, type VKind, type VMesh } from './vehicles';
+import { Fleet, type Car, type Center, type Proxy } from './traffic';
+import { NetCars } from './netcars';
+import { Minimap, type MapDot } from './minimap';
+import { buildVehicle, charVehicle, crumple, VDEFS, type VKind, type VMesh } from './vehicles';
 import { WebSwing } from './web';
 import { garage, openStore, tuneLevel, TUNE_FX } from './store';
 import { Gunplay, type GunTarget } from '@/game/gunplay';
@@ -37,7 +39,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const SEATED = 0.88;
 
 interface Thrown { a: Avatar; vx: number; vz: number; vy: number; st: 'fly' | 'lie' | 'up' | 'run'; t: number; spin: number; hd: number }
-interface RemoteCar { mesh: VMesh; kind: VKind; color: number; rim: Rim; lx: number; lz: number; vx: number; vz: number; seat: THREE.Vector3 }
+interface RemoteCar { mesh: VMesh; kind: VKind; color: number; rim: Rim; lx: number; lz: number; vx: number; vz: number; seat: THREE.Vector3; hp: number; flames: THREE.Group }
 
 const factory: WorldFactory = (ctx) => {
   const C = buildCity();
@@ -54,7 +56,10 @@ const factory: WorldFactory = (ctx) => {
       if (d < 25) shakeK = Math.max(shakeK, (25 - d) / 25);
     },
     shake: (k) => { shakeK = Math.max(shakeK, k); },
+    netHit: (c, ix, iz, a, f) => netCars.hit(c, ix, iz, a, f),
+    netDamage: (c, a, f) => netCars.damage(c, a, f),
   });
+  const netCars = new NetCars(ctx, fleet, { thrown: (c) => throwDriver(c) });
   const destruct = new Destruct(ctx, C.root, fx, C);
   // the old red car waits at the arrival plaza
   const red = fleet.add('sedan', 0xb03030, 3, 1.1, -Math.PI / 2, 'parked');
@@ -67,7 +72,11 @@ const factory: WorldFactory = (ctx) => {
   let drive: Car | null = null; // the car I'm driving
   let lookYaw = 0, lookPitch = 0, lookIdle = 9; // free camera while driving
   let fpBefore: boolean | null = null;
-  let ride: { id: string; seat: number } | null = null; // passenger in someone's car
+  /**
+   * Passenger in someone's car (`id` = driver) or in a parked car (`id` = '@' + its network id).
+   * `last`/`lost`: where the seat was, and for how long it has been missing (the driver got out).
+   */
+  let ride: { id: string; seat: number; kind: VKind | 'plane'; last: THREE.Vector3; yaw: number; lost: number } | null = null;
   let nitro = 3;
   const camPos = new THREE.Vector3(0, 6, 10);
   let camYaw = 0; // passenger orbit
@@ -110,6 +119,8 @@ const factory: WorldFactory = (ctx) => {
     knock: (vx, vy, vz) => knock(vx, vy, vz),
     shake: (k) => { shakeK = Math.max(shakeK, k); },
     busy: (): boolean => races.running,
+    seatOf: (id, seat, out) => seatOf(id, seat, out),
+    ridingWith: () => (ride && !ride.id.startsWith('@') ? ride.id : null),
   });
   const carFx = new CarFx(ctx, C.root, fx);
 
@@ -134,7 +145,7 @@ const factory: WorldFactory = (ctx) => {
   const dealer = shops.spots.find((s) => s.id === 'cars')!;
   const deliver = (k: VKind) => {
     if (!ctx.wallet.owns('car.' + k)) return;
-    if (myCar && myCar !== drive) { fleet.remove(myCar); myCar = null; }
+    if (myCar && myCar !== drive) { netCars.drop(myCar); myCar = null; }
     if (myCar === drive && drive) { hud.toast(t('st.inCar')); return; }
     const look = garage().cars[k] ?? { c: 0x2a9a9a, rim: 'steel' as Rim };
     const tx = dealer.n.z, tz = -dealer.n.x; // along the shop front
@@ -146,6 +157,7 @@ const factory: WorldFactory = (ctx) => {
       c.keep = true;
       c.v.own = true;
       myCar = c;
+      netCars.park(c);
       ctx.sfx('door');
       hud.toast(t('st.delivered', { car: t(('st.car.' + k) as never) }), true);
       return;
@@ -231,9 +243,13 @@ const factory: WorldFactory = (ctx) => {
   plane.blockExit = () => races.wantsUse();
 
   // ---- getting in and out ----
+  /** What others see of my car: kind, paint, rims, health %, nitro on. */
+  const mountOf = (c: Car, nitroOn: boolean) => `v:${c.v.kind}:${c.v.color.toString(16)}:${c.v.rim}:${Math.max(0, Math.round((c.v.hp / c.v.def.hp) * 100))}:${nitroOn ? 1 : 0}`;
   const takeWheel = (c: Car) => {
     if (c.driver && c.role !== 'mine') throwDriver(c);
-    if (drive && drive !== c) { drive.role = 'parked'; drive.v.mesh.root.remove(headL, headL.target); }
+    if (drive && drive !== c) { drive.role = 'parked'; drive.v.mesh.root.remove(headL, headL.target); netCars.park(drive); }
+    netCars.take(c);
+    ride = null;
     drive = c;
     c.role = 'mine';
     c.driver = false;
@@ -242,7 +258,7 @@ const factory: WorldFactory = (ctx) => {
     c.v.mesh.root.add(headL, headL.target);
     applyTune(c);
     nitro = nitroMax;
-    player.mount = `v:${c.v.kind}:${c.v.color.toString(16)}:${c.v.rim}`;
+    player.mount = mountOf(c, false);
     player.avatar.sit(true);
     player.avatar.root.scale.setScalar(SEATED);
     lookYaw = lookPitch = 0;
@@ -270,6 +286,7 @@ const factory: WorldFactory = (ctx) => {
     drive.keep = true;
     drive.v.mesh.root.remove(headL, headL.target);
     fleet.mine = null;
+    netCars.park(drive);
     drive = null;
     player.mount = '';
     player.avatar.sit(false);
@@ -349,10 +366,10 @@ const factory: WorldFactory = (ctx) => {
   };
 
   // ---- other players' cars, passengers, web lines ----
-  const parseV = (m: string): { kind: VKind; color: number; rim: Rim } | null => {
+  const parseV = (m: string): { kind: VKind; color: number; rim: Rim; hp: number; nitro: boolean } | null => {
     if (!m.startsWith('v:')) return null;
-    const [, k, c, r] = m.split(':');
-    return k in VDEFS ? { kind: k as VKind, color: parseInt(c, 16) || 0x3a6ad0, rim: (RIMS as readonly string[]).includes(r) ? (r as Rim) : 'steel' } : null;
+    const [, k, c, r, hp, n] = m.split(':');
+    return k in VDEFS ? { kind: k as VKind, color: parseInt(c, 16) || 0x3a6ad0, rim: (RIMS as readonly string[]).includes(r) ? (r as Rim) : 'steel', hp: hp === undefined ? 100 : +hp || 0, nitro: n === '1' } : null;
   };
   /** Car origin of a remote driver from their (seat) avatar root. */
   const carOf = (root: THREE.Object3D, kind: VKind, out: THREE.Vector3) => {
@@ -369,15 +386,27 @@ const factory: WorldFactory = (ctx) => {
       if (pv) {
         seen.add(r.id);
         let rc = remoteCars.get(r.id);
-        if (rc && (rc.kind !== pv.kind || rc.color !== pv.color || rc.rim !== pv.rim)) { r.root.remove(rc.mesh.root); remoteCars.delete(r.id); rc = undefined; }
+        // new car, new paint, or repaired (dents and char cannot be undone on the mesh): rebuild
+        if (rc && (rc.kind !== pv.kind || rc.color !== pv.color || rc.rim !== pv.rim || (pv.hp >= 100 && rc.hp < 100))) { r.root.remove(rc.mesh.root); remoteCars.delete(r.id); rc = undefined; }
         if (!rc) {
           const mesh = buildVehicle(pv.kind, pv.color, pv.rim);
           const st = VDEFS[pv.kind].seats[0];
           mesh.root.position.set(-st.x, -st.y, -st.z);
           r.root.add(mesh.root);
-          rc = { mesh, kind: pv.kind, color: pv.color, rim: pv.rim, lx: r.root.position.x, lz: r.root.position.z, vx: 0, vz: 0, seat: new THREE.Vector3(st.x, st.y, st.z) };
+          const flames = carFx.makeFlames(pv.kind, VDEFS[pv.kind].len);
+          mesh.root.add(flames);
+          rc = { mesh, kind: pv.kind, color: pv.color, rim: pv.rim, lx: r.root.position.x, lz: r.root.position.z, vx: 0, vz: 0, seat: new THREE.Vector3(st.x, st.y, st.z), hp: 100, flames };
           remoteCars.set(r.id, rc);
         }
+        // their damage: dents on hard hits, a burnt shell at zero
+        if (pv.hp < rc.hp) {
+          if (rc.hp - pv.hp >= 6) crumple(rc.mesh, Math.random() < 0.6, (rc.hp - pv.hp) * 2);
+          if (pv.hp <= 0) charVehicle(rc.mesh);
+          rc.hp = pv.hp;
+        }
+        rc.flames.visible = pv.nitro && pv.hp > 0;
+        carFx.flicker(rc.flames);
+        if (pv.hp < 50 && Math.random() < dt * (pv.hp < 25 ? 9 : 4)) fx.puff(r.root.position.x, 1.1, r.root.position.z, pv.hp <= 0 ? 0.85 : 0.3, pv.hp <= 0 ? 1.3 : 0.9);
         const o = carOf(r.root, rc.kind, tmpV);
         const k = Math.min(1, dt * 8);
         rc.vx += ((o.x - rc.lx) / Math.max(dt, 1e-3) - rc.vx) * k;
@@ -409,6 +438,10 @@ const factory: WorldFactory = (ctx) => {
   };
   /** Runs after interpolation: passengers sit on their driver's seat, gliders lean forward. */
   const seatOf = (driverId: string, seat: number, out: THREE.Vector3): { pos: THREE.Vector3; yaw: number } | null => {
+    if (driverId.startsWith('@')) {
+      const c = fleet.byNid(+driverId.slice(1));
+      return c ? { pos: c.v.seatWorld(seat, out), yaw: c.v.heading } : null;
+    }
     if (driverId === net.myId) {
       if (plane.active) return { pos: plane.seatWorld(seat, out), yaw: plane.yaw };
       if (!drive) return null;
@@ -455,10 +488,11 @@ const factory: WorldFactory = (ctx) => {
   };
   const sitIn = (driverId: string, kind: VKind | 'plane') => {
     const taken = takenSeats(driverId);
+    taken.add(missions.catSeatOf(driverId));
     const seats = kind === 'plane' ? [{ pet: false }, { pet: false }] : VDEFS[kind].seats;
     const free = seats.map((q, i) => (i > 0 && !q.pet && !taken.has(i) ? i : -1)).filter((i) => i > 0);
     if (!free.length) { hud.toast(t('ci.full')); ctx.sfx('bad'); return; }
-    ride = { id: driverId, seat: free[0] };
+    ride = { id: driverId, seat: free[0], kind, last: player.pos.clone(), yaw: player.yaw, lost: 0 };
     player.mount = `p:${driverId}:${free[0]}`;
     player.avatar.sit(true);
     player.avatar.root.scale.setScalar(kind === 'plane' ? 1 : SEATED);
@@ -479,6 +513,28 @@ const factory: WorldFactory = (ctx) => {
     player.avatar.root.scale.setScalar(1);
     ctx.sfx('door');
   };
+
+  /**
+   * The car I sit in can change hands: the driver gets out (it becomes a parked shared car and I stay
+   * in my seat), or someone takes the wheel of the parked car I sit in. Find the car again by kind
+   * near my seat; only after 2 s with no car around do I get out.
+   */
+  const keepRide = (dt: number) => {
+    const r = ride!;
+    const at = seatOf(r.id, r.seat, tmpV);
+    if (at) { r.last.copy(at.pos); r.yaw = at.yaw; r.lost = 0; return; }
+    r.lost += dt;
+    if (r.kind !== 'plane') {
+      const near = (x: number, z: number) => Math.hypot(x - r.last.x, z - r.last.z) < VDEFS[r.kind as VKind].len / 2 + 2.5;
+      const c = fleet.cars.find((q) => q !== drive && q.nid && q.v.kind === r.kind && near(q.v.x, q.v.z));
+      if (c) { r.id = '@' + c.nid; r.lost = 0; player.mount = `p:${r.id}:${r.seat}`; return; }
+      const q = proxies.find((p) => p.kind === r.kind && near(p.x, p.z));
+      if (q) { r.id = q.id; r.lost = 0; player.mount = `p:${r.id}:${r.seat}`; return; }
+    }
+    if (r.lost > 2) { leaveRide(); hud.toast(t('ci.rideEnd')); }
+  };
+  /** The parked car I sit in (nobody drives it), if any. */
+  const rideCar = (): Car | null => (ride?.id.startsWith('@') ? fleet.byNid(+ride.id.slice(1)) : null);
 
   // the one "vehicle" prompt: drive / steal / ride with a friend / get out
   const vehAt = new THREE.Vector3();
@@ -506,6 +562,7 @@ const factory: WorldFactory = (ctx) => {
     id: 'car', noAim: true, radius: 99, at: vehAt,
     enabled: () => !!(drive || ride || vehTarget) && !races.wantsUse(),
     label: () => {
+      if (ride && rideCar()) return t('ci.toWheel');
       if (drive || ride) return t('ci.exit');
       if (vehTarget?.kind === 'remote') return t('ci.passenger', { name: net.nameOf(vehTarget.id) });
       if (vehTarget?.kind === 'car') return vehTarget.c.driver ? t('ci.steal') : t('ci.car');
@@ -513,6 +570,8 @@ const factory: WorldFactory = (ctx) => {
     },
     use: () => {
       if (drive) return leaveWheel();
+      const rc = rideCar();
+      if (rc && !rc.v.wrecked) return takeWheel(rc);
       if (ride) return leaveRide();
       if (vehTarget?.kind === 'car') takeWheel(vehTarget.c);
       else if (vehTarget?.kind === 'remote') sitIn(vehTarget.id, vehTarget.vk);
@@ -523,6 +582,7 @@ const factory: WorldFactory = (ctx) => {
   let horning = false;
   const offKeys = (() => {
     const kd = (e: KeyboardEvent) => {
+      if (ride && rideCar() && e.code === 'Space' && !e.repeat && !input.blocked) { leaveRide(); return; }
       if (!drive || input.blocked || e.code !== 'KeyH' || e.repeat) return;
       horning = true;
       Audio.horn(true);
@@ -570,9 +630,22 @@ const factory: WorldFactory = (ctx) => {
     Audio.hiss('skid', Math.min(0.12, Math.max(0, v.slip - 3.5) * 0.02), 1700, 3);
   };
 
+  const centers: Center[] = [];
+  const minimap = new Minimap();
+  const dots: MapDot[] = [];
+  const camDir = new THREE.Vector3();
+  const tint = (id: string) => { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 80% 62%)`; };
+  const drawMap = (dt: number, px: number, pz: number, target: { x: number; z: number; label: string } | null) => {
+    dots.length = 0;
+    dots.push({ x: 0, z: -4.5, label: t('mm.home'), color: '#5be3a8', kind: 'home' });
+    for (const r of net.others('city')) dots.push({ x: r.root.position.x, z: r.root.position.z, label: net.nameOf(r.id), color: tint(r.id), kind: 'player' });
+    if (target) dots.push({ x: target.x, z: target.z, label: target.label, color: '#ffd24a', kind: 'target' });
+    engine.camera.getWorldDirection(camDir);
+    minimap.update(dt, px, pz, Math.atan2(-camDir.x, -camDir.z), dots);
+  };
   const update = (dt: number, time: number) => {
     syncRemotes(dt);
-    if (ride && !seatOf(ride.id, ride.seat, tmpV)) { leaveRide(); hud.toast(t('ci.rideEnd')); }
+    if (ride) keepRide(dt);
     shakeK = Math.max(0, shakeK - dt * 2.5);
     let px = player.pos.x, pz = player.pos.z;
     const webKey = input.held('KeyF') || (!guns.drawn && (input.held('Mouse2') || input.held('Pad7')));
@@ -612,9 +685,10 @@ const factory: WorldFactory = (ctx) => {
       lookYaw = Math.atan2(Math.sin(lookYaw), Math.cos(lookYaw));
       chase(dt, v.x, v.z, v.heading, v.speed, v.def.cam, v.kind === 'bus' ? 1.5 : 0, lookYaw, 0, lookPitch);
       carFx.update(dt, time, v, nitroOn, nitro / nitroMax, v.x, v.z);
+      player.mount = mountOf(drive, nitroOn);
       if (v.wrecked && drive.burn < 0) { hud.toast(t('ci.wrecked')); leaveWheel(); }
     } else if (ride) {
-      const at = seatOf(ride.id, ride.seat, tmpV)!;
+      const at = seatOf(ride.id, ride.seat, tmpV) ?? { pos: tmpV.copy(ride.last), yaw: ride.yaw };
       player.pos.copy(at.pos);
       player.yaw = at.yaw;
       player.avatar.root.position.copy(at.pos);
@@ -624,9 +698,9 @@ const factory: WorldFactory = (ctx) => {
       const [lx] = input.consumeLook();
       camYaw -= lx * 0.003;
       px = at.pos.x; pz = at.pos.z;
-      const rc = remoteCars.get(ride.id);
       player.avatar.root.position.y = at.pos.y;
-      chase(dt, at.pos.x, at.pos.z, at.yaw, 0, rc ? VDEFS[rc.kind].cam : 11, 0, camYaw, rc ? 0 : at.pos.y - 0.6);
+      const car = ride.kind !== 'plane';
+      chase(dt, at.pos.x, at.pos.z, at.yaw, 0, car ? VDEFS[ride.kind as VKind].cam : 11, 0, camYaw, car ? 0 : at.pos.y - 0.6);
     } else if (plane.active) {
       px = plane.pos.x; pz = plane.pos.z;
     } else {
@@ -645,8 +719,16 @@ const factory: WorldFactory = (ctx) => {
     stepThrown(dt);
     (glitch.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.25 * Math.sin(time * 13) * Math.sin(time * 3.1);
     if (!drive && !ride && !webOn && player.pos.y < 0.5 && Math.hypot(player.pos.x - glitch.position.x, player.pos.z - glitch.position.z) < 0.5) { glitch.position.y = -99; ctx.sfx('whoosh'); ctx.goTo('backrooms'); }
+    // traffic brakes for everyone on foot and lives around every player in the city
     const obstacles = drive || ride ? [] : [{ x: player.pos.x, z: player.pos.z }];
-    fleet.update(dt, px, pz, obstacles, proxies);
+    centers.length = 0;
+    centers.push({ x: px, z: pz });
+    for (const r of net.others('city')) {
+      centers.push({ x: r.root.position.x, z: r.root.position.z });
+      if (!r.mount && r.root.position.y < 2.5) obstacles.push({ x: r.root.position.x, z: r.root.position.z });
+    }
+    netCars.update(dt);
+    fleet.update(dt, px, pz, obstacles, proxies, centers);
     for (const c of fleet.cars) if (c !== drive && c.v.stun > 0) destruct.scan(c.v, false);
     (C.portalPlane.material as THREE.MeshBasicMaterial).opacity = 0.4 + Math.sin(time * 3) * 0.12;
     findVehicle();
@@ -658,6 +740,7 @@ const factory: WorldFactory = (ctx) => {
       const ang = Math.atan2(-(target.x - px), -(target.z - pz)) - yaw;
       hud.compass(-Math.atan2(Math.sin(ang), Math.cos(ang)), `${target.label} · ${Math.round(Math.hypot(target.x - px, target.z - pz))} m`);
     } else hud.compass(null);
+    drawMap(dt, px, pz, target);
   };
 
   setMood(false);
@@ -726,6 +809,8 @@ const factory: WorldFactory = (ctx) => {
       races.dispose();
       shops.dispose();
       destruct.dispose();
+      netCars.dispose();
+      minimap.dispose();
       fleet.dispose();
       for (const rc of remoteCars.values()) rc.mesh.root.parent?.remove(rc.mesh.root);
       for (const r of net.others('city')) r.root.rotation.set(0, r.root.rotation.y, 0, 'XYZ');
@@ -740,6 +825,8 @@ const factory: WorldFactory = (ctx) => {
   };
   // handle for headless tests and the browser console (jr.game.world.dbg)
   Object.assign(world, { dbg: { fleet, races, web, plane, church, destruct, C, guns, missions, carFx, takeWheel, get drive() { return drive; } } });
+  // handle for headless multiplayer checks (not used by the game)
+  Object.defineProperty(world, 'dbg', { value: { fleet, netCars, missions, takeWheel, leaveWheel, sitIn, get ride() { return ride; }, get drive() { return drive; } } });
   return world;
 };
 export default factory;

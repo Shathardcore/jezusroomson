@@ -2,7 +2,9 @@
  * Every local vehicle in the city: AI traffic on right-hand lanes, cars parked at the kerb, the player's
  * car and wrecks. Handles car-to-car collisions (circle chains + impulses, so heavy vehicles shove light
  * ones), damage (smoke → fire → explosion) and theft (the AI driver is thrown out).
- * Traffic is simulated per client (not synced): it is ambience, other players only see each other's cars.
+ * Multiplayer: one client (the traffic master, see netcars.ts) simulates every AI/parked/wrecked car and
+ * broadcasts them; the others run the fleet as a `mirror`: cars follow the snapshots, and whatever my
+ * own car does to them (bumps, bullets) goes to the master as an event.
  */
 import * as THREE from 'three';
 import { CELL, cityHit } from './gen';
@@ -31,6 +33,15 @@ export interface Car {
   /** keep forever (race car, story car) */
   keep?: boolean;
   smokeT: number;
+  /** network id given by the traffic master (0 = this client only) */
+  nid: number;
+  /** left by me on a mirror client: waiting for the master to adopt it under this tag */
+  pend?: string;
+  pendT?: number;
+  /** player id of the owner of a bought car ('' = city car) */
+  owner?: string;
+  /** mirror: latest snapshot (position, heading, velocity, receive time in s) */
+  net?: { x: number; z: number; h: number; vx: number; vz: number; at: number; brake: boolean };
 }
 /** Another player's car, seen as an obstacle. */
 export interface Proxy { id: string; x: number; z: number; h: number; kind: VKind; vx: number; vz: number }
@@ -43,7 +54,13 @@ export interface FleetHooks {
   blast(x: number, z: number): void;
   /** Big hit on my car (camera shake strength 0..1). */
   shake(k: number): void;
+  /** Mirror only: my car shoved a synced car (impulse m/s, damage) — the master applies it. */
+  netHit?(c: Car, ix: number, iz: number, dmg: number, front: boolean): void;
+  /** Mirror only: damage to a synced car (bullets, blasts). */
+  netDamage?(c: Car, amount: number, front: boolean | null): void;
 }
+/** A point traffic is spawned around (every player in the city, on the master). */
+export interface Center { x: number; z: number }
 
 const pick = (): VKind => {
   const tot = VKINDS.reduce((a, k) => a + VDEFS[k].freq, 0);
@@ -55,6 +72,9 @@ const pick = (): VKind => {
 export class Fleet {
   cars: Car[] = [];
   mine: Car | null = null;
+  /** follow the master's snapshots instead of simulating traffic */
+  mirror = false;
+  private nextNid = 1;
   constructor(private root: THREE.Object3D, private fx: CityFx, private hooks: FleetHooks) {}
 
   add(kind: VKind, color: number, x: number, z: number, h: number, role: Role, rim: Rim = 'steel'): Car {
@@ -63,7 +83,7 @@ export class Fleet {
     v.x = x; v.z = z; v.heading = h;
     v.place(0, false);
     this.root.add(v.mesh.root);
-    const c: Car = { v, role, laneH: h, cruise: 0, cur: 0, stopT: 0, driver: role === 'ai', burn: 0, age: 0, smokeT: 0 };
+    const c: Car = { v, role, laneH: h, cruise: 0, cur: 0, stopT: 0, driver: role === 'ai', burn: 0, age: 0, smokeT: 0, nid: 0 };
     this.cars.push(c);
     return c;
   }
@@ -74,10 +94,19 @@ export class Fleet {
     if (this.mine === c) this.mine = null;
   }
 
+  byNid(n: number): Car | null { return n ? this.cars.find((c) => c.nid === n) ?? null : null; }
+  /** Master: give a car its network id. */
+  assignNid(c: Car): number {
+    if (!c.nid) c.nid = this.nextNid++;
+    return c.nid;
+  }
+  /** Master after a hand-over: continue numbering after the ids already in use. */
+  resumeNids(): void { this.nextNid = Math.max(this.nextNid, ...this.cars.map((c) => c.nid + 1)); }
+
   private free(x: number, z: number, r: number): boolean {
     return !this.cars.some((c) => Math.hypot(c.v.x - x, c.v.z - z) < r);
   }
-  private spawnAI(px: number, pz: number): void {
+  private spawnAI(px: number, pz: number, centers: Center[]): void {
     for (let tries = 0; tries < 20; tries++) {
       const alongX = Math.random() < 0.5;
       const dir = Math.random() < 0.5 ? -1 : 1;
@@ -87,7 +116,7 @@ export class Fleet {
       const rx = Math.cos(h), rz = -Math.sin(h);
       const x = alongX ? px + d : line + rx * LANE;
       const z = alongX ? line + rz * LANE : pz + d;
-      if (!this.free(x, z, 14)) continue;
+      if (!this.free(x, z, 14) || centers.some((q) => Math.hypot(q.x - x, q.z - z) < 30)) continue;
       const kind = pick();
       const c = this.add(kind, COLORS[(Math.random() * COLORS.length) | 0], x, z, h, 'ai');
       const def = VDEFS[kind];
@@ -97,7 +126,7 @@ export class Fleet {
       return;
     }
   }
-  private spawnParked(px: number, pz: number): void {
+  private spawnParked(px: number, pz: number, centers: Center[]): void {
     for (let tries = 0; tries < 20; tries++) {
       const alongX = Math.random() < 0.5;
       const side = Math.random() < 0.5 ? -1 : 1;
@@ -108,7 +137,7 @@ export class Fleet {
       if (m < 9 || m > 21) along += 15 - m;
       const x = alongX ? along : line + side * KERB, z = alongX ? line + side * KERB : along;
       const h = alongX ? (side > 0 ? Math.PI / 2 : -Math.PI / 2) : side > 0 ? 0 : Math.PI;
-      if (!this.free(x, z, 9) || cityHit(x, z, 1.2)) continue;
+      if (!this.free(x, z, 9) || cityHit(x, z, 1.2) || centers.some((q) => Math.hypot(q.x - x, q.z - z) < 25)) continue;
       let kind = pick();
       if (kind === 'bus') kind = 'van';
       this.add(kind, COLORS[(Math.random() * COLORS.length) | 0], x, z, h, 'parked');
@@ -116,22 +145,52 @@ export class Fleet {
     }
   }
 
-  /** `obstacles`: points AI cars brake for (the player on foot). `proxies`: other players' cars. */
-  update(dt: number, px: number, pz: number, obstacles: { x: number; z: number }[], proxies: Proxy[]): void {
+  /**
+   * `obstacles`: points AI cars brake for (players on foot). `proxies`: other players' cars.
+   * `centers`: every player in the city (traffic lives around all of them; [me] offline).
+   */
+  update(dt: number, px: number, pz: number, obstacles: { x: number; z: number }[], proxies: Proxy[], centers: Center[] = [{ x: px, z: pz }]): void {
+    if (this.mirror) { this.follow(dt, proxies); return; }
+    const n = Math.max(1, centers.length);
     const nAI = this.cars.filter((c) => c.role === 'ai').length;
-    if (nAI < MAX_AI) this.spawnAI(px, pz);
-    if (this.cars.filter((c) => c.role === 'parked').length < MAX_PARKED) this.spawnParked(px, pz);
+    const at = centers[(Math.random() * n) | 0] ?? { x: px, z: pz };
+    if (nAI < Math.min(28, MAX_AI + 8 * (n - 1))) this.spawnAI(at.x, at.z, centers);
+    if (this.cars.filter((c) => c.role === 'parked').length < Math.min(16, MAX_PARKED + 4 * (n - 1))) this.spawnParked(at.x, at.z, centers);
     const blocked = (x: number, z: number) => cityHit(x, z, 0.1);
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i], v = c.v;
       c.age += dt;
-      if (c !== this.mine && !c.keep && Math.hypot(v.x - px, v.z - pz) > 140) { this.remove(c); continue; }
+      if (c !== this.mine && !c.keep && !centers.some((q) => Math.hypot(v.x - q.x, v.z - q.z) < 140)) { this.remove(c); continue; }
       if (c.role === 'ai' && v.stun <= 0) this.driveAI(c, dt, obstacles, proxies);
       else if (c !== this.mine) {
         v.coast(dt, blocked);
         // a knocked AI car that ends up back in its lane drives on
         if (c.role === 'ai' && v.stun <= 0) this.resumeOrPark(c);
       }
+      this.burnStep(c, dt);
+    }
+    this.collide(proxies);
+  }
+
+  /** Mirror step: synced cars glide to the master's last snapshot (extrapolated by their speed). */
+  private follow(dt: number, proxies: Proxy[]): void {
+    const now = performance.now() / 1000;
+    const k = Math.min(1, dt * 9);
+    for (const c of this.cars) {
+      c.age += dt;
+      const v = c.v, q = c.net;
+      if (c === this.mine || !q) { if (c !== this.mine) v.coast(dt, (x, z) => cityHit(x, z, 0.1)); this.burnStep(c, dt); continue; }
+      const age = Math.min(0.5, now - q.at);
+      const tx = q.x + q.vx * age, tz = q.z + q.vz * age;
+      if (Math.hypot(tx - v.x, tz - v.z) > 8) { v.x = tx; v.z = tz; v.heading = q.h; }
+      v.x += (tx - v.x) * k;
+      v.z += (tz - v.z) * k;
+      let dh = q.h - v.heading;
+      dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      v.heading += dh * k;
+      v.vx = q.vx; v.vz = q.vz;
+      v.steer = THREE.MathUtils.clamp(dh * 3, -0.5, 0.5);
+      v.place(dt, q.brake);
       this.burnStep(c, dt);
     }
     this.collide(proxies);
@@ -211,7 +270,7 @@ export class Fleet {
           this.hooks.sfx('boom');
           this.hooks.blast(v.x, v.z);
           for (const o of this.cars) {
-            if (o === c) continue;
+            if (o === c || (this.mirror && o !== this.mine)) continue;
             const dx = o.v.x - v.x, dz = o.v.z - v.z, d = Math.hypot(dx, dz);
             if (d < 9) {
               const k2 = ((9 - d) / 9) * 9 / o.v.mass;
@@ -230,6 +289,7 @@ export class Fleet {
 
   /** Apply damage (handles crumple + wreck). */
   damage(c: Car, amount: number, front: boolean | null): void {
+    if (this.mirror && c !== this.mine && c.nid) { if (amount > 0) this.hooks.netDamage?.(c, amount, front); return; }
     if (c.v.damage(amount * (c === this.mine ? 0.55 : 1), front)) {
       c.burn = 0;
       c.age = 0;
@@ -260,8 +320,10 @@ export class Fleet {
       if (best <= 0) return;
       const ma = a.mass, mb = bx.mass;
       const aKin = ca.role === 'ai' && a.stun <= 0, bKin = !!cb && cb.role === 'ai' && b!.stun <= 0;
+      // a synced car on a mirror client is moved by the master: push only my car, report the hit
+      const netB = !!cb && this.mirror && cb !== this.mine && !!cb.nid;
       // separate
-      const sa = remoteId ? 1 : mb / (ma + mb), sb = 1 - sa;
+      const sa = remoteId || netB ? 1 : mb / (ma + mb), sb = 1 - sa;
       a.x += nx * best * sa; a.z += nz * best * sa;
       if (b) { b.x -= nx * best * sb; b.z -= nz * best * sb; }
       // impulse
@@ -274,14 +336,17 @@ export class Fleet {
       const sA = Math.sin(a.heading), cA = Math.cos(a.heading);
       const rax = sA * ra, raz = cA * ra;
       a.yawV += ((raz * nx - rax * nz) * dva) / (a.def.len * a.def.len / 12 + 0.5);
-      if (b) {
+      if (b && !netB) {
         b.vx -= nx * dvb; b.vz -= nz * dvb;
         b.yawV -= ((raz * nx - rax * nz) * dvb) / (b.def.len * b.def.len / 12 + 0.5) * 0.5;
       }
       const fa = (-Math.sin(a.heading) * -nx + -Math.cos(a.heading) * -nz) > 0.3;
       if (dva > 2.2) { a.stun = Math.max(a.stun, aKin ? 3 : 0.6); if (aKin) ca.stopT = 0; }
       else if (aKin) { ca.stopT = 1.5; ca.cur = 0; a.speed = 0; }
-      if (b && cb) {
+      if (netB) {
+        const fb = (-Math.sin(b!.heading) * nx + -Math.cos(b!.heading) * nz) > 0.3;
+        this.hooks.netHit?.(cb!, -nx * dvb, -nz * dvb, Math.max(0, dvb - 4) * 6, fb);
+      } else if (b && cb) {
         if (dvb > 2.2) b.stun = Math.max(b.stun, bKin ? 3 : 0.6);
         else if (bKin) { cb.stopT = 1.5; cb.cur = 0; b.speed = 0; }
       }
@@ -291,13 +356,16 @@ export class Fleet {
         if (ca === this.mine || cb === this.mine) { this.hooks.sfx('thud'); this.hooks.shake(Math.min(1, hard / 14)); }
       }
       this.damage(ca, Math.max(0, dva - 4) * 6, fa);
-      if (cb) {
+      if (cb && !netB) {
         const fb = (-Math.sin(b!.heading) * nx + -Math.cos(b!.heading) * nz) > 0.3;
         this.damage(cb, Math.max(0, dvb - 4) * 6, fb);
       }
       if (remoteId && ca === this.mine) this.hooks.bumpRemote(remoteId, -nx * dvb, -nz * dvb);
     };
-    for (let i = 0; i < cs.length; i++) {
+    if (this.mirror) {
+      const m = this.mine;
+      if (m) for (const o of cs) if (o !== m) solve(m.v, o.v, o.v, m, o);
+    } else for (let i = 0; i < cs.length; i++) {
       const a = cs[i];
       for (let j = i + 1; j < cs.length; j++) solve(a.v, cs[j].v, cs[j].v, a, cs[j]);
     }

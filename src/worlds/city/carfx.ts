@@ -88,6 +88,7 @@ export class CarFx {
       this.flames.add(g);
     }
     this.flames.visible = false;
+    this.flames.userData.fx = true;
     // HUD gauge
     this.gauge = document.createElement('div');
     this.gauge.className = 'cargauge';
@@ -172,6 +173,20 @@ export class CarFx {
     this.marks.setMatrixAt(this.mi, O.matrix);
     this.mi = (this.mi + 1) % MARKS;
     this.marks.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Nitro flames for another player's car (shares the materials; toggle `visible`). */
+  makeFlames(kind: string, len: number): THREE.Group {
+    const g = this.flames.clone();
+    g.userData.fx = true;
+    g.position.set(0, kind === 'bus' ? 0.5 : 0.36, len / 2 + 0.05);
+    g.visible = false;
+    return g;
+  }
+  /** Per frame for a remote car's flames: flicker. */
+  flicker(g: THREE.Group): void {
+    if (!g.visible) return;
+    for (const f of g.children) f.scale.set(1, 1, 0.8 + Math.random() * 0.8);
   }
 
   /**

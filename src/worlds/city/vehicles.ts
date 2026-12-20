@@ -387,23 +387,44 @@ export class Vehicle {
   damage(amount: number, frontHit: boolean | null): boolean {
     if (this.wrecked || amount <= 0) return false;
     this.hp -= amount;
-    if (frontHit !== null && amount > 8) {
-      // crumple: the hit end moves in a little and gets a crooked tilt
-      for (const o of this.mesh.ends[frontHit ? 0 : 1]) {
-        o.position.z += (frontHit ? 1 : -1) * Math.min(0.12, amount * 0.004);
-        o.rotation.y += (Math.random() - 0.5) * 0.12;
-        o.rotation.z += (Math.random() - 0.5) * 0.1;
-      }
-    }
+    if (frontHit !== null && amount > 8) crumple(this.mesh, frontHit, amount);
     if (this.hp <= 0) {
       this.wrecked = true;
-      this.mesh.root.traverse((o) => {
-        const mm = o as THREE.Mesh;
-        if (mm.isMesh && mm.material !== tireM && !Object.values(RIM_M).includes(mm.material as THREE.Material)) mm.material = charM;
-      });
-      for (const g of this.mesh.glass) g.visible = false;
+      charVehicle(this.mesh);
       return true;
     }
     return false;
   }
+  /** Mirror a health value from the network (other client's simulation): dents, then the burnt shell. */
+  syncHp(hp: number): void {
+    if (this.wrecked) return;
+    if (hp < this.hp - 8) this.damage(this.hp - hp, Math.random() < 0.6);
+    else if (hp > this.hp + 1 && hp >= this.def.hp) this.repair();
+    else if (hp < this.hp) this.damage(this.hp - hp, null);
+    if (hp <= 0 && !this.wrecked) this.damage(1e6, null);
+  }
+}
+
+/** The hit end moves in a little and gets a crooked tilt. */
+export function crumple(mesh: VMesh, front: boolean, amount: number): void {
+  for (const o of mesh.ends[front ? 0 : 1]) {
+    o.position.z += (front ? 1 : -1) * Math.min(0.12, amount * 0.004);
+    o.rotation.y += (Math.random() - 0.5) * 0.12;
+    o.rotation.z += (Math.random() - 0.5) * 0.1;
+  }
+}
+/**
+ * Burnt shell: every body part turns to char. Effects parented to the car (nitro flames, lights) are
+ * marked `userData.fx` and skipped: they used to turn black and stayed black on every later car.
+ */
+export function charVehicle(mesh: VMesh): void {
+  const rims = Object.values(RIM_M);
+  const walk = (o: THREE.Object3D) => {
+    if (o.userData.fx) return;
+    const mm = o as THREE.Mesh;
+    if (mm.isMesh && mm.material !== tireM && !rims.includes(mm.material as THREE.Material)) mm.material = charM;
+    for (const ch of o.children) walk(ch);
+  };
+  walk(mesh.root);
+  for (const g of mesh.glass) g.visible = false;
 }

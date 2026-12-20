@@ -9,6 +9,10 @@
  * - A wrecked car fails the job (the passenger runs off).
  * - First survived ambush: the story reward (smith outfit + lighter, `city.cleared`).
  * Only one city event at a time: booths are off during a race, races are off during a job.
+ * Multiplayer: the job is mine, but everybody sees it. I broadcast `city.job` (phase, the cat's look,
+ * where it waits, its seat, the destination) on every change and every 3 s, plus the dog-people's
+ * positions 4 times a second during the ambush. Others draw a copy of my cat (waiting and waving, then
+ * riding in my car) and my dogs; whoever rides with me also gets the destination and the dark city.
  */
 import * as THREE from 'three';
 import { box, label, mat } from '@/engine/build';
@@ -24,6 +28,12 @@ import type { Vehicle } from './vehicles';
 type Phase = 'idle' | 'pick' | 'ride' | 'ambush' | 'beaten';
 interface Dog { a: Avatar; dead: number; hd: number; atk: number; off: number; spd: number }
 interface Booth { x: number; z: number; g: THREE.Group; lamp: THREE.MeshStandardMaterial }
+/** Another player's job as seen here. */
+interface Ghost {
+  ph: string; cat: Avatar | null; look: string; x: number; z: number; seat: number; dx: number; dz: number; n: number;
+  dogs: { a: Avatar; x: number; z: number; tx: number; tz: number }[]; at: number;
+}
+interface JobMsg { ph: string; f: number; o: number; x: number; z: number; s: number; dx: number; dz: number; n: number }
 
 const CAT_COLORS = [0xc9854a, 0x8a8d96, 0xe8e0d0, 0x3a3a44, 0xd88a3a];
 const DOG_COLORS = [0x4a3a34, 0x55505a, 0x6a2a2a, 0x2a2a30];
@@ -58,6 +68,10 @@ export interface MissionHooks {
   shake(k: number): void;
   /** a race is running (no jobs then) */
   busy(): boolean;
+  /** world position + heading of seat `seat` in player `id`'s car (null if they are not driving) */
+  seatOf(id: string, seat: number, out: THREE.Vector3): { pos: THREE.Vector3; yaw: number } | null;
+  /** id of the driver whose car I sit in, or null */
+  ridingWith(): string | null;
 }
 
 export class CityMissions {
@@ -90,6 +104,16 @@ export class CityMissions {
   private comboEl: HTMLElement;
   private offs: (() => void)[] = [];
   private focus = new THREE.Vector3();
+  private look = [0, 0];
+  private catSeat = 1;
+  private destIdx = 0;
+  private sendT = 0;
+  private dogT = 0;
+  private sentPh = '';
+  /** other players' jobs, drawn here */
+  private ghosts = new Map<string, Ghost>();
+  private ghostDest: THREE.Group;
+  private ghostDark = false;
 
   constructor(private ctx: WorldContext, private root: THREE.Object3D, private setMood: (dark: boolean) => void, private h: MissionHooks) {
     const glassM = new THREE.MeshPhysicalMaterial({ color: 0xbfe4ff, roughness: 0.05, transparent: true, opacity: 0.28 });
@@ -131,6 +155,9 @@ export class CityMissions {
     this.destMark.add(ring, beam);
     this.destMark.visible = false;
     root.add(this.destMark);
+    this.ghostDest = this.destMark.clone();
+    this.ghostDest.visible = false;
+    root.add(this.ghostDest);
     this.comboEl = document.createElement('div');
     this.comboEl.className = 'dogcombo';
     document.getElementById('ui')?.append(this.comboEl);
@@ -142,6 +169,10 @@ export class CityMissions {
       use: () => this.answer(),
     });
     this.offs.push(ctx.input.on('action', (a) => { if (a === 'quit' && this.active) this.fail(t('ci.quit')); }));
+    this.offs.push(
+      ctx.net.onEvent('city.job', (d, from) => { if (from !== ctx.net.myId) this.onJob(from, d as JobMsg); }),
+      ctx.net.onEvent('city.dogs', (d, from) => { if (from !== ctx.net.myId) this.onDogs(from, (d as { d: number[] })?.d ?? []); }),
+    );
   }
 
   /** Tester shortcut: a cat in my car and the ambush right now. */
@@ -149,11 +180,13 @@ export class CityMissions {
     const car = this.h.car();
     if (!car || car.passSeats.length === 0) return;
     this.endAll();
+    this.look = [0, 0];
     this.cat = new Avatar(npcOutfit(CAT_COLORS[0], 'cat', 0));
     this.cat.sit(true);
     this.cat.root.scale.setScalar(0.88);
     this.root.add(this.cat.root);
     this.catCar = car;
+    this.catSeat = car.passSeats[car.passSeats.length - 1];
     this.sidewalk(car.x, car.z, 140, 260, this.dest);
     this.destName = t(PLACES[0]);
     this.startAmbush();
@@ -188,7 +221,8 @@ export class CityMissions {
     if (this.h.busy()) { this.ctx.hud.toast(t('ci.raceBusy')); this.ctx.sfx('bad'); return; }
     const p = this.ctx.player.pos;
     this.sidewalk(p.x, p.z, 70, 150, this.pick);
-    this.cat = new Avatar(npcOutfit(CAT_COLORS[(Math.random() * 5) | 0], 'cat', (Math.random() * 3) | 0));
+    this.look = [(Math.random() * 5) | 0, (Math.random() * 3) | 0];
+    this.cat = new Avatar(npcOutfit(CAT_COLORS[this.look[0]], 'cat', this.look[1]));
     this.cat.root.position.copy(this.pick);
     this.root.add(this.cat.root);
     this.catBeam.visible = true;
@@ -405,7 +439,132 @@ export class CityMissions {
   }
 
   /** Returns a compass target or null. */
+  /** Seat my cat uses in my car (-1 = none), and the seat another player's cat uses in theirs. */
+  catSeatOf(id: string): number {
+    if (id === this.ctx.net.myId) return this.cat && this.catCar ? this.catSeat : -1;
+    const g = this.ghosts.get(id);
+    return g && g.ph !== 'pick' && g.cat ? g.seat : -1;
+  }
+
   update(dt: number, time: number): { x: number; z: number; label: string } | null {
+    const r = this.step(dt, time);
+    this.broadcast(dt);
+    const g = this.stepGhosts(dt);
+    return r ?? g;
+  }
+
+  // ---- multiplayer: my job for the others, their jobs here ----
+  private broadcast(dt: number): void {
+    const net = this.ctx.net;
+    if (!net.online) return;
+    const ph = this.phase === 'idle' ? '' : this.phase;
+    this.sendT -= dt;
+    if (ph !== this.sentPh || (ph && this.sendT <= 0)) {
+      this.sendT = 3;
+      this.sentPh = ph;
+      const m: JobMsg = { ph, f: this.look[0], o: this.look[1], x: r1(this.pick.x), z: r1(this.pick.z), s: this.catCar ? this.catSeat : -1, dx: r1(this.dest.x), dz: r1(this.dest.z), n: this.destIdx };
+      net.event('city.job', m);
+    }
+    if (this.phase === 'ambush' || this.phase === 'beaten') {
+      if ((this.dogT -= dt) > 0) return;
+      this.dogT = 0.25;
+      const d: number[] = [];
+      for (const q of this.dogs) if (q.dead < 0) d.push(r1(q.a.root.position.x), r1(q.a.root.position.z));
+      net.event('city.dogs', { d });
+    }
+  }
+  private onJob(id: string, m: JobMsg): void {
+    let g = this.ghosts.get(id);
+    if (!m?.ph) { if (g) this.dropGhost(id, g, true); return; }
+    const look = `${m.f}:${m.o}`;
+    if (!g) {
+      g = { ph: '', cat: null, look: '', x: 0, z: 0, seat: -1, dx: 0, dz: 0, n: 0, dogs: [], at: 0 };
+      this.ghosts.set(id, g);
+    }
+    if (!g.cat || g.look !== look) {
+      if (g.cat) { this.root.remove(g.cat.root); g.cat.dispose(); }
+      g.cat = new Avatar(npcOutfit(CAT_COLORS[m.f] ?? CAT_COLORS[0], 'cat', m.o | 0));
+      this.root.add(g.cat.root);
+      g.look = look;
+    }
+    if (g.ph === 'pick' && m.ph !== 'pick') { g.cat.sit(true); g.cat.root.scale.setScalar(0.88); }
+    if (m.ph === 'pick' && g.ph !== 'pick') { g.cat.sit(false); g.cat.root.scale.setScalar(1); }
+    Object.assign(g, { ph: m.ph, x: m.x, z: m.z, seat: m.s, dx: m.dx, dz: m.dz, n: m.n, at: performance.now() });
+    if (m.ph !== 'ambush' && m.ph !== 'beaten') this.clearGhostDogs(g);
+  }
+  private onDogs(id: string, d: number[]): void {
+    const g = this.ghosts.get(id);
+    if (!g) return;
+    const n = Math.floor(d.length / 2);
+    while (g.dogs.length > n) { const q = g.dogs.pop()!; this.poof(q.a.root.position, 0x6a5a50); this.root.remove(q.a.root); q.a.dispose(); }
+    for (let i = 0; i < n; i++) {
+      let q = g.dogs[i];
+      if (!q) {
+        const a = new Avatar(npcOutfit(DOG_COLORS[i % 4], 'dog', i));
+        a.root.position.set(d[i * 2], 0, d[i * 2 + 1]);
+        this.root.add(a.root);
+        q = { a, x: d[i * 2], z: d[i * 2 + 1], tx: d[i * 2], tz: d[i * 2 + 1] };
+        g.dogs.push(q);
+      }
+      q.tx = d[i * 2]; q.tz = d[i * 2 + 1];
+    }
+  }
+  private clearGhostDogs(g: Ghost): void {
+    for (const q of g.dogs) { this.root.remove(q.a.root); q.a.dispose(); }
+    g.dogs = [];
+  }
+  private dropGhost(id: string, g: Ghost, poof: boolean): void {
+    if (g.cat) { if (poof && g.ph !== 'ride') this.poof(g.cat.root.position, 0xc9854a); this.root.remove(g.cat.root); g.cat.dispose(); }
+    this.clearGhostDogs(g);
+    this.ghosts.delete(id);
+  }
+  /** Draw the others' cats and dogs; returns my compass target when I ride along in a job. */
+  private stepGhosts(dt: number): { x: number; z: number; label: string } | null {
+    const here = new Set(this.ctx.net.playersIn('city'));
+    const riding = this.h.ridingWith();
+    let target: { x: number; z: number; label: string } | null = null;
+    let dark = false;
+    const p = this.ctx.player.pos;
+    const tmp = new THREE.Vector3();
+    for (const [id, g] of this.ghosts) {
+      if (!here.has(id) || performance.now() - g.at > 9000) { this.dropGhost(id, g, false); continue; }
+      const cat = g.cat;
+      if (cat) {
+        if (g.ph === 'pick') {
+          cat.root.position.set(g.x, 0, g.z);
+          const o = this.ctx.net.others('city').find((q) => q.id === id)?.root.position ?? p;
+          cat.root.rotation.y = Math.atan2(o.x - g.x, o.z - g.z) + Math.PI;
+          if (Math.hypot(o.x - g.x, o.z - g.z) < 30 && !cat.state.emote) cat.act('wave', 2);
+          cat.root.visible = true;
+        } else {
+          const at = g.seat >= 0 ? this.h.seatOf(id, g.seat, tmp) : null;
+          cat.root.visible = !!at;
+          if (at) { cat.root.position.copy(at.pos); cat.root.rotation.set(0, at.yaw, 0); }
+        }
+        cat.update(dt);
+      }
+      const k = Math.min(1, dt * 6);
+      for (const q of g.dogs) {
+        const dx = q.tx - q.x, dz = q.tz - q.z;
+        q.x += dx * k; q.z += dz * k;
+        q.a.root.position.set(q.x, 0, q.z);
+        if (Math.hypot(dx, dz) > 0.05) q.a.root.rotation.y = Math.atan2(dx, dz);
+        q.a.state.speed = Math.min(2, Math.hypot(dx, dz) * 4);
+        q.a.update(dt);
+      }
+      if (riding === id && g.ph !== 'pick') {
+        target = { x: g.dx, z: g.dz, label: t(PLACES[g.n] ?? PLACES[0]) };
+        this.ghostDest.position.set(g.dx, 0, g.dz);
+        dark = g.ph === 'ambush' || g.ph === 'beaten';
+      }
+    }
+    this.ghostDest.visible = !!target && this.phase === 'idle';
+    // riding through a friend's ambush: the city goes dark for me too
+    if (this.phase === 'idle' && dark !== this.ghostDark) { this.ghostDark = dark; this.setMood(dark); }
+    return this.phase === 'idle' ? target : null;
+  }
+
+  private step(dt: number, time: number): { x: number; z: number; label: string } | null {
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const f = this.puffs[i];
       f.t -= dt;
@@ -451,13 +610,16 @@ export class CityMissions {
         if (car && !car.wrecked && d < 6 && Math.abs(car.speed) < 3) {
           if (car.passSeats.length === 0) { hud.toast(t('ci.noSeat'), false, 2000); break; }
           this.catCar = car;
+          // the cat takes the back seat: friends who get in take the front ones first
+          this.catSeat = car.passSeats[car.passSeats.length - 1];
           cat.sit(true);
           cat.root.scale.setScalar(0.88);
           this.ctx.sfx('door');
           this.ctx.sfx('meow');
           setTimeout(() => Audio.babble(7, 290, 0.04), 400);
           this.sidewalk(this.pick.x, this.pick.z, 140, 260, this.dest);
-          this.destName = t(PLACES[(Math.random() * PLACES.length) | 0]);
+          this.destIdx = (Math.random() * PLACES.length) | 0;
+          this.destName = t(PLACES[this.destIdx]);
           this.destMark.position.copy(this.dest);
           this.destMark.visible = true;
           hud.toast(t('ci.toPlace', { place: this.destName }), true, 4500);
@@ -476,7 +638,7 @@ export class CityMissions {
       case 'beaten': {
         const cc = this.catCar;
         if (this.cat && cc) {
-          this.cat.root.position.copy(cc.seatWorld(cc.passSeats[0]));
+          this.cat.root.position.copy(cc.seatWorld(this.catSeat));
           this.cat.root.rotation.set(0, cc.heading, 0);
           this.cat.update(dt);
         }
@@ -539,11 +701,14 @@ export class CityMissions {
   }
 
   dispose(): void {
+    if (this.ctx.net.online && this.phase !== 'idle') this.ctx.net.event('city.job', { ph: '' });
     this.offs.forEach((f) => f());
     this.endAll();
+    for (const [id, g] of this.ghosts) this.dropGhost(id, g, false);
     for (const f of this.puffs) this.root.remove(f.m);
     this.comboEl.remove();
     this.ctx.hud.status('');
   }
 }
 
+const r1 = (v: number) => Math.round(v * 10) / 10;
