@@ -25,14 +25,12 @@ export const Save = {
     Save.set(key, v);
     return v;
   },
-  /** One-time import of legacy keys (room_nick, room_fp_best, vol...). */
+  /** One-time import of legacy settings only (nick, language): progress and records start fresh. */
   importLegacy(): void {
     if (Save.get('legacyImported', false)) return;
     try {
       const nick = localStorage.getItem('room_nick');
       if (nick && !Save.get('nick', '')) Save.set('nick', nick);
-      const best = JSON.parse(localStorage.getItem('room_fp_best') || 'null');
-      if (best && typeof best === 'object') Save.update('best', {} as Record<string, number>, (b) => ({ ...best, ...b }));
       const lang = localStorage.getItem('room_lang');
       if (lang) Save.set('lang', lang);
     } catch {

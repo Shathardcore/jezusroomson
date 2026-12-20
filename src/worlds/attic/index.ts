@@ -9,6 +9,7 @@ import type { World, WorldFactory } from '@/game/types';
 import { blackjackSurface } from '@/minigames/blackjack';
 import { T21Table, twentyOne } from '@/minigames/twentyone';
 import { drawFelt } from '@/minigames/twentyone/felt';
+import { TeaTable, teaParty } from '@/minigames/tea';
 
 const factory: WorldFactory = (ctx) => {
   const root = new THREE.Group();
@@ -82,7 +83,7 @@ const factory: WorldFactory = (ctx) => {
   shelf.position.set(-3.82, 0, 0.6);
   shelf.rotation.y = Math.PI / 2;
   root.add(shelf);
-  const flicker = candles(root, [[-3, 1.1, -1.8], [3, 0.7, -1.8]]);
+  const flicker = candles(root, [[-3, 1.1, -1.8], [3.3, 0.7, -2.05]]);
 
   // ---- blackjack table + dealer ----
   const felt = mat(0x1d5a3a, { roughness: 0.95 });
@@ -112,6 +113,15 @@ const factory: WorldFactory = (ctx) => {
   drawFelt(feltC, table.state);
   surf.tex.needsUpdate = true;
 
+  // «Чаепитие»: a tea set on the crate by the dealer
+  const porcelain = mat(0xf0e6d4, { roughness: 0.35 });
+  const pot = sphere(0.13, porcelain, { ...P, x: 2.8, y: 0.81, z: -1.65 }, 16);
+  pot.scale.y = 0.85;
+  cyl(0.02, 0.035, 0.16, porcelain, { ...P, x: 2.93, y: 0.85, z: -1.65, rz: -0.9 }, 8);
+  sphere(0.05, porcelain, { ...P, x: 2.8, y: 0.92, z: -1.65 }, 10);
+  for (const [x, z] of [[3.05, -1.45], [2.65, -1.4], [3.12, -1.75]]) cyl(0.04, 0.03, 0.06, porcelain, { ...P, x, y: 0.73, z }, 10);
+  const tea = new TeaTable(ctx, 'attic', t('t21.dealer'));
+
   const col = new Collision();
   col.bounds = { x0: -3.8, z0: -2.0, x1: 3.8, z1: 2.0 };
   col.addC(0, 0, 2.3, 2.3);
@@ -130,11 +140,16 @@ const factory: WorldFactory = (ctx) => {
         id: 'bj', label: () => t('it.t21') + (ctx.items.has('scrap') || ctx.items.has('hammer') ? ' ✓' : ''), at: new THREE.Vector3(0, 0.95, 0), radius: 2.4,
         use: () => ctx.startMinigame(twentyOne(ctx, table, () => { if (!ctx.items.has('hammer') && ctx.items.give('scrap')) ctx.hud.toast(t('at.scrap'), true, 5000); })),
       },
+      {
+        id: 'tea', label: () => t('it.tea') + (ctx.flag('ach.tea') ? ' ✓' : ''), at: new THREE.Vector3(2.85, 0.85, -1.6), radius: 1.6,
+        use: () => ctx.startMinigame(teaParty(ctx, tea, () => { if (!ctx.items.has('hammer') && ctx.items.give('scrap')) ctx.hud.toast(t('at.scrap'), true, 5000); })),
+      },
       { id: 'hatch', label: 'it.down', at: new THREE.Vector3(0.8, 0.05, 1.75), radius: 1.3, use: () => ctx.goTo('room', { x: 0.8, z: 1.2, yaw: Math.PI }) },
     ],
     ceiling: 1.6,
     update(dt, time) {
       table.update(dt);
+      tea.update(dt);
       dealer.update(dt);
       flicker(time);
     },
@@ -142,6 +157,7 @@ const factory: WorldFactory = (ctx) => {
       dealer.dispose();
       offFelt();
       table.dispose();
+      tea.dispose();
     },
   };
   return world;

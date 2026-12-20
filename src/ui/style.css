@@ -213,3 +213,19 @@ body.touch #inv { bottom: auto; top: 124px; }
 .cm-flash { position: fixed; inset: 0; z-index: 61; pointer-events: none; background: #fff; animation: cmFlash .35s ease-out forwards; }
 @keyframes cmFlash { from { opacity: .55; } to { opacity: 0; } }
 @media (max-width: 640px) { .cm-grid { grid-template-columns: repeat(2, 1fr); } .cm-top { grid-template-columns: 1fr; } }
+
+/* ---- «Чаепитие» (reuses the 21 layout) ---- */
+.tea .cups { display: flex; gap: 8px; align-items: flex-end; }
+.tea .cup { width: 34px; height: 30px; border-radius: 4px 4px 14px 14px; background: linear-gradient(#f4ecdc, #cfc1a6); border: 1px solid rgba(0,0,0,.3); position: relative; box-shadow: 0 4px 10px rgba(0,0,0,.35); }
+.tea .cup::after { content: ''; position: absolute; right: -9px; top: 6px; width: 9px; height: 12px; border: 3px solid #cfc1a6; border-left: 0; border-radius: 0 8px 8px 0; }
+.tea .cup.front { transform: translateY(-6px) scale(1.15); border-color: var(--gold); }
+.tea .cup.bitter { background: linear-gradient(#5a2a2a, #2a0f12); }
+.tea .cup.fine { background: linear-gradient(#bfe8c9, #6fbf8a); }
+.tea .cup.sugar { box-shadow: 0 0 16px rgba(255,90,122,.7); }
+.tea .tag { color: #f0d9a0; font-size: 14px; }
+.tea .big-h { font-size: 30px; letter-spacing: 3px; }
+.tea-pop { position: fixed; left: 50%; top: 34%; transform: translate(-50%, -50%); font: 800 40px/1.1 'Bricolage Grotesque', system-ui, sans-serif; opacity: 0; pointer-events: none; text-shadow: 0 4px 20px rgba(0,0,0,.7); }
+.tea-pop.show { animation: teaPop 1.6s ease-out; }
+.tea-pop.bad { color: #ff5a7a; }
+.tea-pop.ok { color: #5be3a8; }
+@keyframes teaPop { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.8); } 15% { opacity: 1; transform: translate(-50%, -50%) scale(1.05); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -70%); } }
