@@ -537,6 +537,8 @@ export class SnakeLand {
     }
     for (let i = this.items.length - 1; i >= 0; i--) { const it = this.items[i]; if (it.k === 'apple' && dist(it, P) < 0.6) { this.items.splice(i, 1); P.hp = Math.min(P.mhp, P.hp + 8); this.ev.push('apple'); this.pop(P.x, P.y - 0.6, '+8', '#7aff9a'); } }
     this.near = this.nearItem();
+    // crawling onto a chest or a shrine opens it (no use key)
+    if (this.near && !this.cards.length && P.jz < 0.15 && dist(this.near, P) < 0.9) this.use();
     this.fxStep(dt);
     this.reveal();
     if (this.pendLv > 0 && !this.cards.length) { this.pendLv--; this.ev.push('lvl'); this.cards.push({ title: 'sl.c.lv', arg: { n: P.lv }, sub: 'sl.c.lvS', opts: this.perkPool() }); }

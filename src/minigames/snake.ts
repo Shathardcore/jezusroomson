@@ -1,5 +1,5 @@
 /** Snake on a canvas screen (the PC monitor in the room). Solo. */
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { bestScore } from '@/engine/Save';
 import { t } from '@/i18n';
 import type { Minigame, WorldContext } from '@/game/types';
@@ -21,12 +21,53 @@ export function drawTerminal(c: CanvasRenderingContext2D, lines = ['$ ssh root@m
  * At 20 points the snake breaks out (classic): with the desk lamp ON a gate of squares opens on the
  * right edge (crawl in → «Большая змейка»); in the DARK the screen glitches into «Змеиный край».
  */
+/**
+ * Camera glide onto the PC monitor while a screen game runs: starts from wherever the camera is
+ * (so snake → Big Snake doesn't jump), and on exit turns the player to face the screen so the
+ * cut back to their own view is small.
+ */
+export function screenCam(ctx: WorldContext, mesh?: THREE.Object3D) {
+  const from = new THREE.Vector3(), fromQ = new THREE.Quaternion(), to = new THREE.Vector3(), toQ = new THREE.Quaternion(), c = new THREE.Vector3();
+  let k = 0, on = false;
+  return {
+    start() {
+      if (!mesh) return;
+      const cam = ctx.engine.camera;
+      from.copy(cam.position); fromQ.copy(cam.quaternion);
+      mesh.updateWorldMatrix(true, false);
+      mesh.getWorldPosition(c);
+      const n = new THREE.Vector3(0, 0, 1).transformDirection(mesh.matrixWorld);
+      // fit the 1.12 × 0.66 screen with a margin at the game's 46° FOV, wider on narrow windows
+      const tv = Math.tan(THREE.MathUtils.degToRad(23)), d = Math.min(2.4, Math.max(0.42 / tv, 0.64 / (tv * Math.max(0.3, cam.aspect))));
+      to.copy(c).addScaledVector(n, d);
+      toQ.setFromRotationMatrix(new THREE.Matrix4().lookAt(to, c, new THREE.Vector3(0, 1, 0)));
+      k = 0; on = true;
+    },
+    update(dt: number) {
+      if (!on) return;
+      k = Math.min(1, k + dt * 2.4);
+      const e = k * k * (3 - 2 * k), cam = ctx.engine.camera;
+      cam.position.lerpVectors(from, to, e);
+      cam.quaternion.slerpQuaternions(fromQ, toQ, e);
+      ctx.player.avatar.root.visible = false;
+    },
+    end() {
+      if (!on) return;
+      on = false;
+      const p = ctx.player, eye = p.eye(), dx = c.x - eye.x, dy = c.y - eye.y, dz = c.z - eye.z;
+      p.yaw = Math.atan2(-dx, -dz);
+      p.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+    },
+  };
+}
+
 export interface SnakeExits { lamp: () => boolean; onGate: () => void; onDark: () => void }
 const GX = W - 1, GO = [5, 6], GF = [[GX, 3], [GX, 4], [GX, 7], [GX, 8], [GX - 1, 3], [GX - 1, 8]];
 
-export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture }, onScore?: (n: number) => void, exits?: SnakeExits): Minigame {
+export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; mesh?: THREE.Object3D }, onScore?: (n: number) => void, exits?: SnakeExits): Minigame {
   const c = screen.canvas.getContext('2d')!;
-  let body: P[] = [], dir: P = { x: 1, y: 0 }, next: P = dir, food: P = { x: 0, y: 0 };
+  const view = screenCam(ctx, screen.mesh);
+  let body: P[] = [], dir: P = { x: 1, y: 0 }, q: P[] = [], food: P = { x: 0, y: 0 };
   let score = 0, acc = 0, dead = false, running = false, gateOn = false, leaving = 0, leaveK: 'gate' | 'dark' | null = null, gt = 0;
 
   const place = () => {
@@ -65,7 +106,8 @@ export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; te
   };
   const reset = () => {
     body = [{ x: 5, y: 6 }, { x: 4, y: 6 }, { x: 3, y: 6 }];
-    dir = next = { x: 1, y: 0 };
+    dir = { x: 1, y: 0 };
+    q = [];
     score = 0;
     dead = false;
     running = true;
@@ -76,11 +118,13 @@ export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; te
     draw();
   };
   const step = () => {
-    dir = next;
-    const h = { x: body[0].x + dir.x, y: body[0].y + dir.y };
+    const n = q.shift();
+    if (n && !(n.x === -dir.x && n.y === -dir.y)) dir = n;
+    // the monitor frame wraps: crawl out of one edge, come back in on the opposite one
+    const h = { x: (body[0].x + dir.x + W) % W, y: (body[0].y + dir.y + H) % H };
     if (gateOn && h.x === GX && GO.includes(h.y)) { body[0] = h; leaving = 0.85; leaveK = 'gate'; ctx.sfx('whoosh'); return; }
     if (gateOn && GF.some(([x, y]) => x === h.x && y === h.y)) { /* the gate frame is a wall */ h.x = -1; }
-    if (h.x < 0 || h.y < 0 || h.x >= W || h.y >= H || body.some((s) => s.x === h.x && s.y === h.y)) {
+    if (h.x < 0 || body.some((s) => s.x === h.x && s.y === h.y)) {
       dead = true;
       running = false;
       ctx.sfx('over');
@@ -103,9 +147,11 @@ export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; te
     } else body.pop();
     draw();
   };
+  // queued turns: two quick presses (W then A) both land on consecutive steps
   const turn = (x: number, y: number) => {
-    if (x === -dir.x && y === -dir.y) return;
-    next = { x, y };
+    const l = q.length ? q[q.length - 1] : dir;
+    if ((x === -l.x && y === -l.y) || (x === l.x && y === l.y)) return;
+    if (q.length < 3) q.push({ x, y });
   };
 
   return {
@@ -113,7 +159,7 @@ export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; te
     music: 'fight',
     fov: 46,
     wantsDirs: true,
-    start: reset,
+    start() { view.start(); reset(); },
     action(a) {
       switch (a) {
         case 'up': turn(0, -1); return true;
@@ -126,6 +172,7 @@ export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; te
     },
     update(dt) {
       gt += dt;
+      view.update(dt);
       if (leaveK) {
         leaving -= dt;
         if (leaveK === 'gate') {
@@ -150,6 +197,7 @@ export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; te
     },
     stop() {
       running = false;
+      view.end();
       drawTerminal(c);
       screen.tex.needsUpdate = true;
     },

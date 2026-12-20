@@ -14,8 +14,8 @@ import { SnakeLand, type Card } from './sim';
 interface Racer { name: string; score: number; land: number; hp: number; over: string; at: number }
 const RACE = 'sl.race';
 const SND: Record<string, Parameters<WorldContext['sfx']>[0]> = {
-  spit: 'blip', fan: 'water', fang: 'whoosh', egg: 'flip', bolt: 'click', kill: 'pop', hurt: 'hurt', die: 'over', boom: 'boom', nest: 'boom', boss: 'roar',
-  bossDown: 'fix', coin: 'coin', apple: 'pickup', chest: 'door', shrine: 'portal', lvl: 'ui', pick: 'ui', jump: 'jump', land: 'land', splash: 'water', hood: 'ui', ring: 'whoosh', cursed: 'bad',
+  spit: 'spit', fan: 'swish', fang: 'swish', egg: 'lob', bolt: 'spark', kill: 'pop', hurt: 'hurt', die: 'over', boom: 'boom', nest: 'boom', boss: 'roar',
+  bossDown: 'fix', coin: 'coin', apple: 'eat', chest: 'door', shrine: 'portal', lvl: 'ui', pick: 'ui', jump: 'jump', land: 'land', splash: 'water', hood: 'ui', ring: 'whoosh', cursed: 'bad',
 };
 const tk = (k: string, a?: Record<string, string | number>) => t(k as Key, a);
 
@@ -241,7 +241,7 @@ export function snakeLand(ctx: WorldContext): Minigame {
   const kd = (e: KeyboardEvent) => {
     keys.add(e.code);
     if (mode === 'card' && DIG[e.code] !== undefined && sim?.cards[0]) pick(DIG[e.code]);
-    else if (mode === 'play') { if (e.code === 'Space' && !e.repeat) sim?.jump(); if (e.code === 'KeyE') sim?.use(); }
+    else if (mode === 'play') { if (e.code === 'Space' && !e.repeat) sim?.jump(); }
     if (e.code === 'Escape' || e.code === 'KeyP') { if (mode === 'play') pause(true); else if (mode === 'pause') pause(false); }
     if (e.code === 'KeyR' && mode === 'end' && sim?.over) run();
     if (/^(Arrow|Space|Key[WASDEQRP]|Digit|Escape)/.test(e.code)) { e.preventDefault(); e.stopPropagation(); }
@@ -315,11 +315,9 @@ export function snakeLand(ctx: WorldContext): Minigame {
       if ((sendT += dt) > 1) { sendT = 0; sendStatus(); drawBoard(); }
       if (hintT > 0 && (hintT -= dt) <= 0) hint.classList.add('off');
     }
-    if (s) { draw.render(s, { X, w: cv.width, h: cv.height, DPR, S, mouse, label, useKey: touch ? '👆' : 'E' }); updHud(s); }
+    if (s) { draw.render(s, { X, w: cv.width, h: cv.height, DPR, S, mouse, label }); updHud(s); }
     else { X.setTransform(1, 0, 0, 1, 0, 0); X.fillStyle = '#0d0b14'; X.fillRect(0, 0, cv.width, cv.height); }
   };
-  // touch: tap a chest/shrine when standing next to it
-  cv.addEventListener('click', () => { if (touch && mode === 'play') sim?.use(); });
 
   return {
     id: 'snakeland',

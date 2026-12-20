@@ -194,8 +194,10 @@ export function buildRoom() {
   col.add(-3.85, -1.2, -2.75, 1.4, 0.88);
   const darkPlastic = mat(0x14111f, { roughness: 0.35, metalness: 0.2 });
   box(0.06, 0.72, 1.24, darkPlastic, { ...P, x: -3.72, y: 1.35, z: 0.1 }, 0.02);
-  box(0.16, 0.08, 0.3, darkPlastic, { ...P, x: -3.65, y: 0.92, z: 0.1 }, 0.02);
-  box(0.04, 0.3, 0.05, darkPlastic, { ...P, x: -3.68, y: 1.05, z: 0.1 });
+  // stand behind the panel: neck rises from a foot under the screen, not in front of it
+  box(0.24, 0.03, 0.34, darkPlastic, { ...P, x: -3.74, y: 0.895, z: 0.1 }, 0.012);
+  box(0.05, 0.36, 0.09, darkPlastic, { ...P, x: -3.79, y: 1.09, z: 0.1 }, 0.01);
+  box(0.03, 0.2, 0.3, darkPlastic, { ...P, x: -3.765, y: 1.32, z: 0.1 }, 0.01);
   const screenCanvas = document.createElement('canvas');
   screenCanvas.width = 320;
   screenCanvas.height = 192;
