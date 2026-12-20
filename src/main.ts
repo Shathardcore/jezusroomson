@@ -3,6 +3,7 @@ import '@fontsource/bricolage-grotesque/400.css';
 import '@fontsource/bricolage-grotesque/600.css';
 import '@fontsource/bricolage-grotesque/800.css';
 import './ui/style.css';
+import { installIcons } from '@/ui/icons';
 import { Audio } from '@/engine/Audio';
 import { Engine, webglAvailable } from '@/engine/Engine';
 import { Input } from '@/engine/Input';
@@ -17,6 +18,7 @@ import { Hud } from '@/ui/Hud';
 import { Menu } from '@/ui/Menu';
 import { classicIntro } from '@/ui/intro';
 
+installIcons();
 Save.importLegacy();
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 
