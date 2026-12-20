@@ -1,0 +1,376 @@
+/**
+ * Procedural rigged body. One skinned mesh (body regions = material groups) on an 19-bone skeleton,
+ * built from vertical lofts with smooth joint weights. `body` 0 = masculine … 1 = feminine build.
+ * Geometry is cached per (style, body%) and shared between avatars; each avatar owns its skeleton.
+ */
+import * as THREE from 'three';
+
+export type BodyStyle = 'facet' | 'soft' | 'sculpt';
+export const BODY_STYLES: BodyStyle[] = ['facet', 'soft', 'sculpt'];
+
+/** Material slots (geometry groups). */
+export const SLOT = { skin: 0, top: 1, bottom: 2, shoes: 3, hair: 4, accent: 5, eye: 6, white: 7 } as const;
+export const SLOTS = 8;
+
+export const B = {
+  hips: 0, spine: 1, chest: 2, neck: 3, head: 4,
+  shL: 5, armL: 6, foreL: 7, handL: 8, shR: 9, armR: 10, foreR: 11, handR: 12,
+  thighL: 13, shinL: 14, footL: 15, thighR: 16, shinR: 17, footR: 18,
+} as const;
+const PARENT = [-1, 0, 1, 2, 3, 2, 5, 6, 7, 2, 9, 10, 11, 0, 13, 14, 0, 16, 17];
+
+interface StyleDef {
+  radial: number; ringStep: number; flat: boolean; head: number; limb: number; detail: boolean; neon: boolean;
+}
+const STYLE: Record<BodyStyle, StyleDef> = {
+  facet: { radial: 8, ringStep: 0.045, flat: true, head: 1.12, limb: 1.08, detail: false, neon: true },
+  soft: { radial: 18, ringStep: 0.02, flat: false, head: 1.32, limb: 1.12, detail: false, neon: false },
+  sculpt: { radial: 22, ringStep: 0.016, flat: false, head: 1.0, limb: 1.0, detail: true, neon: false },
+};
+export const styleFlat = (s: BodyStyle): boolean => STYLE[s].flat;
+export const styleNeon = (s: BodyStyle): boolean => STYLE[s].neon;
+
+const L = THREE.MathUtils.lerp;
+const sm = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+type Key = number[];
+/** Interpolate a [y, ...values] key table (descending y) smoothly. */
+function keyAt(keys: Key[], y: number): number[] {
+  if (y >= keys[0][0]) return keys[0].slice(1);
+  for (let i = 1; i < keys.length; i++) {
+    const a = keys[i - 1], b = keys[i];
+    if (y >= b[0]) {
+      const f = sm(0, 1, (a[0] - y) / (a[0] - b[0]));
+      return a.slice(1).map((v, j) => L(v, b[j + 1], f));
+    }
+  }
+  return keys[keys.length - 1].slice(1);
+}
+const mixKeys = (m: Key[], f: Key[], t: number): Key[] => m.map((k, i) => k.map((v, j) => L(v, f[i][j], t)));
+
+/** Joint positions (bind pose, metres, feet at y=0, face toward -z). */
+export function joints(t: number, style: BodyStyle): THREE.Vector3[] {
+  const s = STYLE[style];
+  const sw = L(0.19, 0.158, t), hx = L(0.088, 0.098, t);
+  const neckY = 1.47, headY = 1.535;
+  const P: [number, number, number][] = [
+    [0, 0.93, 0], [0, 1.05, 0], [0, 1.23, 0], [0, neckY, 0], [0, headY, 0],
+    [-0.05, 1.4, 0], [-sw, 1.4, 0.005], [-sw - 0.005, 1.14, 0.01], [-sw - 0.01, 0.885, 0.0],
+    [0.05, 1.4, 0], [sw, 1.4, 0.005], [sw + 0.005, 1.14, 0.01], [sw + 0.01, 0.885, 0.0],
+    [-hx, 0.9, 0], [-hx, 0.5, 0.005], [-hx, 0.085, 0.01],
+    [hx, 0.9, 0], [hx, 0.5, 0.005], [hx, 0.085, 0.01],
+  ];
+  void s;
+  return P.map((p) => new THREE.Vector3(...p));
+}
+
+export function makeSkeleton(t: number, style: BodyStyle): { bones: THREE.Bone[]; skeleton: THREE.Skeleton } {
+  const J = joints(t, style);
+  const bones = J.map(() => new THREE.Bone());
+  bones.forEach((b, i) => {
+    const p = PARENT[i];
+    b.position.copy(J[i]);
+    if (p >= 0) { b.position.sub(J[p]); bones[p].add(b); }
+  });
+  return { bones, skeleton: new THREE.Skeleton(bones) };
+}
+
+class Builder {
+  pos: number[] = []; si: number[] = []; sw: number[] = [];
+  idx: number[][] = Array.from({ length: SLOTS }, () => []);
+  vert(x: number, y: number, z: number, w: [number, number][]): number {
+    this.pos.push(x, y, z);
+    const ws = w.filter((e) => e[1] > 0.001).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const tot = ws.reduce((a, e) => a + e[1], 0) || 1;
+    for (let i = 0; i < 4; i++) { this.si.push(ws[i]?.[0] ?? 0); this.sw.push(ws[i] ? ws[i][1] / tot : 0); }
+    return this.pos.length / 3 - 1;
+  }
+  tri(slot: number, a: number, b: number, c: number): void { this.idx[slot].push(a, b, c); }
+  /** Add an ordinary geometry (already in bind space) with per-vertex weights. */
+  geom(g: THREE.BufferGeometry, slot: number, w: (p: THREE.Vector3) => [number, number][]): void {
+    const gi = g.index ? g : g;
+    const p = gi.getAttribute('position');
+    const v = new THREE.Vector3();
+    const base: number[] = [];
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); base.push(this.vert(v.x, v.y, v.z, w(v))); }
+    const ix = gi.index;
+    if (ix) for (let i = 0; i < ix.count; i += 3) this.tri(slot, base[ix.getX(i)], base[ix.getX(i + 1)], base[ix.getX(i + 2)]);
+    else for (let i = 0; i < p.count; i += 3) this.tri(slot, base[i], base[i + 1], base[i + 2]);
+    g.dispose();
+  }
+  build(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(this.si, 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.sw, 4));
+    const all: number[] = [];
+    this.idx.forEach((ix, slot) => { if (ix.length) { g.addGroup(all.length, ix.length, slot); all.push(...ix); } });
+    g.setIndex(all);
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    g.boundingSphere!.radius += 0.6; // poses reach outside the bind pose
+    return g;
+  }
+}
+
+interface Sec { rx: number; rf: number; rb: number; dx?: number; dz?: number; bump?: (th: number) => number }
+interface LoftOpts {
+  y0: number; y1: number; x: number; z?: number; step: number; radial: number;
+  sec: (y: number) => Sec; w: (y: number) => [number, number][]; slot: (y: number) => number;
+  capTop?: boolean; capBot?: boolean; inflate?: number;
+}
+function loft(b: Builder, o: LoftOpts): void {
+  const n = Math.max(1, Math.round((o.y0 - o.y1) / o.step));
+  const rings: number[][] = [];
+  const ys: number[] = [];
+  const inf = o.inflate ?? 0;
+  for (let i = 0; i <= n; i++) {
+    const y = L(o.y0, o.y1, i / n);
+    ys.push(y);
+    const s = o.sec(y), w = o.w(y), ring: number[] = [];
+    for (let k = 0; k < o.radial; k++) {
+      const th = (k / o.radial) * Math.PI * 2 + Math.PI / o.radial;
+      const c = Math.cos(th), sn = Math.sin(th);
+      const m = 1 + (s.bump?.(th) ?? 0);
+      ring.push(b.vert(o.x + (s.dx ?? 0) + (s.rx + inf) * c * m, y, (o.z ?? 0) + (s.dz ?? 0) + (sn < 0 ? s.rf + inf : s.rb + inf) * sn * m, w));
+    }
+    rings.push(ring);
+  }
+  const R = o.radial;
+  for (let i = 0; i < n; i++) {
+    const slot = o.slot((ys[i] + ys[i + 1]) / 2);
+    for (let k = 0; k < R; k++) {
+      const a = rings[i][k], bb = rings[i][(k + 1) % R], c = rings[i + 1][k], d = rings[i + 1][(k + 1) % R];
+      b.tri(slot, a, bb, c); b.tri(slot, bb, d, c);
+    }
+  }
+  const cap = (ring: number[], y: number, up: boolean, slot: number): void => {
+    const s = o.sec(y);
+    const ctr = b.vert(o.x + (s.dx ?? 0), y + (up ? 1 : -1) * Math.min(s.rx, s.rf) * 0.35, (o.z ?? 0) + (s.dz ?? 0), o.w(y));
+    for (let k = 0; k < R; k++) up ? b.tri(slot, ctr, ring[(k + 1) % R], ring[k]) : b.tri(slot, ctr, ring[k], ring[(k + 1) % R]);
+  };
+  if (o.capTop) cap(rings[0], o.y0, true, o.slot(o.y0));
+  if (o.capBot) cap(rings[n], o.y1, false, o.slot(o.y1));
+}
+
+/** Bone weights along a vertical chain: boundaries (descending) between `above` and `below` bones. */
+function chain(y: number, bounds: [number, number, number, number][]): [number, number][] {
+  for (const [by, up, dn, w] of bounds) {
+    if (y > by + w) return [[up, 1]];
+    if (y >= by - w) { const f = sm(by - w, by + w, y); return [[up, f], [dn, 1 - f]]; }
+  }
+  const last = bounds[bounds.length - 1];
+  return [[last[2], 1]];
+}
+const lobe = (th: number, c: number, wd: number): number => { let d = th - c; d = Math.atan2(Math.sin(d), Math.cos(d)); return Math.exp(-((d / wd) ** 2)); };
+const FRONT = -Math.PI / 2, BACK = Math.PI / 2;
+
+const TORSO_M: Key[] = [
+  [1.53, 0.052, 0.05, 0.052], [1.485, 0.07, 0.06, 0.065], [1.455, 0.14, 0.072, 0.075], [1.42, 0.168, 0.088, 0.088], [1.38, 0.178, 0.1, 0.092], [1.3, 0.185, 0.11, 0.095],
+  [1.2, 0.172, 0.11, 0.092], [1.08, 0.152, 0.095, 0.085], [1.0, 0.158, 0.09, 0.095], [0.9, 0.165, 0.095, 0.105], [0.8, 0.12, 0.08, 0.085],
+];
+const TORSO_F: Key[] = [
+  [1.53, 0.045, 0.044, 0.046], [1.485, 0.058, 0.05, 0.056], [1.455, 0.118, 0.062, 0.064], [1.42, 0.14, 0.075, 0.075], [1.38, 0.148, 0.082, 0.078], [1.3, 0.15, 0.088, 0.08],
+  [1.2, 0.138, 0.085, 0.078], [1.08, 0.118, 0.074, 0.074], [1.0, 0.152, 0.08, 0.095], [0.9, 0.183, 0.092, 0.118], [0.8, 0.128, 0.082, 0.092],
+];
+const LEG_M: Key[] = [[0.98, 0.092], [0.86, 0.088], [0.66, 0.07], [0.52, 0.054], [0.47, 0.052], [0.38, 0.062], [0.24, 0.048], [0.12, 0.039], [0.07, 0.039]];
+const LEG_F: Key[] = [[0.98, 0.098], [0.86, 0.098], [0.66, 0.074], [0.52, 0.05], [0.47, 0.048], [0.38, 0.057], [0.24, 0.044], [0.12, 0.034], [0.07, 0.035]];
+const ARM_M: Key[] = [[1.425, 0.048], [1.4, 0.06], [1.26, 0.05], [1.15, 0.04], [1.08, 0.043], [0.96, 0.034], [0.885, 0.028], [0.865, 0.026]];
+const ARM_F: Key[] = [[1.42, 0.04], [1.4, 0.048], [1.26, 0.04], [1.15, 0.032], [1.08, 0.034], [0.96, 0.027], [0.885, 0.023], [0.865, 0.021]];
+
+export interface BodyGeo { geo: THREE.BufferGeometry; t: number; style: BodyStyle }
+const cache = new Map<string, BodyGeo>();
+export function bodyGeometry(style: BodyStyle, body: number): BodyGeo {
+  const t = Math.round(Math.min(1, Math.max(0, body)) * 20) / 20;
+  const key = style + t;
+  let g = cache.get(key);
+  if (!g) cache.set(key, (g = { geo: buildBody(style, t), t, style }));
+  return g;
+}
+
+function buildBody(style: BodyStyle, t: number): THREE.BufferGeometry {
+  const S = STYLE[style];
+  const J = joints(t, style);
+  const b = new Builder();
+  const R = S.radial;
+  // ---- torso + neck
+  const tk = mixKeys(TORSO_M, TORSO_F, t);
+  const torsoW = (y: number): [number, number][] => chain(y, [[1.53, B.head, B.neck, 0.03], [1.455, B.neck, B.chest, 0.035], [1.15, B.chest, B.spine, 0.06], [0.99, B.spine, B.hips, 0.05]]);
+  loft(b, {
+    y0: 1.56, y1: 0.8, x: 0, step: S.ringStep, radial: R + 4, capBot: true,
+    sec: (y) => {
+      const [rx, rf, rb] = keyAt(tk, Math.min(1.53, y));
+      return {
+        rx, rf, rb,
+        bump: (th) => {
+          const bust = (0.05 + 0.32 * t) * (lobe(th, FRONT - 0.55, 0.42) + lobe(th, FRONT + 0.55, 0.42)) * Math.exp(-(((y - 1.235) / (0.06 + 0.012 * t)) ** 2)) * (0.25 + t * 0.75);
+          const glute = (0.07 + 0.12 * t) * (lobe(th, BACK - 0.6, 0.5) + lobe(th, BACK + 0.6, 0.5)) * Math.exp(-(((y - 0.89) / 0.07) ** 2));
+          const pec = (1 - t) * 0.06 * lobe(th, FRONT, 0.9) * Math.exp(-(((y - 1.3) / 0.06) ** 2));
+          return bust + glute + pec;
+        },
+      };
+    },
+    w: torsoW,
+    slot: (y) => (y > 1.455 ? SLOT.skin : y > 1.02 ? SLOT.top : SLOT.bottom),
+  });
+  // ---- legs
+  const lk = mixKeys(LEG_M, LEG_F, t);
+  for (const side of [-1, 1]) {
+    const th = side < 0 ? B.thighL : B.thighR, sh = th + 1, ft = th + 2, x = J[th].x;
+    loft(b, {
+      y0: 0.98, y1: 0.07, x, step: S.ringStep, radial: R, capBot: true,
+      sec: (y) => {
+        const r = keyAt(lk, y)[0] * S.limb;
+        const calf = Math.exp(-(((y - 0.37) / 0.08) ** 2)) * 0.012;
+        return { rx: r * 0.98, rf: r * 0.97 - calf * 0.4, rb: r + calf, dx: side * sm(0.8, 0.98, y) * -0.012, bump: (a) => 0.06 * t * lobe(a, side < 0 ? Math.PI : 0, 0.7) * Math.exp(-(((y - 0.8) / 0.1) ** 2)) };
+      },
+      w: (y) => chain(y, [[0.93, B.hips, th, 0.05], [0.5, th, sh, 0.05], [0.1, sh, ft, 0.03]]),
+      slot: (y) => (y > 0.13 ? SLOT.bottom : SLOT.shoes),
+    });
+    // foot / shoe
+    const fg = S.flat ? new THREE.BoxGeometry(0.095, 0.075, 0.25, 1, 1, 2) : new THREE.CapsuleGeometry(0.046, 0.15, 4, 12);
+    if (!S.flat) { fg.rotateX(Math.PI / 2); fg.scale(1.0, 0.78, 1); }
+    const fp = fg.getAttribute('position');
+    for (let i = 0; i < fp.count; i++) { // flatten the sole, taper the toe
+      let y = fp.getY(i); const z = fp.getZ(i);
+      if (y < -0.012) y = Math.max(y, -0.034);
+      const toe = sm(0.0, -0.12, z);
+      fp.setXYZ(i, fp.getX(i) * (1 - toe * 0.15), y * (1 - toe * 0.25) - toe * 0.004, z);
+    }
+    fg.translate(x, 0.036, -0.045);
+    b.geom(fg, SLOT.shoes, (p) => (p.z > 0.01 && p.y > 0.06 ? [[sh, 0.5], [ft, 0.5]] : [[ft, 1]]));
+    if (S.neon) {
+      const sole = new THREE.BoxGeometry(0.1, 0.014, 0.255);
+      sole.translate(x, 0.007, -0.045);
+      b.geom(sole, SLOT.accent, () => [[ft, 1]]);
+    }
+  }
+  // ---- arms + hands
+  const ak = mixKeys(ARM_M, ARM_F, t);
+  for (const side of [-1, 1]) {
+    const up = side < 0 ? B.armL : B.armR, fo = up + 1, hd = up + 2, x = J[up].x, z = J[up].z;
+    loft(b, {
+      y0: 1.425, y1: 0.865, x, z, step: S.ringStep, radial: Math.max(6, R - 4), capTop: true,
+      sec: (y) => ({ rx: keyAt(ak, y)[0] * S.limb, rf: keyAt(ak, y)[0] * S.limb * 0.95, rb: keyAt(ak, y)[0] * S.limb * 0.95, dx: -side * 0.025 * sm(1.36, 1.425, y) }),
+      w: (y) => chain(y, [[1.41, B.chest, up, 0.03], [1.14, up, fo, 0.045], [0.9, fo, hd, 0.025]]),
+      slot: (y) => (y > 1.25 ? SLOT.top : SLOT.skin),
+    });
+    const hw = L(0.058, 0.05, t) * S.limb;
+    const hg = S.flat ? new THREE.BoxGeometry(hw * 0.75, 0.1, hw * 1.5, 1, 2, 1) : new THREE.SphereGeometry(1, 12, 10);
+    if (!S.flat) hg.scale(hw * 0.45, 0.07, hw * 0.9);
+    hg.translate(x + side * 0.004, 0.885 - 0.075, z - 0.004);
+    b.geom(hg, SLOT.skin, () => [[hd, 1]]);
+    const thumb = S.flat ? new THREE.BoxGeometry(0.02, 0.05, 0.022) : new THREE.CapsuleGeometry(0.012, 0.03, 3, 8);
+    thumb.rotateX(-0.4);
+    thumb.translate(x - side * 0.01, 0.885 - 0.045, z - hw * 0.75);
+    b.geom(thumb, SLOT.skin, () => [[hd, 1]]);
+  }
+  // ---- head
+  const hr = 0.108 * S.head;
+  const hy = J[B.head].y + hr * 0.92;
+  const hg = S.flat ? new THREE.IcosahedronGeometry(hr, 1) : new THREE.SphereGeometry(hr, 28, 20);
+  const hp = hg.getAttribute('position');
+  for (let i = 0; i < hp.count; i++) {
+    let x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i);
+    const ny = y / hr;
+    y *= 1.12;
+    const jaw = sm(0.1, -0.85, ny);
+    x *= 1 - jaw * L(0.26, 0.34, t) - 0.08;
+    z *= (z < 0 ? 0.98 : 1.02) * (1 - jaw * 0.12);
+    if (z < 0 && S.detail) { // brow + cheek planes
+      const brow = Math.exp(-(((ny - 0.2) / 0.1) ** 2)) * (1 - t * 0.5) * 0.012;
+      z -= brow;
+    }
+    hp.setXYZ(i, x, y, z);
+  }
+  hg.translate(0, hy, 0.005);
+  b.geom(hg, SLOT.skin, () => [[B.head, 1]]);
+  if (S.detail) {
+    const nose = new THREE.ConeGeometry(0.016, 0.045, 6);
+    nose.rotateX(-1.25);
+    nose.scale(1, 1, 0.9);
+    nose.translate(0, hy - 0.012, -hr * 0.93);
+    b.geom(nose, SLOT.skin, () => [[B.head, 1]]);
+    for (const s of [-1, 1]) {
+      const ear = new THREE.SphereGeometry(0.024, 8, 6);
+      ear.scale(0.45, 1, 0.8);
+      ear.translate(s * hr * 0.86, hy - 0.005, 0.01);
+      b.geom(ear, SLOT.skin, () => [[B.head, 1]]);
+    }
+  }
+  // face: sclera + iris, brows, mouth (brows use the hair colour)
+  const big = S.head > 1.2;
+  const eyeR = (big ? 0.022 : 0.0155) * (1 + t * 0.1);
+  const ez = -hr * 0.9;
+  const surf = (x: number, y: number): number => -Math.sqrt(Math.max(0, hr * hr - x * x - ((y - hy) / 1.12) ** 2)) * 0.98;
+  for (const s of [-1, 1]) {
+    const ex = s * hr * (big ? 0.38 : 0.36), ey = hy + hr * (big ? -0.05 : 0.02);
+    const zz = Math.min(ez, surf(ex, ey));
+    const w = S.flat ? new THREE.OctahedronGeometry(eyeR, 0) : new THREE.SphereGeometry(eyeR, 12, 8);
+    w.scale(1.15, big ? 1.25 : 0.85, 0.45);
+    w.translate(ex, ey, zz + eyeR * 0.15);
+    b.geom(w, SLOT.white, () => [[B.head, 1]]);
+    const ir = S.flat ? new THREE.OctahedronGeometry(eyeR * 0.62, 0) : new THREE.SphereGeometry(eyeR * 0.62, 10, 8);
+    ir.scale(1, big ? 1.15 : 1, 0.4);
+    ir.translate(ex - s * eyeR * 0.08, ey - eyeR * 0.05, zz - eyeR * 0.28);
+    b.geom(ir, SLOT.eye, () => [[B.head, 1]]);
+    const bw = eyeR * 2.3, by = ey + eyeR * (big ? 1.9 : 1.55);
+    const br = new THREE.BoxGeometry(bw, eyeR * L(0.42, 0.28, t), eyeR * 0.5);
+    br.rotateZ(-s * L(0.06, 0.16, t));
+    br.translate(ex + s * eyeR * 0.15, by, Math.min(ez, surf(ex, by)) - eyeR * 0.05);
+    b.geom(br, SLOT.hair, () => [[B.head, 1]]);
+  }
+  const my = hy - hr * (big ? 0.42 : 0.5);
+  const mouth = new THREE.BoxGeometry(hr * L(0.34, 0.3, t), hr * 0.035, hr * 0.06);
+  mouth.translate(0, my, surf(0, my) * 0.985);
+  b.geom(mouth, SLOT.eye, () => [[B.head, 1]]);
+  // hair
+  b.geom(hairGeo(style, t, hr, hy), SLOT.hair, () => [[B.head, 1]]);
+  // neon bands (facet look)
+  if (S.neon) {
+    for (const side of [-1, 1]) {
+      const up = side < 0 ? B.armL : B.armR, x = J[up].x, z = J[up].z;
+      loft(b, { y0: 1.27, y1: 1.245, x, z, step: 1, radial: Math.max(6, R - 4), inflate: 0.006, sec: (y) => ({ rx: keyAt(ak, y)[0] * S.limb, rf: keyAt(ak, y)[0] * S.limb * 0.95, rb: keyAt(ak, y)[0] * S.limb * 0.95 }), w: () => [[up, 1]], slot: () => SLOT.accent });
+    }
+    loft(b, { y0: 1.035, y1: 1.005, x: 0, step: 1, radial: R + 4, inflate: 0.006, sec: (y) => { const [rx, rf, rb] = keyAt(tk, y); return { rx, rf, rb }; }, w: torsoW, slot: () => SLOT.accent });
+  }
+  return b.build();
+}
+
+/** Hair shell: a cap over the skull that drapes straight down for longer styles. */
+function hairGeo(style: BodyStyle, t: number, hr: number, hy: number): THREE.BufferGeometry {
+  const S = STYLE[style];
+  const cols = S.flat ? 10 : 28, rows = S.flat ? 6 : 18;
+  const R = hr * 1.07;
+  const long = sm(0.35, 0.75, t); // 0 short crop … 1 shoulder-length
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= rows; i++) {
+    for (let k = 0; k < cols; k++) {
+      const ph = (k / cols) * Math.PI * 2; // 0 = back (+z)
+      const back = Math.cos(ph); // 1 back, -1 front
+      const side = Math.abs(Math.sin(ph));
+      // polar extent: forehead line in front, nape at the back, lower with length
+      const front = 0.36 + 0.05 * long;
+      const maxPol = L(front, L(0.62, 0.72, long), (back + 1) / 2) * Math.PI + side * 0.05;
+      const drape = long * L(0.0, 1.0, sm(-0.15, 0.55, back)) * hr * 1.6;
+      const arc = maxPol * R + drape;
+      const s = (i / rows) * arc;
+      const pol = Math.min(s / R, maxPol);
+      const extra = Math.max(0, s - maxPol * R);
+      const dx = Math.sin(ph), dz = Math.cos(ph);
+      const rr = R * Math.sin(pol) + extra * 0.12;
+      const rad = rr * (1 + 0.04 * Math.sin(ph * 5 + i));
+      let y = hy + R * Math.cos(pol) * 1.08 - extra;
+      if (i === 0) y += hr * 0.08;
+      pos.push(dx * rad * 0.97, y, dz * rad + 0.008 + extra * 0.05);
+    }
+  }
+  for (let i = 0; i < rows; i++) for (let k = 0; k < cols; k++) {
+    const a = i * cols + k, b = i * cols + ((k + 1) % cols), c = a + cols, d = b + cols;
+    idx.push(a, c, b, b, c, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}

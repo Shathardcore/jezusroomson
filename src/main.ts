@@ -9,6 +9,7 @@ import { Input } from '@/engine/Input';
 import { Save } from '@/engine/Save';
 import { onLang, t } from '@/i18n';
 import { Game } from '@/game/Game';
+import { Avatar } from '@/game/Avatar';
 import { NetSession } from '@/net/NetSession';
 import type { Transport } from '@/net/protocol';
 import { Hud } from '@/ui/Hud';
@@ -111,7 +112,7 @@ function boot() {
   });
   menu.main();
   classicIntro();
-  (window as unknown as { jr: unknown }).jr = { engine, game, net };
+  (window as unknown as { jr: unknown }).jr = { engine, game, net, Avatar };
 }
 
 function roomCode(): string {
