@@ -6,6 +6,8 @@ export interface PeerInfo {
   id: string;
   name: string;
   outfit: string;
+  /** Body look "style:body%" (see Avatar.lookToStr). Optional for older clients. */
+  look?: string;
   joinedAt: number;
 }
 
@@ -21,7 +23,8 @@ export type Msg =
   | { t: 'ev'; n: string; d?: unknown }
   | { t: 'chat'; text: string }
   | { t: 'emote'; e: string }
-  | { t: 'outfit'; o: string };
+  | { t: 'outfit'; o: string }
+  | { t: 'look'; l: string };
 
 /** Envelope added by the transport. */
 export interface Incoming {

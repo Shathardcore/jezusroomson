@@ -9,7 +9,7 @@ import { Input } from '@/engine/Input';
 import { Save } from '@/engine/Save';
 import { onLang, t } from '@/i18n';
 import { Game } from '@/game/Game';
-import { Avatar } from '@/game/Avatar';
+import { Avatar, DEFAULT_LOOK, lookToStr } from '@/game/Avatar';
 import { NetSession } from '@/net/NetSession';
 import type { Transport } from '@/net/protocol';
 import { Hud } from '@/ui/Hud';
@@ -28,7 +28,7 @@ function boot() {
   const engine = new Engine(canvas);
   const input = new Input(canvas);
   const hud = new Hud();
-  const net = new NetSession(engine.scene, Save.get('nick', 'Player'), Save.get('outfit', 'default'));
+  const net = new NetSession(engine.scene, Save.get('nick', 'Player'), Save.get('outfit', 'default'), Save.get('look', lookToStr(DEFAULT_LOOK)));
   const game = new Game(engine, input, hud, net);
 
   const params = new URLSearchParams(location.search);
@@ -62,6 +62,7 @@ function boot() {
   const goOnline = async (code: string, nick: string) => {
     net.me.name = nick;
     net.me.outfit = Save.get('outfit', 'default');
+    net.me.look = Save.get('look', lookToStr(DEFAULT_LOOK));
     menu.connecting();
     try {
       await net.connect(code, await transportFor());

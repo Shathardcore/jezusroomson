@@ -76,6 +76,8 @@ export interface NetApi {
   remoteRoots(world: string, mount?: string): THREE.Object3D[];
   /** Broadcast my outfit change. */
   setOutfit(o: string): void;
+  /** Broadcast my body look ("style:body%"). */
+  setLook(l: string): void;
 }
 
 export interface Minigame {

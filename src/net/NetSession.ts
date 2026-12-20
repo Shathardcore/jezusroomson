@@ -44,9 +44,9 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
   me: PeerInfo;
   myWorld = '';
 
-  constructor(private scene: THREE.Scene, name: string, outfit: string) {
+  constructor(private scene: THREE.Scene, name: string, outfit: string, look?: string) {
     super();
-    this.me = { id: this.myId, name, outfit, joinedAt: Date.now() };
+    this.me = { id: this.myId, name, outfit, look, joinedAt: Date.now() };
   }
 
   get online(): boolean {
@@ -110,7 +110,7 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
     if (r) return r;
     const info = this.peers.find((p) => p.id === id);
     if (!info) return null;
-    const avatar = new Avatar(info.outfit, info.name);
+    const avatar = new Avatar(info.outfit, info.name, info.look);
     avatar.root.visible = false;
     this.scene.add(avatar.root);
     r = { info, avatar, world: '', buf: [], mount: '' };
@@ -163,6 +163,11 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
       case 'outfit': {
         const r = this.remote(from);
         if (r) { r.info.outfit = msg.o; r.avatar.setOutfit(msg.o); }
+        break;
+      }
+      case 'look': {
+        const r = this.remote(from);
+        if (r && typeof msg.l === 'string') { r.info.look = msg.l.slice(0, 24); r.avatar.setLook(r.info.look); }
         break;
       }
     }
@@ -223,6 +228,10 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
   setOutfit(o: string): void {
     this.me.outfit = o;
     this.send({ t: 'outfit', o });
+  }
+  setLook(l: string): void {
+    this.me.look = l;
+    this.send({ t: 'look', l });
   }
   /** Clear world-scoped shared state on world change is NOT done: state is per session. */
 
