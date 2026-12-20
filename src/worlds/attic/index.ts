@@ -1,5 +1,7 @@
 /** Attic: the Dealer waits under the roof beams. Blackjack, 3 wins → netherite scrap. Hatch → room. */
 import * as THREE from 'three';
+import { giveTape } from '@/game/tapes';
+import { Save } from '@/engine/Save';
 import { box, cyl, glow, mat, noiseTex, sphere, woodPlanks } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
 import { t } from '@/i18n';
@@ -138,7 +140,7 @@ const factory: WorldFactory = (ctx) => {
     interactables: [
       {
         id: 'bj', label: () => t('it.t21') + (ctx.items.has('scrap') || ctx.items.has('hammer') ? ' ✓' : ''), at: new THREE.Vector3(0, 0.95, 0), radius: 2.4,
-        use: () => ctx.startMinigame(twentyOne(ctx, table, () => { if (!ctx.items.has('hammer') && ctx.items.give('scrap')) ctx.hud.toast(t('at.scrap'), true, 5000); })),
+        use: () => ctx.startMinigame(twentyOne(ctx, table, () => { if (Save.get('rec.t21.wins', 0) >= 3) giveTape(ctx, 'attic'); if (!ctx.items.has('hammer') && ctx.items.give('scrap')) ctx.hud.toast(t('at.scrap'), true, 5000); })),
       },
       {
         id: 'tea', label: () => t('it.tea') + (ctx.flag('ach.tea') ? ' ✓' : ''), at: new THREE.Vector3(2.85, 0.85, -1.6), radius: 1.6,

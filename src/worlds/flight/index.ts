@@ -1,5 +1,6 @@
 /** Dragon flight through rings above the snowy valley. Completing it gives the cellar key. */
 import * as THREE from 'three';
+import { tapeSpot } from '@/game/tapes';
 import { Save } from '@/engine/Save';
 import { t } from '@/i18n';
 import { makeDragon } from '@/game/props/dragon';
@@ -13,6 +14,8 @@ const factory: WorldFactory = (ctx) => {
   const { player, input, engine, hud } = ctx;
   const dragon = makeDragon();
   F.root.add(dragon.root);
+  const dragonAt = new THREE.Vector3();
+  const tape = tapeSpot(ctx, 'flight', F.root, new THREE.Vector3(-22, Math.max(30, terrainH(-22, -52) + 8), -52), { scale: 9, from: () => dragonAt.set(x, y, z) });
   // other players' dragons follow their avatars
   const mounts = new Map<THREE.Object3D, THREE.Group>();
 
@@ -96,6 +99,7 @@ const factory: WorldFactory = (ctx) => {
     engine.camera.updateProjectionMatrix();
 
     F.tick(tt, engine.camera.position, dt);
+    tape.update(tt);
 
     // ---- rings ----
     if (!done) {

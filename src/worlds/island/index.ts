@@ -5,6 +5,7 @@
  */
 import { megalodon } from '@/minigames/megalodon';
 import * as THREE from 'three';
+import { tapeSpot } from '@/game/tapes';
 import { box, cyl, mat, rng, sphere } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
 import { makeWater } from '@/engine/water';
@@ -22,6 +23,7 @@ const QUEST_FLAGS = ['room.cat0', 'room.cat1', 'room.window', 'city.catsDone'];
 const factory: WorldFactory = (ctx) => {
   const root = new THREE.Group();
   const land = new THREE.Group();
+  const tape = tapeSpot(ctx, 'island', land, new THREE.Vector3(-10.2, 0.55, 2.4), { scale: 1.8, beam: true });
   root.add(land);
   const L = { parent: land };
   const r = rng(9);
@@ -278,6 +280,7 @@ const factory: WorldFactory = (ctx) => {
     ],
     get customControl() { return endT >= 0; },
     update(dt, time) {
+      tape.update(time);
       sea.tick(time);
       smoke.forEach((m) => {
         const k = (time * 0.18 + m.userData.o) % 1;

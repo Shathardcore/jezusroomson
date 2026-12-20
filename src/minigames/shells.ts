@@ -18,7 +18,7 @@ export function shellProps(parent: THREE.Object3D, at: THREE.Vector3) {
   return { cups, ball, at, slots: [-0.35, 0, 0.35] };
 }
 
-export function shells(ctx: WorldContext, S: ReturnType<typeof shellProps>, need: number, onWin: () => void): Minigame {
+export function shells(ctx: WorldContext, S: ReturnType<typeof shellProps>, need: number, onWin: (losses: number) => void): Minigame {
   let ballCup = 1, st: 'show' | 'shuffle' | 'pick' | 'reveal' = 'show', timer = 0, wins = 0, losses = 0, swaps = 0;
   // cup i sits at slot order[i]
   let order = [0, 1, 2];
@@ -47,7 +47,7 @@ export function shells(ctx: WorldContext, S: ReturnType<typeof shellProps>, need
     if (cup !== ballCup) place(ballCup, S.slots[order[ballCup]], 0.25);
     if (cup === ballCup) { wins++; ctx.sfx('fix'); } else { losses++; ctx.sfx('bad'); }
     ctx.hud.status(t('sh.score', { w: wins, l: losses, need }));
-    if (wins >= need) setTimeout(onWin, 1200);
+    if (wins >= need) setTimeout(() => onWin(losses), 1200);
   };
   const cupAtSlot = (slot: number) => order.indexOf(slot);
   return {
