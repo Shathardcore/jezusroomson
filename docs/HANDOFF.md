@@ -154,8 +154,11 @@ Needs a real playtest: megalodon, korridor, mine and Snake Land balance (tuned w
 - Keeper («симс») mode: parked. The Nether crystal only goes into the inventory (item `crystal`); the mode stays reachable from the dev panel. Decide later what the crystal does.
 - «Чаепитие» / «Двадцать одно» clarity pass DONE (rules card on first visit + «?» button, cards left in the deck, bust / bitter odds, round banner, heart shake, card flip; shared helpers in minigames/twentyone/help.ts). Awaiting playtest.
 
-## Icons instead of emoji
-`src/ui/icons.ts` (installed first thing in `main.ts`) swaps every known emoji for a drawn SVG icon, both in DOM text (MutationObserver) and in canvas `fillText`. Keep writing emoji in content; for a new one, add an SVG line to `SVG` there, otherwise it shows as the system emoji.
+## UI style (one look for every in-game message)
+- Icons: `src/ui/icons.ts` (installed first thing in `main.ts`) swaps every known emoji for a monochrome LINE glyph (24×24, 1.6 stroke, round joins; `fill="#fff"` = solid detail) that takes the colour of the text around it: DOM via CSS mask + `currentColor`, canvas `fillText` tinted with the current `fillStyle`. Keep writing emoji in content; a new one needs a line in `SVG` there (same line style), otherwise it shows as a system emoji. `iconEl(e)` makes an icon element.
+- HUD (`ui/Hud.ts` + `style.css` «chip» block): status (top centre), prompt (bottom), toasts (top right, max 4), inventory, compass, coins, roster, chat all share one glass chip (`--hud`, `--hud-line`, `--hud-shadow`). Toast: a leading emoji goes into the icon slot (`toast('🏆 Рекорд')`), gold = achievement/reward. Prompts drop decorative icons.
+- Key hints: write them as `K — action · K2 — action2`; `ui/rich.ts` (`rich`, `setRich`) renders key caps + separators. Used by status, prompt, toasts, shop hints, mine/snake/rhythm/keeper help lines. Keys = ≤3 chars, ALLCAPS, `A/D`, `1–5`, or words like Пробел/Shift/Esc/ПКМ/мышь/колесо/клик.
+- Write messages short: one line, no emoji in the middle or the end.
 
 ## Emote wheel and emotes
 - `ui/EmoteWheel.ts`: the wheel never releases the pointer lock (old version did, and Chrome refuses a re-lock for ~1 s, so the mouse "broke"). While open, `Input.lookSink` routes mouse/stick deltas to a virtual cursor. Hold G + flick + release, or tap G then aim + click; 1…0 pick directly; right click / Esc / Q cancel. Touch and an unlocked mouse use the real pointer over the wheel.
