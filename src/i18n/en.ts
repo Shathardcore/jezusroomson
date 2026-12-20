@@ -1,6 +1,16 @@
 import type { Dict } from './ru';
 export const en: Partial<Dict> = {
   'title.tag': 'A 3D adventure that starts in a single room',
+  'intro.cont': 'Continue save',
+  'intro.new': 'New game',
+  'intro.levels': 'Level select',
+  'intro.trials': 'Trials',
+  'intro.records': 'Records',
+  'intro.ach': 'Achievements',
+  'intro.account': 'Account',
+  'intro.settings': 'Settings',
+  'intro.controls': 'Controls',
+  'intro.vol': 'Volume',
   'menu.play': 'Play',
   'menu.continue': 'Continue',
   'menu.multiplayer': 'Play with friends',

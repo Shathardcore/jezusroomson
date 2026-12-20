@@ -13,6 +13,7 @@ import { NetSession } from '@/net/NetSession';
 import type { Transport } from '@/net/protocol';
 import { Hud } from '@/ui/Hud';
 import { Menu } from '@/ui/Menu';
+import { classicIntro } from '@/ui/intro';
 
 Save.importLegacy();
 const canvas = document.getElementById('c') as HTMLCanvasElement;
@@ -109,6 +110,7 @@ function boot() {
     document.querySelector('.loader')?.remove();
   });
   menu.main();
+  classicIntro();
   (window as unknown as { jr: unknown }).jr = { engine, game, net };
 }
 
