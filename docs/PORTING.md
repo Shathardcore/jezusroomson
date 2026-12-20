@@ -23,7 +23,7 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | parkour | 9660–9690 | Shift run, slide, running jump, landing roll | 🟡 run ✅, slide/roll ⬜ |
 | flightworld | 9691–9727 | Flight terrain: mountains, forest | ✅ `worlds/flight` (ring flight on a dragon; ghast escape variant ⬜) |
 | round6 | 9728–9807 | Compass, cats in car, mechanic smoke | ⬜ |
-| catrun | 9808–10002 | "Cat gates" runner: cat squad, gates, upgrades, dog swarms | ⬜ |
+| catrun | 9808–10002 | "Cat gates" runner: cat squad, gates, upgrades, dog swarms | ✅ `worlds/catrun` (3D, entered by breaking pool glass with the hammer) |
 | round7 | 10003–10117 | Bookshelf secret, glass pool pavilion over rift, hammer, cat-gates entrance | 🟡 bookshelf ✅, pool pavilion ✅, hammer ✅, cat-gates ⬜ |
 | round8 | 10118–10383 | NG+ cycles, padded cell + true ending, jetpack, car theft, traffic variety, roads | ⬜ |
 | round9 | 10384–10505 | Dog-people crowds (hit 100), horn, tyre marks, pool scoreboard | ⬜ |

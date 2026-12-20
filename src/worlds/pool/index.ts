@@ -233,7 +233,17 @@ const factory: WorldFactory = (ctx) => {
     collision: col,
     spawn: { x: 0, z: 4.5, yaw: 0 },
     env: { background: 0x071c30, fog: { color: 0x071c30, density: 0.012 }, envIntensity: 0.5 },
-    interactables: [],
+    interactables: [
+      {
+        id: 'glass', label: 'it.glass', at: new THREE.Vector3(W / 2, 1.5, 1), radius: 1.6, noAim: true,
+        enabled: () => ending < 0,
+        use: () => {
+          if (!ctx.items.has('hammer')) { ctx.sfx('bad'); ctx.hud.toast(t('q.needHammer')); return; }
+          ctx.sfx('glass');
+          ctx.goTo('catrun');
+        },
+      },
+    ],
     get customControl() { return ending >= 0; },
     update(dt, time) {
       water.tick(time);

@@ -59,6 +59,19 @@ const SFX = {
   boom: () => { nz(0.9, 'lowpass', 400, 0.8, 0.5, 60); osc('sine', 80, 30, 0.8, 0.3); },
   water: () => { nz(0.7, 'bandpass', 900, 0.8, 0.25, 250); nz(0.3, 'highpass', 2500, 0.5, 0.06); },
   roar: () => { osc('sawtooth', 70, 45, 1.4, 0.16); osc('sawtooth', 74, 40, 1.4, 0.12, 0.05); nz(1.4, 'lowpass', 300, 1, 0.2, 120); },
+  // arcade (cat gates)
+  shot: () => { osc('square', 1500 + Math.random() * 300, 700, 0.025, 0.008); nz(0.025, 'highpass', 5000, 0.7, 0.012); },
+  pop: () => osc('sine', 700 + Math.random() * 300, 1400, 0.06, 0.04),
+  hit: () => nz(0.04, 'bandpass', 2400, 1.4, 0.035),
+  kill: () => { osc('square', 380 + Math.random() * 120, 110, 0.07, 0.035); nz(0.06, 'lowpass', 1600, 0.9, 0.05); },
+  gate: () => { osc('triangle', 392, 784, 0.18, 0.11); osc('triangle', 523, 1046, 0.2, 0.09, 0.07); osc('triangle', 659, 1318, 0.24, 0.08, 0.14); },
+  gateBad: () => { osc('sawtooth', 330, 110, 0.4, 0.1); nz(0.3, 'lowpass', 500, 0.8, 0.12); },
+  hurt: () => { osc('sawtooth', 220, 90, 0.16, 0.07); nz(0.12, 'lowpass', 700, 1, 0.09); },
+  crack: () => nz(0.05, 'bandpass', 1200 + Math.random() * 800, 2, 0.05),
+  win: () => { osc('triangle', 523, 1046, 0.4, 0.14); osc('triangle', 659, 1318, 0.4, 0.1, 0.12); osc('triangle', 784, 1568, 0.6, 0.1, 0.24); },
+  kick: () => osc('sine', 130, 42, 0.13, 0.16),
+  hat: () => nz(0.03, 'highpass', 8000, 0.6, 0.025),
+  snare: () => nz(0.1, 'bandpass', 1800, 0.7, 0.06),
   thud: () => { nz(0.18, 'lowpass', 220, 0.7, 0.32, 65); osc('sine', 100, 48, 0.16, 0.12); },
   blip: () => osc('square', 600, 900, 0.08, 0.1),
   over: () => osc('sawtooth', 300, 60, 0.5, 0.15),
@@ -75,6 +88,7 @@ const SFX = {
 } satisfies Record<string, () => void>;
 export type SfxName = keyof typeof SFX;
 
+const lastPlayed: Partial<Record<string, number>> = {};
 export const Audio = {
   /** Must be called from a user gesture. */
   unlock(): void {
@@ -104,7 +118,12 @@ export const Audio = {
     musicBus.gain.value = Save.get('music', 0.5) * 0.35;
   },
   sfx(n: SfxName): void {
-    if (ctx) SFX[n]();
+    if (!ctx) return;
+    // same sound at most every 35 ms, so arcade bursts don't clip
+    const now = ctx.currentTime;
+    if (now - (lastPlayed[n] ?? -1) < 0.035) return;
+    lastPlayed[n] = now;
+    SFX[n]();
   },
   /** Plain tone, e.g. for melody pads. */
   tone(freq: number, dur = 0.4, type: Osc = 'triangle', gain = 0.25): void {

@@ -24,5 +24,6 @@ export const OUTFITS: Outfit[] = [
   { id: 'imp', name: 'Бесёнок', shirt: 0x3a0a0a, pants: 0x1a0505, skin: 0xd96a5a, hair: 0x111111, shoes: 0x111111, hat: 'horns', hatColor: 0x2a0a0a, unlock: 'ach.rack25' },
   { id: 'castaway', name: 'Робинзон', shirt: 0xf2e6c8, pants: 0x3a6a8a, skin: 0xc98a5a, hair: 0x6a4a2a, shoes: 0xc98a5a, hat: 'cap', hatColor: 0xff9a1f, unlock: 'story.end' },
   { id: 'pup', name: 'Пёсель', shirt: 0xb77a45, pants: 0x8a5a35, skin: 0xe2bd86, hair: 0x54382b, shoes: 0x54382b, hat: 'dogEars', hatColor: 0x54382b, unlock: 'story.dog' },
+  { id: 'catlover', name: 'Кошатник', shirt: 0xff9a3a, pants: 0x2a2a30, skin: 0xe8b98f, hair: 0xf0f0f0, shoes: 0xff9a3a, hat: 'catEars', hatColor: 0xff9a3a, unlock: 'ach.catrun' },
 ];
 export const outfitById = (id: string): Outfit => OUTFITS.find((o) => o.id === id) ?? OUTFITS[0];
