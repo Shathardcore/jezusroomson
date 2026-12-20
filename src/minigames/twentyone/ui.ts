@@ -5,6 +5,7 @@
  */
 import { t, type Key } from '@/i18n';
 import { TARGETED, total, openSum, type T21, type TrickId } from './rules';
+import { banner, rulesCard } from './help';
 
 export interface UiHandlers {
   draw(): void;
@@ -38,11 +39,17 @@ export class T21Ui {
   private pending = -1;
   sel = 0;
   private lastOpen = new Map<number, number>();
+  private show: ReturnType<typeof banner>;
+  private lastPhase = '';
+  private lastLives = -1;
+  rules: { toggle(): void };
 
   constructor(private h: UiHandlers) {
     this.root.id = 't21';
     this.root.append(this.top, this.mid, this.me);
     document.body.append(this.root);
+    this.show = banner(this.root);
+    this.rules = rulesCard(this.root, 't21', 't21.rules', ['t21.r1', 't21.r2', 't21.r3', 't21.r4', 't21.r5']);
   }
   dispose(): void { this.root.remove(); }
   cancelPick(): boolean { if (this.pending < 0) return false; this.pending = -1; return true; }
@@ -78,7 +85,9 @@ export class T21Ui {
       head.append(el('span', 'nm', s.name), el('span', 'lv', '♥'.repeat(s.lives) + '♡'.repeat(Math.max(0, 4 - s.lives))));
       const cards = el('div', 'cards');
       if (st.phase !== 'lobby') {
-        cards.append(card(reveal || meSeat?.peek ? s.hidden : null, true));
+        const hc = card(reveal || meSeat?.peek ? s.hidden : null, true);
+        if (reveal) hc.classList.add('flip');
+        cards.append(hc);
         s.open.forEach((v, k) => cards.append(card(v, true, k === s.open.length - 1 && this.lastOpen.get(i) !== s.open.length)));
       }
       this.lastOpen.set(i, s.open.length);
@@ -95,6 +104,31 @@ export class T21Ui {
     bet.append(el('small', '', t('t21.bet')), el('b', '', '♥ ' + st.bet));
     pills.append(tgt, bet);
     this.mid.append(pills);
+    if (st.phase !== 'lobby') {
+      // every card 1–11 exists once: grey out the ones you can see, the rest may still come
+      const seen = new Set<number>();
+      st.seats.forEach((s, i) => { s.open.forEach((v) => seen.add(v)); if (i === mine || reveal || meSeat?.peek) seen.add(s.hidden); });
+      const deck = el('div', 'deck21');
+      deck.append(el('small', '', t('t21.deck')));
+      const row = el('div', 'dk');
+      for (let v = 1; v <= 11; v++) row.append(el('span', seen.has(v) ? 'gone' : '', String(v)));
+      deck.append(row);
+      this.mid.append(deck);
+      if (meSeat && myTurn && !meSeat.stood) {
+        const left = [...Array(11)].map((_, k) => k + 1).filter((v) => !seen.has(v));
+        const room = st.target - total(meSeat);
+        const safe = left.length ? Math.round((left.filter((v) => v <= room).length / left.length) * 100) : 0;
+        deck.append(el('div', 'odds' + (safe >= 60 ? ' ok' : safe <= 30 ? ' bad' : ''), t('t21.safe', { p: safe })));
+      }
+    }
+    // round result banner + heart shake
+    if (st.phase === 'reveal' && this.lastPhase !== 'reveal') {
+      const ws = st.winners.map((i) => (i === mine ? t('tea.you') : st.seats[i]?.name ?? '')).join(', ');
+      if (!st.winners.length) this.show(t('t21.resTie'), t('r.tie'), 'tie');
+      else if (mine >= 0 && st.winners.includes(mine)) this.show(t('t21.resWin'), t('t21.resLoseOthers', { b: st.bet }), 'ok');
+      else this.show(t('t21.resOther', { p: ws }), mine >= 0 && st.losers.includes(mine) ? t('t21.resMinus', { b: meSeat?.shield ? Math.max(0, st.bet - 1) : st.bet }) : '', 'bad');
+    }
+    this.lastPhase = st.phase;
     let line = '';
     if (st.phase === 'lobby') line = t('t21.wait', { s: Math.max(0, Math.ceil((st.until - Date.now()) / 1000)) });
     else if (st.phase === 'play') line = myTurn ? t('t21.yourTurn') : t('t21.turnOf', { p: st.seats[st.turn]?.name ?? '' });
@@ -121,8 +155,9 @@ export class T21Ui {
     const tt = total(meSeat);
     info.append(
       el('div', 'big' + (st.phase !== 'lobby' && tt > st.target ? ' bust' : tt === st.target ? ' hit' : ''), st.phase === 'lobby' ? '—' : String(tt)),
-      el('div', 'lv', '♥'.repeat(meSeat.lives) + '♡'.repeat(Math.max(0, 4 - meSeat.lives))),
+      el('div', 'lv' + (this.lastLives > meSeat.lives ? ' hurt' : ''), '♥'.repeat(meSeat.lives) + '♡'.repeat(Math.max(0, 4 - meSeat.lives))),
     );
+    this.lastLives = meSeat.lives;
     if (meSeat.shield) info.append(el('div', 'tag', '🛡 ' + t('tk.shield')));
     const top = el('div', 'merow');
     top.append(row, info);

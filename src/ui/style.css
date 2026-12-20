@@ -213,6 +213,8 @@ body.touch #inv { bottom: auto; top: 124px; }
 .c21.sm { width: 40px; height: 58px; border-radius: 7px; }
 .c21.sm b { font-size: 24px; }
 .c21.sm i { display: none; }
+.c21.flip { animation: flip21 .5s ease-out; }
+@keyframes flip21 { 0% { transform: rotateY(90deg); } 100% { transform: none; } }
 .c21.fresh { animation: deal21 .35s cubic-bezier(.2,.8,.2,1); }
 @keyframes deal21 { from { transform: translateY(-30px) rotate(-8deg); opacity: 0; } }
 @media (max-width: 640px) { .tk { width: 96px; } .tk .ds { display: none; } .c21 { width: 56px; height: 82px; } .c21 b { font-size: 34px; } .t21-mid { position: static; transform: none; justify-items: center; align-self: center; } }
@@ -255,6 +257,34 @@ body.touch #inv { bottom: auto; top: 124px; }
 .tea-pop.bad { color: #ff5a7a; }
 .tea-pop.ok { color: #5be3a8; }
 @keyframes teaPop { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.8); } 15% { opacity: 1; transform: translate(-50%, -50%) scale(1.05); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -70%); } }
+
+/* ---- 21 / tea: rules card, deck tracker, odds, round banner ---- */
+.rules21-btn { position: fixed; right: 18px; top: 64px; width: 36px; height: 36px; border-radius: 50%; background: var(--bg); border: 1px solid var(--stroke); font-weight: 800 !important; font-size: 18px !important; pointer-events: auto; }
+.rules21 { position: fixed; right: 18px; top: 108px; width: min(380px, 92vw); padding: 16px 18px; border-radius: 18px; background: var(--bg-strong); border: 1px solid var(--gold); box-shadow: 0 20px 50px rgba(0,0,0,.5); pointer-events: auto; opacity: 0; transform: translateY(-8px) scale(.97); visibility: hidden; transition: opacity .25s, transform .25s, visibility .25s; z-index: 2; }
+.rules21.open { opacity: 1; transform: none; visibility: visible; }
+.rules21 h3 { margin: 0 0 8px; font-size: 18px; color: var(--gold); }
+.rules21 ol { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; line-height: 1.35; }
+.deck21 { display: grid; gap: 4px; }
+.deck21 small, .tea .odds { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+.deck21 .dk { display: flex; gap: 3px; }
+.deck21 .dk span { width: 19px; height: 26px; border-radius: 4px; background: linear-gradient(170deg, #fbf5e8, #e8dcc2); color: #1d1826; font: 700 12px/26px Georgia, serif; text-align: center; text-shadow: none; transition: opacity .3s, transform .3s; }
+.deck21 .dk span.gone { opacity: .18; transform: scale(.85); }
+.odds { font-weight: 700; font-size: 15px; color: #f0d9a0; }
+.tea .odds { text-transform: none; letter-spacing: 0; font-size: 14px; color: #f0d9a0; }
+.odds.ok { color: #5be3a8; }
+.odds.bad { color: #ff5a7a; }
+.lv.hurt { animation: hurt21 .6s ease-out; }
+@keyframes hurt21 { 0%, 100% { transform: none; } 20% { transform: translateX(-6px) scale(1.15); color: #fff; } 40% { transform: translateX(5px); } 60% { transform: translateX(-3px); } }
+.res21 { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 4px; padding: 14px 34px; border-radius: 20px; background: rgba(12,8,20,.78); backdrop-filter: blur(6px); opacity: 0; pointer-events: none; text-shadow: 0 4px 20px rgba(0,0,0,.6); }
+.res21 b { font: 800 44px/1.05 'Bricolage Grotesque', system-ui, sans-serif; }
+.res21 small { font-size: 17px; color: var(--muted); }
+.res21.ok { border: 1px solid #5be3a8; } .res21.ok b { color: #5be3a8; }
+.res21.bad { border: 1px solid #ff5a7a; } .res21.bad b { color: #ff5a7a; }
+.res21.tie { border: 1px solid var(--gold); } .res21.tie b { color: var(--gold); }
+.res21.show { animation: res21 2.6s cubic-bezier(.2,.8,.2,1); }
+@keyframes res21 { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.7); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(1.06); } 20% { transform: translate(-50%, -50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -58%); } }
+.tea .cup.front { animation: cupBob 1.6s ease-in-out infinite; }
+@keyframes cupBob { 50% { transform: translateY(-10px) scale(1.15); } }
 
 /* ---- «Желудок мегалодона» ---- */
 #meg { position: fixed; inset: 0; z-index: 80; background: #1a0610; font-family: 'Bricolage Grotesque', system-ui, sans-serif; color: #f3eefa; touch-action: none; }
