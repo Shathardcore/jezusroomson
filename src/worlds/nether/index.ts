@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { box, canvasTex, glow, mat, rng } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
 import { t } from '@/i18n';
+import { mine } from '@/minigames/mine';
 import type { World, WorldFactory } from '@/game/types';
 
 /** Height in blocks (0..3) or -1 for lava. Ported from the classic `nh()`. */
@@ -18,7 +19,43 @@ export function nh(ix: number, iz: number): number {
   if (v < -1.35) return -1;
   return Math.max(0, Math.min(3, Math.floor((v + 1.35) * 0.95)));
 }
-const gh = (x: number, z: number) => nh(Math.round(x), Math.round(z));
+
+/**
+ * The secret mine entrance (classic `mine` module): a two-cell notch in a ridge 9–17 blocks from the
+ * spawn, reachable on foot. Cell HX is a step one block down, HX+1 a dark pit two blocks down.
+ */
+const HOLE = (() => {
+  const seen = new Set<string>(['0,-1']), q: [number, number][] = [[0, -1]], ok: [number, number, number][] = [];
+  while (q.length) {
+    const [cx, cz] = q.shift()!, h = nh(cx, cz);
+    ok.push([cx, cz, h]);
+    for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const x = cx + ox, z = cz + oz, k = x + ',' + z, hh = nh(x, z);
+      if (seen.has(k) || hh < 0 || hh - h > 1) continue;
+      seen.add(k); q.push([x, z]);
+    }
+  }
+  let best: [number, number, number] | null = null, bs = 1e9;
+  for (const [x, z, h] of ok) {
+    if (h < 2 || nh(x + 1, z) !== h) continue;
+    const d = Math.hypot(x, z + 1);
+    if (d < 9 || d > 17) continue;
+    if (![[x - 1, z], [x + 2, z], [x, z - 1], [x + 1, z - 1], [x, z + 1], [x + 1, z + 1]].every(([a, b]) => nh(a, b) >= h)) continue;
+    const sc = Math.abs(d - 12) + (x * 0.001 + z * 0.0001);
+    if (sc < bs) { bs = sc; best = [x, z, h]; }
+  }
+  if (!best) for (const c of ok) if (!best && c[2] >= 2 && nh(c[0] + 1, c[1]) === c[2] && Math.hypot(c[0], c[1] + 1) > 8) best = c;
+  return best ? { x: best[0], z: best[1], h: best[2] } : null;
+})();
+/** Terrain height with the notch cut out. */
+function holeH(ix: number, iz: number): number {
+  const h = nh(ix, iz);
+  if (HOLE && iz === HOLE.z && ix === HOLE.x) return h - 1;
+  if (HOLE && iz === HOLE.z && ix === HOLE.x + 1) return h - 2;
+  return h;
+}
+const gh = (x: number, z: number) => holeH(Math.round(x), Math.round(z));
+
 /** Classic netherrack: 32×32 pixel noise with dark pits and warm specks, nearest-filtered. */
 function netherrackTex() {
   const t = canvasTex(32, 32, (x, w, h) => {
@@ -45,7 +82,7 @@ const factory: WorldFactory = (ctx) => {
   // ---- voxel terrain ----
   const cells: [number, number, number, boolean][] = [];
   for (let ix = -20; ix < 20; ix++) for (let iz = -20; iz < 20; iz++) {
-    const h = nh(ix, iz);
+    const h = holeH(ix, iz);
     for (let k = 0; k <= h; k++) cells.push([ix, k - 0.5, iz, k === h]);
   }
   const blocks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, { roughness: 0.85, map: netherrackTex() }, false), cells.length);
@@ -139,6 +176,27 @@ const factory: WorldFactory = (ctx) => {
   const anvilGlow = new THREE.PointLight(0xffa05a, 4, 5, 2);
   anvilGlow.position.set(ANVIL.x, 1.1, ANVIL.z);
   root.add(anvilGlow);
+
+  // ---- mine entrance: dark pit + two flickering torches ----
+  const torches: { l: THREE.PointLight; f: THREE.Mesh; s: number }[] = [];
+  if (HOLE) {
+    const pit = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x020101 }));
+    pit.rotation.x = -Math.PI / 2;
+    pit.position.set(HOLE.x + 1, HOLE.h - 1.99, HOLE.z);
+    root.add(pit);
+    const stM = mat(0x5a3a1c, { roughness: 0.9 }), fM = glow(0xffb040, 2.4);
+    for (const [x, z] of [[HOLE.x - 1, HOLE.z], [HOLE.x + 2, HOLE.z]]) {
+      const y = nh(x, z);
+      const ox = x < HOLE.x ? 0.3 : -0.3;
+      box(0.1, 1.1, 0.1, stM, { ...P, x: x + ox, y: y + 0.55, z: z + 0.3 });
+      const f = box(0.2, 0.24, 0.2, fM, { ...P, x: x + ox, y: y + 1.2, z: z + 0.3, shadow: false });
+      const l = new THREE.PointLight(0xff9a3a, 9, 8, 2);
+      l.position.set(x + ox, y + 1.45, z + 0.3);
+      root.add(l);
+      torches.push({ l, f, s: r() * 9 });
+    }
+  }
+  let mineBusy = false;
 
   // ---- ghast ----
   const ghast = new THREE.Group();
@@ -244,6 +302,19 @@ const factory: WorldFactory = (ctx) => {
       }
       emG.attributes.position.needsUpdate = true;
       (portal.material as THREE.MeshBasicMaterial).opacity = 0.6 + Math.sin(time * 3) * 0.15;
+      for (const o of torches) { const k = 0.8 + 0.2 * Math.sin(time * 11 + o.s) + 0.12 * Math.sin(time * 23 + o.s * 2); o.l.intensity = 9 * k; o.f.scale.y = 0.85 + 0.3 * k; }
+      // the mine: drop into the pit
+      if (HOLE && !mineBusy && Math.round(p.z) === HOLE.z && Math.round(p.x) === HOLE.x + 1 && p.y < HOLE.h - 1.4) {
+        mineBusy = true;
+        ctx.sfx('whoosh');
+        ctx.hud.fade(true);
+        setTimeout(() => {
+          p.set(HOLE.x - 1.2, nh(HOLE.x - 1, HOLE.z), HOLE.z);
+          ctx.player.vy = 0;
+          ctx.hud.fade(false);
+          ctx.startMinigame(mine(ctx, (won) => { mineBusy = false; ctx.hud.toast(t(won || ctx.flag('ach.mine') ? 'ne.mineBack' : 'ne.mineLeft'), false, 2200); }));
+        }, 700);
+      }
       // portal home / lava
       if (Math.abs(p.x) < 1 && Math.abs(p.z + 3.2) < 0.5) ctx.goTo('room', { x: 3.2, z: 1.4, yaw: Math.PI / 2 });
       else if (p.y < -0.6) {

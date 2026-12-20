@@ -285,3 +285,63 @@ body.touch #inv { bottom: auto; top: 124px; }
 #korr.dropping::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 120px rgba(255,20,40,.35); }
 @keyframes kr-blink { 50% { opacity: .55; } }
 @keyframes kr-shake { 0% { transform: translate(1px, 0); } 50% { transform: translate(-1px, 1px); } 100% { transform: translate(0, -1px); } }
+
+/* ---------- «Глубинный тир» (mine) ---------- */
+#mine { position: fixed; inset: 0; z-index: 80; font-family: 'Bricolage Grotesque', system-ui, sans-serif; color: #ffe8cc; user-select: none; touch-action: none; cursor: none; }
+#mine .meg-card { background: rgba(20,8,6,.66); cursor: default; }
+#mine .mn-keys { font-size: 14px; opacity: .8; }
+.mn-vig { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.5)); }
+.mn-hurt { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 40%, rgba(200,0,0,.7)); opacity: 0; }
+.mn-hud { position: absolute; left: 18px; right: 18px; top: 14px; display: flex; gap: 18px; align-items: flex-start; pointer-events: none; font-weight: 800; font-size: 17px; text-shadow: 0 2px 0 #000; }
+.mn-l { display: flex; gap: 16px; align-items: center; min-width: 240px; }
+.mn-r { min-width: 240px; }
+.mn-hp { display: flex; gap: 3px; color: #ff6a6a; letter-spacing: 1px; }
+.mn-hp i { font-style: normal; }
+.mn-hp i.off { opacity: .22; }
+.mn-cb { color: #7ff0c4; }
+.mn-mid { flex: 1; max-width: 420px; margin: 0 auto; text-align: center; }
+.mn-sec { font-size: 12px; letter-spacing: .18em; text-transform: uppercase; opacity: .75; margin-bottom: 5px; }
+.mn-bar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; }
+.mn-bar i { display: block; height: 100%; width: 0; background: #7ff0c4; }
+.mn-w { --wc: #7ff0c4; position: absolute; right: 22px; bottom: 20px; pointer-events: none; text-align: right; display: grid; justify-items: end; gap: 5px; text-shadow: 0 2px 0 #000; }
+.mn-w b { font-size: 18px; color: var(--wc); }
+.mn-w em { font-style: normal; font-weight: 800; color: #fff; margin-top: -4px; }
+.mn-pips { display: flex; gap: 4px; justify-content: flex-end; align-items: center; min-width: 130px; height: 20px; }
+.mn-pips i { width: 7px; height: 20px; border-radius: 2px; background: var(--wc); box-shadow: 0 0 6px var(--wc); }
+.mn-pips i.e { background: rgba(255,255,255,.14); box-shadow: none; }
+.mn-pips u { display: block; height: 8px; width: 0; flex: 0 0 auto; max-width: 110px; min-width: 2px; border-radius: 4px; background: var(--wc); box-shadow: 0 0 8px var(--wc); }
+.mn-pips small { font-size: 13px; opacity: .85; margin-left: 6px; }
+.mn-rel { height: 4px; width: 110px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; opacity: 0; }
+.mn-rel i { display: block; height: 100%; width: 0; background: #fff; }
+.mn-boss { position: absolute; left: 50%; top: 58px; transform: translateX(-50%); width: min(560px, 70vw); text-align: center; pointer-events: none; font-size: 13px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; text-shadow: 0 1px 4px #000; }
+.mn-boss[hidden] { display: none; }
+.mn-boss div { margin-top: 6px; height: 9px; border-radius: 5px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.18); overflow: hidden; }
+.mn-boss i { display: block; height: 100%; background: linear-gradient(90deg, #ff5a3a, #ffb04a); transition: width .15s; }
+.mn-ban { position: absolute; left: 0; right: 0; top: 30%; text-align: center; pointer-events: none; font-size: 34px; font-weight: 600; letter-spacing: .3em; text-transform: uppercase; color: #fff; text-shadow: 0 2px 18px rgba(0,0,0,.9); opacity: 0; transition: opacity .6s, letter-spacing 2.4s; }
+.mn-ban.on { opacity: .85; letter-spacing: .42em; }
+.mn-key { position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%); pointer-events: none; font-weight: 700; font-size: 15px; color: #fff; opacity: 0; transition: opacity .3s; }
+.mn-key::before { content: 'A · D'; padding: 4px 12px; border-radius: 7px; border: 1px solid rgba(255,255,255,.5); background: rgba(0,0,0,.5); }
+.mn-key.on { opacity: .9; }
+.mn-pops { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.mn-pops b { position: absolute; transform: translate(-50%, -50%); font-weight: 800; font-size: 16px; color: #fff; text-shadow: 0 2px 3px #000; animation: mnUp .75s ease-out forwards; white-space: nowrap; }
+.mn-pops b.d { color: #ffd06a; font-size: 14px; }
+.mn-pops b.k { color: #7ff0c4; font-size: 19px; }
+.mn-pops b.p { color: #fff; font-size: 22px; }
+@keyframes mnUp { 0% { opacity: 0; margin-top: 6px; scale: .6; } 15% { opacity: 1; scale: 1.15; } 100% { opacity: 0; margin-top: -46px; scale: 1; } }
+.mn-x { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; pointer-events: none; transition: transform .08s; }
+.mn-x::after { content: ''; position: absolute; left: 13px; top: 13px; width: 4px; height: 4px; border-radius: 50%; background: #fff; }
+.mn-x s { position: absolute; background: rgba(255,255,255,.85); transition: background .08s; }
+.mn-x s:nth-child(1) { left: 14px; top: 0; width: 2px; height: 8px; }
+.mn-x s:nth-child(2) { left: 14px; bottom: 0; width: 2px; height: 8px; }
+.mn-x s:nth-child(3) { top: 14px; left: 0; height: 2px; width: 8px; }
+.mn-x s:nth-child(4) { top: 14px; right: 0; height: 2px; width: 8px; }
+.mn-x.h { transform: scale(1.35); }
+.mn-x.k { transform: scale(1.5) rotate(45deg); }
+.mn-x.k s { background: #ff5a4a; }
+.mn-x.r s { background: #9aa; }
+.mn-rk { font: 800 72px/1 'Bricolage Grotesque', system-ui; color: #7ff0c4; margin: 4px 0 6px; }
+.mn-gr { display: grid; grid-template-columns: repeat(2, auto); gap: 4px 22px; justify-content: center; font-size: 15px; text-align: left; }
+.mn-gr b { text-align: right; }
+.mn-touch { position: absolute; left: 16px; bottom: 18px; display: none; gap: 10px; }
+.mn-touch button { width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3); background: rgba(255,255,255,.14); color: #fff; font-size: 24px; }
+@media (pointer: coarse) { .mn-touch { display: flex; } #mine { cursor: default; } }

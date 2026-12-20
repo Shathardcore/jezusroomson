@@ -135,4 +135,8 @@ export const Audio = {
   get musicBus() {
     return musicBus;
   },
+  /** Bus for mini-game synths that build their own sounds (same volume as SFX). */
+  get sfxBus() {
+    return sfxBus;
+  },
 };
