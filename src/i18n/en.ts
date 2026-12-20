@@ -59,7 +59,7 @@ export const en: Partial<Dict> = {
   'loading': 'Loading…',
   'nogl': 'WebGL is unavailable. Enable hardware acceleration or use Chrome / Firefox / Safari.',
   'it.snake': 'Snake',
-  'it.simon': 'Speaker · melody',
+  'it.simon': 'Speaker · rhythm game',
   'it.rack': 'Servers',
   'it.lamp': 'Light',
   'it.rgb': 'RGB',

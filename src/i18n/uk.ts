@@ -30,7 +30,7 @@ export const uk: Partial<Dict> = {
   'start.click': 'Натисни, щоб увійти',
   'loading': 'Завантаження…',
   'it.snake': 'Змійка',
-  'it.simon': 'Колонка · мелодія',
+  'it.simon': 'Колонка · ритм-гра',
   'it.rack': 'Сервери',
   'it.lamp': 'Світло',
   'it.rgb': 'Підсвітка',
