@@ -1,4 +1,4 @@
-/** Night city: on foot or by car, ambient traffic, story missions, portal home. */
+/** Foggy daytime city (turns dark during the dog ambush): on foot or by car, ambient traffic, story missions, portal home. */
 import * as THREE from 'three';
 import { t } from '@/i18n';
 import { makeCar, Vehicle } from '@/game/props/car';
@@ -8,8 +8,8 @@ import { buildCity } from './layout';
 import { CityMissions } from './missions';
 import { Traffic } from './traffic';
 
-const DAY = { fog: 0x1a2030, bg: 0x0e1220, hemi: 0x8090c0 };
-const DARK = { fog: 0x2b1018, bg: 0x1c0a10, hemi: 0xaa6677 };
+const DAY = { fog: 0xa6b4c6, bg: 0xa6b4c6, hemi: 0xe4ecf6, ground: 0x5e5c58 };
+const DARK = { fog: 0x52123a, bg: 0x52123a, hemi: 0xc0508e, ground: 0x2a0a18 };
 
 const factory: WorldFactory = (ctx) => {
   const C = buildCity();
@@ -28,9 +28,12 @@ const factory: WorldFactory = (ctx) => {
     const m = dark ? DARK : DAY;
     const sc = engine.scene;
     (sc.fog as THREE.FogExp2 | null)?.color.setHex(m.fog);
-    if (sc.fog) (sc.fog as THREE.FogExp2).density = dark ? 0.03 : 0.014;
+    if (sc.fog) (sc.fog as THREE.FogExp2).density = dark ? 0.024 : 0.012;
     sc.background = new THREE.Color(m.bg);
     C.hemi.color.setHex(m.hemi);
+    C.hemi.groundColor.setHex(m.ground);
+    C.setNight(dark);
+    engine.grade.set(dark ? 'cityNight' : 'city', false);
   };
   const missions = new CityMissions(ctx, C.root, setMood);
 
@@ -96,6 +99,7 @@ const factory: WorldFactory = (ctx) => {
       ctx.goTo('room', { x: -1.6, z: 1.0, yaw: 0 });
     }
     C.stream(px, pz);
+    C.tick(time);
     traffic.update(dt, px, pz, [{ x: car.x, z: car.z }, { x: player.pos.x, z: player.pos.z }]);
     (C.portalPlane.material as THREE.MeshBasicMaterial).opacity = 0.4 + Math.sin(time * 3) * 0.12;
     const target = missions.update(dt, time, car, inCar);
@@ -123,7 +127,7 @@ const factory: WorldFactory = (ctx) => {
     root: C.root,
     collision: C.col,
     spawn: { x: 0, z: -1.5, yaw: Math.PI },
-    env: { background: DAY.bg, fog: { color: DAY.fog, density: 0.014 }, envIntensity: 0.6 },
+    env: { background: DAY.bg, fog: { color: DAY.fog, density: 0.012 }, envIntensity: 0.6, grade: missions.stage === 'dogs' ? 'cityNight' : 'city' },
     interactables: [
       {
         id: 'car', label: () => (inCar ? t('ci.exit') : t('ci.car')), at: car.mesh.root.position, radius: 3.6, noAim: true,

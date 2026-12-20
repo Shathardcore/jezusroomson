@@ -4,7 +4,7 @@
  * Falling into lava leads to the gambler's table (until you have the attic ring).
  */
 import * as THREE from 'three';
-import { box, glow, mat, noiseTex, rng } from '@/engine/build';
+import { box, canvasTex, glow, mat, rng } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
 import { t } from '@/i18n';
 import type { World, WorldFactory } from '@/game/types';
@@ -19,6 +19,23 @@ export function nh(ix: number, iz: number): number {
   return Math.max(0, Math.min(3, Math.floor((v + 1.35) * 0.95)));
 }
 const gh = (x: number, z: number) => nh(Math.round(x), Math.round(z));
+/** Classic netherrack: 32×32 pixel noise with dark pits and warm specks, nearest-filtered. */
+function netherrackTex() {
+  const t = canvasTex(32, 32, (x, w, h) => {
+    const r = rng(21);
+    for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) {
+      let v = 0.5 + r() * 0.5;
+      if (r() < 0.18) v = 0.28;
+      x.fillStyle = `rgb(${(v * 255) | 0},${(v * 215) | 0},${(v * 205) | 0})`;
+      x.fillRect(i, j, 1, 1);
+    }
+    x.fillStyle = 'rgba(255,120,80,.35)';
+    for (let k = 0; k < 6; k++) x.fillRect((r() * w) | 0, (r() * h) | 0, 2, 1);
+  });
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestMipmapLinearFilter;
+  return t;
+}
 const ANVIL = { x: -3.1, z: 0.45 };
 
 const factory: WorldFactory = (ctx) => {
@@ -31,14 +48,14 @@ const factory: WorldFactory = (ctx) => {
     const h = nh(ix, iz);
     for (let k = 0; k <= h; k++) cells.push([ix, k - 0.5, iz, k === h]);
   }
-  const blocks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, { roughness: 0.95, map: (() => { const t = noiseTex('#c8c0c0', 0.35, 5, 64); t.magFilter = THREE.NearestFilter; return t; })() }, false), cells.length);
+  const blocks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, { roughness: 0.85, map: netherrackTex() }, false), cells.length);
   const o = new THREE.Object3D();
   const c = new THREE.Color();
   cells.forEach(([x, y, z, top], i) => {
     o.position.set(x, y, z);
     o.updateMatrix();
     blocks.setMatrixAt(i, o.matrix);
-    c.setHSL(r() * 0.02, 0.55, (top ? 0.2 : 0.13) + r() * 0.05);
+    c.setHSL(r() * 0.015, 0.78, (top ? 0.36 : 0.27) + r() * 0.05);
     blocks.setColorAt(i, c);
   });
   blocks.castShadow = blocks.receiveShadow = true;
@@ -73,7 +90,18 @@ const factory: WorldFactory = (ctx) => {
     l.position.set(gx, gy - 1.5, gz);
     root.add(l);
   }
-  const fill = new THREE.HemisphereLight(0xff8050, 0x401008, 0.5);
+  // lantern posts on the high ground (classic)
+  const postM = mat(0x2a1410, { roughness: 0.8 });
+  const POSTS = [[3, -6], [-6, -3], [7, 5], [-9, 8], [11, -9], [-2, 12]].filter(([x, z]) => gh(x, z) >= 0);
+  for (const [lx, lz] of POSTS) {
+    const ly = gh(lx, lz) + 0.5;
+    box(0.14, 2.2, 0.14, postM, { ...P, x: lx, y: ly + 1.1, z: lz });
+    box(0.32, 0.36, 0.32, glow(0xffe8a0, 3), { ...P, x: lx, y: ly + 2.35, z: lz, shadow: false });
+    const ll = new THREE.PointLight(0xffc070, 7, 11, 1.8);
+    ll.position.set(lx, ly + 2.2, lz);
+    root.add(ll);
+  }
+  const fill = new THREE.HemisphereLight(0xff5533, 0x220406, 0.7);
   root.add(fill);
   const lavaGlow = new THREE.DirectionalLight(0xff6a20, 1.2);
   lavaGlow.position.set(0, -5, 0);
@@ -131,6 +159,7 @@ const factory: WorldFactory = (ctx) => {
   col.add(-1.9, -3.6, -1.1, -2.8);
   col.add(1.1, -3.6, 1.9, -2.8);
   col.addC(ANVIL.x, ANVIL.z, 1.25, 0.78, 0.85);
+  for (const [lx, lz] of POSTS) col.addC(lx, lz, 0.3, 0.3);
 
   const v = new THREE.Vector3();
   const nearestFireball = () => {
@@ -146,7 +175,7 @@ const factory: WorldFactory = (ctx) => {
     root,
     collision: col,
     spawn: { x: 0, z: -1.6, yaw: Math.PI },
-    env: { background: 0x3a0a0a, fog: { color: 0x3a0a0a, density: 0.045 }, envIntensity: 0.2 },
+    env: { background: 0x1c0408, fog: { color: 0x1c0408, density: 0.05 }, envIntensity: 0.2 },
     interactables: [
       {
         id: 'anvil', label: 'it.anvil', at: new THREE.Vector3(ANVIL.x, 0.9, ANVIL.z), radius: 2.6,

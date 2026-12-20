@@ -1,64 +1,29 @@
-/** City visuals: streamed instanced buildings with glowing windows, road ground, street lights, home portal. */
+/**
+ * City visuals (classic round-10 look): five facade styles, rooftop clutter, lawns with curbs,
+ * leafy and conifer street trees, bushes, lamp posts, parks with ponds/fountains/flowers/benches,
+ * the gothic church on cell (0,0), road ground and the home portal. Everything is instanced and
+ * re-placed around the player when they cross a cell.
+ */
 import * as THREE from 'three';
-import { box, canvasTex, cyl, glow, mat, rng } from '@/engine/build';
+import { box, canvasTex, cyl, mat, rng } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
+import { buildChurch } from './church';
+import { facadeMaterial, STYLES } from './facades';
 import { CELL, bld, cityHit } from './gen';
 
 const R = 4; // cells streamed around the player in each direction
 
-function windowTextures() {
-  const W = 256, H = 256, cols = 8, rows = 8;
-  // both textures use the same seed so lit windows line up with the frames
-  const draw = (lit: boolean) => (c: CanvasRenderingContext2D) => {
-    const r = rng(21);
-    c.fillStyle = lit ? '#000' : '#5d6470';
-    c.fillRect(0, 0, W, H);
-    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-      const on = r() < 0.32;
-      const tint = ['#ffd98a', '#ffe9c0', '#a8d8ff', '#ffb070'][(r() * 4) | 0];
-      const px = x * (W / cols) + 7, py = y * (H / rows) + 6, pw = W / cols - 14, ph = H / rows - 12;
-      c.fillStyle = lit ? (on ? tint : '#000') : '#2c3340';
-      c.fillRect(px, py, pw, ph);
-    }
-  };
-  const base = canvasTex(W, H, draw(false));
-  const lit = canvasTex(W, H, draw(true));
-  for (const t of [base, lit]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return { base, lit };
-}
-
-/** Building material with world-space UVs so windows keep their size on any box. */
-function buildingMaterial(): THREE.MeshStandardMaterial {
-  const { base, lit } = windowTextures();
-  const m = new THREE.MeshStandardMaterial({ map: base, emissiveMap: lit, emissive: 0xffffff, emissiveIntensity: 1.6, roughness: 0.75, metalness: 0.1 });
-  m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvec4 wp4 = modelMatrix * instanceMatrix * vec4(transformed,1.); vWP = wp4.xyz; vWN = normalize(mat3(modelMatrix * instanceMatrix) * objectNormal);');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
-      .replace('#include <map_fragment>', `
-        vec2 wuv = (abs(vWN.x) > .5 ? vWP.zy : vWP.xy) / vec2(24., 24.);
-        float roof = step(.5, vWN.y);
-        vec4 texel = texture2D(map, wuv);
-        diffuseColor *= mix(texel, vec4(.12,.12,.15,1.), roof);`)
-      .replace('#include <emissivemap_fragment>', `
-        totalEmissiveRadiance *= texture2D(emissiveMap, wuv).rgb * (1. - roof) * step(1.5, vWP.y);`);
-  };
-  return m;
-}
-
 function groundTexture(): THREE.CanvasTexture {
   const t = canvasTex(1024, 1024, (c, w) => {
     const k = w / CELL; // px per meter
-    c.fillStyle = '#2a2d33';
+    c.fillStyle = '#4a4d55';
     c.fillRect(0, 0, w, w);
     const r = rng(3);
     for (let i = 0; i < 40000; i++) { c.fillStyle = `rgba(255,255,255,${r() * 0.04})`; c.fillRect(r() * w, r() * w, 2, 2); }
     // sidewalk ring (block interior from 5.5 m to 24.5 m is pavement)
-    c.fillStyle = '#6b6f78';
+    c.fillStyle = '#9a9ca2';
     c.fillRect(5 * k, 5 * k, 20 * k, 20 * k);
-    c.fillStyle = '#7b8088';
+    c.fillStyle = '#b4b6bc';
     c.fillRect(5.4 * k, 5.4 * k, 19.2 * k, 19.2 * k);
     c.strokeStyle = 'rgba(0,0,0,.18)';
     for (let i = 6; i < 25; i += 1.5) { c.beginPath(); c.moveTo(5.4 * k, i * k); c.lineTo(24.6 * k, i * k); c.stroke(); c.beginPath(); c.moveTo(i * k, 5.4 * k); c.lineTo(i * k, 24.6 * k); c.stroke(); }
@@ -77,38 +42,94 @@ function groundTexture(): THREE.CanvasTexture {
   return t;
 }
 
+/** Hash in [0,1) from the classic code, so trees/lamps land where they used to. */
+function hs(a: number, b: number, k = 0): number {
+  let h = ((a * 73856093) ^ (b * 19349663) ^ (k * 83492791)) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  h = Math.imul(h, 1274126177) >>> 0;
+  return (h % 100000) / 100000;
+}
+
+function grassTex(): THREE.CanvasTexture {
+  const t = canvasTex(256, 256, (x) => {
+    const r = rng(5);
+    x.fillStyle = '#3c6a2e'; x.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 5000; i++) { const v = r(); x.fillStyle = v < 0.33 ? 'rgba(30,70,24,.55)' : v < 0.66 ? 'rgba(90,140,60,.45)' : 'rgba(56,104,40,.5)'; x.fillRect(r() * 256, r() * 256, 1 + r() * 2, 2 + r() * 4); }
+    for (let i = 0; i < 30; i++) { x.fillStyle = ['#f4e04a', '#ffffff', '#e86a9a'][i % 3]; x.fillRect(r() * 256, r() * 256, 3, 3); }
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+/** Lawns use world-space UVs so the grass keeps its scale on any size. */
+function worldUV(m: THREE.MeshStandardMaterial, k: number) {
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGW;')
+      .replace('#include <uv_vertex>', `#include <uv_vertex>\nvec4 gw = modelMatrix * instanceMatrix * vec4(position,1.); vGW = gw.xz * ${k.toFixed(3)};`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vGW;')
+      .replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vGW);');
+  };
+  return m;
+}
+
+const LEAF = [0x4f9a3a, 0x3f8a44, 0x6aaa3a, 0x2f7a4a, 0x8ab040, 0xc87a2a];
+const FLW = [0xff5a7a, 0xffd23a, 0xffffff, 0xb05aff, 0xff8a3a];
+
 export function buildCity() {
   const root = new THREE.Group();
-  const N = (2 * R + 1) ** 2;
-  const buildings = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), buildingMaterial(), N);
-  buildings.castShadow = buildings.receiveShadow = true;
-  buildings.frustumCulled = false;
-  root.add(buildings);
-  // rooftop details
-  const roofBits = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat(0x3a3f4a, { roughness: 0.8 }, false), N);
-  roofBits.frustumCulled = false;
-  root.add(roofBits);
-  const beacons = new THREE.InstancedMesh(new THREE.SphereGeometry(0.25, 8, 6), glow(0xff3040, 4), N);
-  beacons.frustumCulled = false;
-  root.add(beacons);
-  // parks (empty cells): a tree cluster
-  const trees = new THREE.InstancedMesh(new THREE.ConeGeometry(1.6, 5, 7), mat(0x2a5a3a, { roughness: 0.9 }, false), N * 6);
-  trees.frustumCulled = false;
-  trees.castShadow = true;
-  root.add(trees);
+  const IM = (geo: THREE.BufferGeometry, m: THREE.Material, cap: number, shadow = false, colored = false) => {
+    const im = new THREE.InstancedMesh(geo, m, cap);
+    im.count = 0;
+    im.frustumCulled = false;
+    im.castShadow = shadow;
+    im.receiveShadow = true;
+    if (colored) { const c = new THREE.Color(1, 1, 1); for (let i = 0; i < cap; i++) im.setColorAt(i, c); }
+    root.add(im);
+    return im;
+  };
+  const BG = new THREE.BoxGeometry(1, 1, 1);
+  const FM = Array.from({ length: STYLES }, (_, i) => facadeMaterial(i));
+  const BM = FM.map((m) => IM(BG, m, 60, true, true));
+  const PG = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const M = (c: number, o: Parameters<typeof mat>[1] = {}) => mat(c, o, false);
+  const lawn = IM(PG, worldUV(new THREE.MeshStandardMaterial({ map: grassTex(), roughness: 1 }), 0.25), 900);
+  const curb = IM(BG, M(0x9a9ca2, { roughness: 0.9 }), 900);
+  const trunk = IM(new THREE.CylinderGeometry(0.13, 0.2, 1.7, 7), M(0x6a4a32, { roughness: 1 }), 900, true);
+  const leafA = IM(new THREE.IcosahedronGeometry(1.25, 1), M(0xffffff, { roughness: 0.85, flatShading: true }), 900, true, true);
+  const leafB = IM(new THREE.IcosahedronGeometry(0.85, 1), M(0xffffff, { roughness: 0.85, flatShading: true }), 900, true, true);
+  const cone1 = IM(new THREE.ConeGeometry(1.25, 2.4, 8), M(0xffffff, { roughness: 0.9, flatShading: true }), 300, true, true);
+  const cone2 = IM(new THREE.ConeGeometry(0.9, 1.9, 8), M(0xffffff, { roughness: 0.9, flatShading: true }), 300, true, true);
+  const bush = IM(new THREE.IcosahedronGeometry(0.55, 1), M(0xffffff, { roughness: 0.9, flatShading: true }), 1400, false, true);
+  const poleM = M(0x2a2e36, { metalness: 0.6, roughness: 0.4 });
+  const pole = IM(new THREE.CylinderGeometry(0.06, 0.08, 4.6, 8), poleM, 700, true);
+  const arm = IM(new THREE.BoxGeometry(0.08, 0.08, 1.2), poleM, 700);
+  const lampM = new THREE.MeshStandardMaterial({ color: 0xfff1c8, emissive: 0xffd890, emissiveIntensity: 0.25 });
+  const lamp = IM(new THREE.BoxGeometry(0.42, 0.12, 0.6), lampM, 700);
+  const benchS = IM(new THREE.BoxGeometry(1.6, 0.08, 0.45), M(0x8a5a32, { roughness: 0.8 }), 120, true);
+  const benchL = IM(new THREE.BoxGeometry(1.5, 0.42, 0.4), M(0x2a2a30, { metalness: 0.5, roughness: 0.5 }), 120);
+  const pond = IM(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3a8ac0, roughness: 0.08, metalness: 0.4, transparent: true, opacity: 0.88 }), 40);
+  const rim = IM(new THREE.TorusGeometry(1, 0.09, 6, 40).rotateX(Math.PI / 2), M(0xb8b2a6, { roughness: 0.8 }), 40);
+  const fount = IM(new THREE.CylinderGeometry(0.35, 0.55, 1.1, 16), M(0xc8c2b6, { roughness: 0.7 }), 40, true);
+  const jetM = new THREE.MeshStandardMaterial({ color: 0xcff0ff, emissive: 0x8ad0ff, emissiveIntensity: 0.5, transparent: true, opacity: 0.55, depthWrite: false });
+  const jet = IM(new THREE.ConeGeometry(0.35, 1.8, 12, 1, true), jetM, 40);
+  const flower = IM(new THREE.IcosahedronGeometry(0.13, 0), M(0xffffff, { roughness: 0.6 }), 2400, false, true);
+  const para = IM(BG, M(0x8a8c92, { roughness: 0.9 }), 400, true);
+  const ac = IM(new THREE.BoxGeometry(1.2, 0.8, 1), M(0xb8bcc4, { metalness: 0.4, roughness: 0.5 }), 300, true);
+  const tank = IM(new THREE.CylinderGeometry(1, 1, 1.6, 14), M(0x8a6a4a, { roughness: 0.9 }), 90, true);
+  const tankR = IM(new THREE.ConeGeometry(1.05, 0.6, 14), M(0x6a4a32, { roughness: 0.9 }), 90, true);
+  const ant = IM(new THREE.CylinderGeometry(0.05, 0.08, 6, 6), M(0x9aa0aa, { metalness: 0.7, roughness: 0.3 }), 90);
+  const antM = new THREE.MeshBasicMaterial({ color: 0xff3030 });
+  const antL = IM(new THREE.SphereGeometry(0.16, 8, 6), antM, 90);
+  const ALL = [lawn, curb, trunk, leafA, leafB, cone1, cone2, bush, pole, arm, lamp, benchS, benchL, pond, rim, fount, jet, flower, para, ac, tank, tankR, ant, antL, ...BM];
 
   const groundTex = groundTexture();
   groundTex.repeat.set(16, 16);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(CELL * 16, CELL * 16), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.55, metalness: 0.15 }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(CELL * 16, CELL * 16), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.7, metalness: 0.05 }));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   root.add(ground);
 
-  // street lights at every cell corner
-  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.1, 6, 8), mat(0x22262c, { metalness: 0.7, roughness: 0.4 }, false), N);
-  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.28, 10, 8), glow(0xffd9a0, 5), N);
-  const pools = new THREE.InstancedMesh(new THREE.CircleGeometry(4.5, 24), new THREE.MeshBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.07, depthWrite: false, blending: THREE.AdditiveBlending }), N);
-  for (const m of [poles, bulbs, pools]) { m.frustumCulled = false; root.add(m); }
+  const church = buildChurch();
+  root.add(church.group);
 
   // home portal (back to the room)
   const portal = new THREE.Group();
@@ -126,90 +147,141 @@ export function buildCity() {
   portal.add(portalLight);
   cyl(1.8, 1.8, 0.06, mat(0x334048, { roughness: 0.3, metalness: 0.5 }), { parent: portal, y: 0.03 }, 32);
 
-  // lights
-  const hemi = new THREE.HemisphereLight(0x8090c0, 0x302830, 0.9);
+  // daylight: soft sky + low sun through the haze
+  const hemi = new THREE.HemisphereLight(0xe4ecf6, 0x5e5c58, 1.5);
   root.add(hemi);
-  const moon = new THREE.DirectionalLight(0xa0b4ff, 1.2);
-  moon.position.set(40, 80, 30);
-  moon.castShadow = true;
-  moon.shadow.mapSize.set(2048, 2048);
-  Object.assign(moon.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 220 });
-  moon.shadow.bias = -0.0004;
-  root.add(moon, moon.target);
+  const sun = new THREE.DirectionalLight(0xfff0dc, 2.2);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 260 });
+  sun.shadow.bias = -0.0004;
+  root.add(sun, sun.target);
 
   const col = new Collision();
   col.test = (x, z, r) => cityHit(x, z, r);
 
-  const o = new THREE.Object3D();
-  const color = new THREE.Color();
+  const O = new THREE.Object3D();
+  const C = new THREE.Color();
+  const put = (m: THREE.InstancedMesh, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry = 0, colr?: number) => {
+    if (m.count >= m.instanceMatrix.count) return;
+    O.position.set(x, y, z);
+    O.rotation.set(0, ry, 0);
+    O.scale.set(sx, sy, sz);
+    O.updateMatrix();
+    m.setMatrixAt(m.count, O.matrix);
+    if (colr !== undefined) m.setColorAt(m.count, C.setHex(colr));
+    m.count++;
+  };
+  const tree = (x: number, z: number, r: number, k: number) => {
+    const s = 0.8 + r * 0.6;
+    put(trunk, x, 0.85 * s, z, s, s, s, r * 6);
+    if (hs(x | 0, z | 0, 7) < 0.28) {
+      put(cone1, x, 2.6 * s, z, s, s, s, r * 6, 0x2f6a3a);
+      put(cone2, x, 3.7 * s, z, s, s, s, r * 3, 0x3a7a44);
+      return;
+    }
+    const lc = LEAF[Math.floor(r * 5.99)] ?? LEAF[k % 4];
+    put(leafA, x, 2.6 * s, z, s, s * 0.9, s, r * 6, lc);
+    put(leafB, x + 0.55 * s, 3.3 * s, z - 0.3 * s, s, s, s, r * 3, lc);
+  };
+  const lawnR = (x0: number, z0: number, x1: number, z1: number) => {
+    if (x1 - x0 < 0.8 || z1 - z0 < 0.8) return;
+    put(lawn, (x0 + x1) / 2, 0.025, (z0 + z1) / 2, x1 - x0, 1, z1 - z0);
+    put(curb, (x0 + x1) / 2, 0.05, z0, x1 - x0 + 0.2, 0.1, 0.18);
+    put(curb, (x0 + x1) / 2, 0.05, z1, x1 - x0 + 0.2, 0.1, 0.18);
+    put(curb, x0, 0.05, (z0 + z1) / 2, 0.18, 0.1, z1 - z0);
+    put(curb, x1, 0.05, (z0 + z1) / 2, 0.18, 0.1, z1 - z0);
+  };
+
   let lcx = 1e9, lcz = 1e9;
   /** Re-place instances around (x,z) when the player crosses a cell. */
   const stream = (x: number, z: number, force = false) => {
-    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
-    // keep shadow camera on the player
-    moon.position.set(x + 40, 80, z + 30);
-    moon.target.position.set(x, 0, z);
-    if (!force && cx === lcx && cz === lcz) return;
-    lcx = cx; lcz = cz;
-    ground.position.set(cx * CELL, 0, cz * CELL);
-    let i = 0, ti = 0;
+    const cx0 = Math.floor(x / CELL), cz0 = Math.floor(z / CELL);
+    sun.position.set(x - 60, 90, z + 45);
+    sun.target.position.set(x, 0, z);
+    if (!force && cx0 === lcx && cz0 === lcz) return;
+    lcx = cx0; lcz = cz0;
+    ground.position.set(cx0 * CELL, 0, cz0 * CELL);
+    for (const m of ALL) m.count = 0;
     for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) {
-      const b = bld(cx + dx, cz + dz);
-      const hide = () => { o.position.set(0, -500, 0); o.scale.setScalar(0.001); o.updateMatrix(); };
+      const cx = cx0 + dx, cz = cz0 + dz, ox = cx * CELL, oz = cz * CELL;
+      const b = bld(cx, cz), isChurch = cx === 0 && cz === 0, plaza = cx === 0 && cz === -1;
+      // sidewalk trees and lamps
+      for (let side = 0; side < 4; side++) for (let q = 0; q < 3; q++) {
+        const t = [8.8, 15, 21.2][q], r = hs(cx * 4 + side, cz, q);
+        const [tx, tz] = side === 0 ? [ox + 4.75, oz + t] : side === 1 ? [ox + 25.25, oz + t] : side === 2 ? [ox + t, oz + 4.75] : [ox + t, oz + 25.25];
+        if ((isChurch && side > 0) || (plaza && side === 3 && Math.abs(tx) < 3)) continue;
+        if (r < 0.62) tree(tx, tz, r, side + q);
+      }
+      for (let side = 0; side < 2; side++) {
+        const lz = oz + (isChurch && !side ? 7.5 : side ? 18.1 : 11.9), lx = ox + (side ? 25.6 : 4.4), s = side ? -1 : 1;
+        put(pole, lx, 2.3, lz, 1, 1, 1);
+        put(arm, lx + s * 0.55, 4.55, lz, 1, 1, 1, Math.PI / 2);
+        put(lamp, lx + s * 1.1, 4.48, lz, 1, 1, 1, Math.PI / 2);
+      }
+      if (isChurch || plaza) continue;
       if (b) {
-        o.position.set(b.x0 + b.w / 2, b.h / 2, b.z0 + b.d / 2);
-        o.scale.set(b.w, b.h, b.d);
-        o.rotation.set(0, 0, 0);
-        o.updateMatrix();
-        buildings.setMatrixAt(i, o.matrix);
-        color.setHSL([0.6, 0.58, 0.05, 0.75, 0.1][b.c], 0.12, 0.42 + b.c * 0.06);
-        buildings.setColorAt(i, color);
-        o.position.set(b.x0 + b.w * 0.3, b.h + 1, b.z0 + b.d * 0.6);
-        o.scale.set(b.w * 0.3, 2, b.d * 0.25);
-        o.updateMatrix();
-        roofBits.setMatrixAt(i, o.matrix);
-        if (b.h > 35) { o.position.set(b.x0 + b.w / 2, b.h + 0.3, b.z0 + b.d / 2); o.scale.setScalar(1); } else hide();
-        o.updateMatrix();
-        beacons.setMatrixAt(i, o.matrix);
+        const st = b.c % STYLES, hh = hs(cx, cz, 3);
+        C.setHSL([0.03, 0.58, 0.1, 0.45, 0.62][st] + (hh - 0.5) * 0.06, st === 1 || st === 4 ? 0.15 : 0.25 + hh * 0.2, 0.6 + hh * 0.16);
+        put(BM[st], b.x0 + b.w / 2, b.h / 2, b.z0 + b.d / 2, b.w, b.h, b.d, 0, C.getHex());
+        const x0 = b.x0, z0 = b.z0, x1 = b.x0 + b.w, z1 = b.z0 + b.d, y = b.h;
+        put(para, (x0 + x1) / 2, y + 0.25, z0 + 0.12, b.w, 0.5, 0.24);
+        put(para, (x0 + x1) / 2, y + 0.25, z1 - 0.12, b.w, 0.5, 0.24);
+        put(para, x0 + 0.12, y + 0.25, (z0 + z1) / 2, 0.24, 0.5, b.d);
+        put(para, x1 - 0.12, y + 0.25, (z0 + z1) / 2, 0.24, 0.5, b.d);
+        const na = 1 + Math.floor(hs(cx, cz, 5) * 3);
+        for (let a = 0; a < na; a++) put(ac, x0 + 2 + hs(cx, cz, 10 + a) * (b.w - 4), y + 0.4, z1 - 1.6 - a * 1.6, 1, 1, 1);
+        if (b.h > 18 && hs(cx, cz, 6) < 0.55) { put(tank, x1 - 2.2, y + 1.7, z0 + 2.2, 1, 1, 1); put(tankR, x1 - 2.2, y + 2.8, z0 + 2.2, 1, 1, 1); }
+        if (b.h > 38) { put(ant, x0 + 2, y + 3, z0 + 2, 1, 1, 1); put(antL, x0 + 2, y + 6.1, z0 + 2, 1, 1, 1); }
+        // lawns around the house, hedges in front, trees on wide sides
+        const L0 = 5.6 + ox, L1 = 24.4 + ox, M0 = 5.6 + oz, M1 = 24.4 + oz, g = 0.7;
+        lawnR(L0 + 0.3, M0 + 0.3, x0 - g, M1 - 0.3);
+        lawnR(x1 + g, M0 + 0.3, L1 - 0.3, M1 - 0.3);
+        lawnR(Math.max(L0 + 0.3, x0 - g), M0 + 0.3, Math.min(L1 - 0.3, x1 + g), z0 - g);
+        lawnR(Math.max(L0 + 0.3, x0 - g), z1 + g, Math.min(L1 - 0.3, x1 + g), M1 - 0.3);
+        for (let k = 0; k < Math.floor(b.w / 2.2); k++) {
+          const bx = x0 + 1 + k * 2.2;
+          if (z0 - M0 > 2.2) put(bush, bx, 0.35, z0 - 1.15, 1, 0.8, 1, k, LEAF[k % 4]);
+          if (M1 - z1 > 2.2) put(bush, bx, 0.35, z1 + 1.15, 1, 0.8, 1, k, LEAF[(k + 1) % 4]);
+        }
+        if (x0 - L0 > 4.5) for (let k = 0; k < 3; k++) tree((L0 + x0) / 2, M0 + 3 + k * 6.5, hs(cx, cz, 20 + k), k);
+        if (L1 - x1 > 4.5) for (let k = 0; k < 3; k++) tree((x1 + L1) / 2, M0 + 3 + k * 6.5, hs(cx, cz, 30 + k), k);
       } else {
-        hide();
-        buildings.setMatrixAt(i, o.matrix);
-        roofBits.setMatrixAt(i, o.matrix);
-        beacons.setMatrixAt(i, o.matrix);
-        const px = (cx + dx) * CELL, pz = (cz + dz) * CELL;
-        const rr = rng((cx + dx) * 991 + (cz + dz) * 7);
-        for (let k = 0; k < 6; k++) {
-          o.position.set(px + 8 + rr() * 14, 2.5, pz + 8 + rr() * 14);
-          o.scale.setScalar(0.7 + rr() * 0.6);
-          o.updateMatrix();
-          trees.setMatrixAt(ti++, o.matrix);
+        // park: four lawns, pond with fountain or a flower bed, trees, benches
+        const pcx = ox + 15, pcz = oz + 15, r0 = hs(cx, cz, 40);
+        lawnR(ox + 5.9, oz + 5.9, ox + 13.9, oz + 13.9); lawnR(ox + 16.1, oz + 5.9, ox + 24.1, oz + 13.9);
+        lawnR(ox + 5.9, oz + 16.1, ox + 13.9, oz + 24.1); lawnR(ox + 16.1, oz + 16.1, ox + 24.1, oz + 24.1);
+        if (r0 < 0.5) { put(pond, pcx, 0.06, pcz, 3.4, 1, 3.4); put(rim, pcx, 0.08, pcz, 3.4, 1, 3.4); put(fount, pcx, 0.55, pcz, 1, 1, 1); put(jet, pcx, 1.9, pcz, 1, 1, 1); }
+        else { put(fount, pcx, 0.3, pcz, 2.4, 0.5, 2.4); for (let k = 0; k < 30; k++) { const fa = (k / 30) * Math.PI * 2; put(flower, pcx + Math.cos(fa) * 1.6, 0.45, pcz + Math.sin(fa) * 1.6, 1, 1, 1, 0, FLW[k % 5]); } }
+        [[10, 10], [20, 10], [10, 20], [20, 20]].forEach(([qx, qz], i) => {
+          tree(ox + qx + (i % 2 ? 2 : -2), oz + qz + (i < 2 ? -2 : 2), hs(cx, cz, 50 + i), i);
+          for (let f = 0; f < 14; f++) put(flower, ox + qx + (i % 2 ? -1.5 : 1.5) + Math.cos(f) * 0.9, 0.14, oz + qz + (i < 2 ? 1.5 : -1.5) + Math.sin(f * 1.7) * 0.9, 1, 1, 1, 0, FLW[(f + i) % 5]);
+        });
+        for (const [qx, qz, ry] of [[15, 10.6, 0], [15, 19.4, Math.PI], [10.6, 15, Math.PI / 2], [19.4, 15, -Math.PI / 2]]) {
+          put(benchS, ox + qx, 0.45, oz + qz, 1, 1, 1, ry);
+          put(benchL, ox + qx, 0.2, oz + qz, 1, 1, 1, ry);
         }
       }
-      // street light on the cell corner
-      o.rotation.set(0, 0, 0);
-      o.scale.setScalar(1);
-      o.position.set((cx + dx) * CELL + 5.6, 3, (cz + dz) * CELL + 5.6);
-      o.updateMatrix();
-      poles.setMatrixAt(i, o.matrix);
-      o.position.y = 6.1;
-      o.updateMatrix();
-      bulbs.setMatrixAt(i, o.matrix);
-      o.position.y = 0.02;
-      o.rotation.x = -Math.PI / 2;
-      o.updateMatrix();
-      pools.setMatrixAt(i, o.matrix);
-      o.rotation.x = 0;
-      i++;
     }
-    o.position.set(0, -500, 0); o.scale.setScalar(0.001); o.updateMatrix();
-    while (ti < trees.count) trees.setMatrixAt(ti++, o.matrix);
-    for (const m of [buildings, roofBits, beacons, trees, poles, bulbs, pools]) {
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
-    buildings.computeBoundingSphere();
+    for (const m of ALL) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   };
   stream(0, 0, true);
 
-  return { root, col, stream, portal, portalPlane, hemi, moon };
+  let night = false;
+  const setNight = (n: boolean) => {
+    night = n;
+    for (const m of FM) m.emissiveIntensity = n ? 1.15 : 0.32;
+    lampM.emissiveIntensity = n ? 2.2 : 0.25;
+    sun.intensity = n ? 0.1 : 2.2;
+    hemi.intensity = n ? 0.75 : 1.5;
+    church.setNight(n);
+  };
+  const tick = (t: number) => {
+    antM.color.setHex(Math.sin(t * 3) > 0 ? 0xff3030 : 0x501010);
+    jetM.opacity = 0.45 + 0.15 * Math.sin(t * 9);
+    church.update(t);
+    return night;
+  };
+
+  return { root, col, stream, portal, portalPlane, hemi, sun, setNight, tick };
 }
