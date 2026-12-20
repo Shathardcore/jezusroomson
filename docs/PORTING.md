@@ -33,11 +33,11 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | round13 | 11405–11494 | Story items (lighter/key/ring), portal, NG+ room, ghast, mechanic | ⬜ |
 | mine | 11495–11847 | Nether secret mine: first-person minecart shooting gallery | ⬜ |
 | korr | 11848–12059 | "Kotoridor" corridor shooter roguelite | ⬜ |
-| r14 | 12060–12129 | Beyond-portal drawn kids world (placeholder) | 🗑 placeholder |
+| r14 | 12060–12129 | Beyond-portal drawn kids world behind a barrier | ✅ `worlds/room/kidworld.ts` (shown until the portal is lit with the lighter) |
 | r15, r16 | 12130–12202 | Ring-flight timer, compass home | ⬜ |
 | rec, srun, r17 | 12203–12304 | Records, speedrun timer, leaderboard after activities, NG+ variants | ⬜ |
 | music | 12409–12465 | Generative background music + settings | ⬜ |
-| lb, auth | 12466–12664 | Online leaderboard + Steam/Google login via Supabase | ⬜ |
+| lb, auth | 12466–12664 | Online leaderboard + Steam/Google login via Supabase | ⬜ (plan: optional login: Steam, Google, own nick+password; no classic progress import) |
 | fake, hello-js, logo-js | 12665–12807 | Fake "simple room" intro in an iframe (~37 KB of embedded HTML) + hello screen | 🗑 dropped; the real room is the intro |
 | snk-js | 12902–13351 | Big snake mode | ⬜ |
 | bsn-js | 13352–13526 | (snake/bonus related, check) | ⬜ |
@@ -57,3 +57,8 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 7. **Epilogue** room in cobwebs: dance (emote) → floor collapses for everybody there → **island**.
 8. Castaway gives the **orange** → throw it into the sea → megalodon swallows the island → THE END (`story.end`, Castaway outfit). "Play again" clears quest items/flags, keeps outfits.
 Items live in `src/game/items.ts`; per-player progress in flags (`ctx.flag`).
+
+## Remaster-only additions
+- Attic: «Двадцать одно» (`minigames/twentyone`, replaces blackjack) and «Чаепитие» (`minigames/tea`), shared-table model (smallest player id in the world runs the rules).
+- Room window: flight valley baked to a cube map once (`worlds/room/vista.ts`) + live dragon.
+- First-visit easter egg: classic menu behind glass that cracks and shatters (`ui/intro.ts`, `?intro` replays it).
