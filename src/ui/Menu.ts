@@ -40,6 +40,7 @@ export const btn = (key: Key, onclick: () => void, cls = '') =>
   h('button', { class: 'btn ' + cls, onclick: () => { Audio.unlock(); Audio.sfx('ui'); onclick(); } }, t(key));
 
 /** Story progress that «Новая игра» clears (unlocks like the web-slinger, NG+ and achievements stay). */
+const mpShown = () => new URLSearchParams(location.search).has('mp') || sessionStorage.getItem('jr3.mp') === '1';
 const STORY_FLAGS = ['room.cat0', 'room.cat1', 'room.window', 'room.portalLit', 'city.catsDone', 'city.cleared', 'ne.chaseDone'];
 const hasStory = () => Save.get<unknown[]>('inv', []).length > 0 || STORY_FLAGS.some((k) => Save.get<Record<string, boolean>>('flags', {})[k]);
 
@@ -86,7 +87,8 @@ export class Menu {
     const col = h('div', { class: 'col' },
       btn('menu.play', () => this.on.play(), 'primary'),
       ...(hasStory() ? [this.newGameBtn()] : []),
-      btn('menu.multiplayer', () => this.lobby(invite ?? '')),
+      // Temporarily hidden (prank). Secret: ?mp in URL, or click the logo 5 times.
+      ...(invite || mpShown() ? [btn('menu.multiplayer', () => this.lobby(invite ?? ''))] : []),
       btn('menu.character', () => this.wardrobe(() => this.main())),
       btn('menu.progress', () => this.progress(() => this.main())),
       btn('menu.settings', () => this.settings(() => this.main())),
@@ -95,6 +97,8 @@ export class Menu {
       h('a', { class: 'btn ghost', href: CLASSIC_URL, target: '_blank', rel: 'noopener' }, t('menu.classic')),
     );
     const logo = h('h1', { class: 'logo-wrap' }, makeLogo());
+    let clicks = 0;
+    logo.addEventListener('click', () => { if (++clicks === 5) { sessionStorage.setItem('jr3.mp', '1'); this.main(); } });
     this.show(h('div', {}, logo, h('p', { class: 'tag' }, t('title.tag')), col));
     this.cur = 'main';
     if (invite) this.lobby(invite);

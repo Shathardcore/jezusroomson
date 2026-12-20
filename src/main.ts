@@ -62,26 +62,30 @@ function boot() {
     if (!net.online) engine.paused = true;
     menu.pause();
   };
-  const goOnline = async (code: string, nick: string) => {
+  // Prank: ?p=CODE silently joins room CODE when «Играть» is pressed (no lobby, no URL change).
+  const prank = new URLSearchParams(location.search).get('p')?.trim().toUpperCase() || '';
+  if (prank) { const u = new URL(location.href); u.searchParams.delete('p'); history.replaceState(null, '', u); }
+  const goOnline = async (code: string, nick: string, silent = false) => {
     net.me.name = nick;
     net.me.outfit = Save.get('outfit', 'default');
     net.me.look = Save.get('look', lookToStr(DEFAULT_LOOK));
     net.me.uid = Account.user?.id ?? '';
-    menu.connecting();
+    if (!silent) menu.connecting();
     try {
       await net.connect(code, await transportFor());
+      if (silent) { refreshRoster(); await start(); return; }
       const url = new URL(location.href);
       url.searchParams.set('room', code);
       history.replaceState(null, '', url);
       refreshRoster();
     } catch {
-      hud.toast(t('mp.offline'));
+      if (!silent) hud.toast(t('mp.offline'));
     }
     await start();
   };
 
   const menu = new Menu(engine, input, {
-    play: () => void start(),
+    play: () => void (prank && !net.online ? goOnline(prank, Save.get('nick', '') || 'Player' + Math.floor(Math.random() * 900 + 100), true) : start()),
     host: (nick) => void goOnline(roomCode(), nick),
     join: (code, nick) => void goOnline(code, nick),
     resume: () => void start(),
