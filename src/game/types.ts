@@ -66,6 +66,8 @@ export interface NetApi {
   /** Fire an event for everybody in the same session (including self). */
   event(name: string, data?: unknown): void;
   onEvent(name: string, fn: (data: unknown, from: string) => void): () => void;
+  /** Display name of a player (self included). */
+  nameOf(id: string): string;
   /** Ids of players currently in the given world (including self). */
   playersIn(world: string): string[];
   /** Avatar roots of other players currently in `world` (to attach mounts etc). */

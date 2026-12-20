@@ -1,0 +1,152 @@
+/**
+ * HTML overlay for «Двадцать одно»: opponents across the top, the target / bet / log in the middle,
+ * your hand, trick cards and buttons at the bottom. Everything is clickable and has a hotkey.
+ * Player names are user text, so they only ever go through textContent.
+ */
+import { t, type Key } from '@/i18n';
+import { TARGETED, total, openSum, type T21, type TrickId } from './rules';
+
+export interface UiHandlers {
+  draw(): void;
+  stand(): void;
+  trick(i: number, to?: number): void;
+  leave(): void;
+}
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: string) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+const ICON: Record<TrickId, string> = { peek: '👁', undo: '↩', push: '➜', t17: '17', t24: '24', t27: '27', up: '▲', shield: '🛡', exact: '◎', swap: '⇄', burn: '🔥' };
+
+function card(v: number | null, small = false, fresh = false): HTMLElement {
+  const c = el('div', 'c21' + (v === null ? ' back' : '') + (small ? ' sm' : '') + (fresh ? ' fresh' : ''));
+  if (v !== null) {
+    c.classList.add(v % 2 ? 'ink' : 'red');
+    c.append(el('i', 'tl', String(v)), el('b', '', String(v)), el('i', 'br', String(v)));
+  }
+  return c;
+}
+
+export class T21Ui {
+  private root = el('div', '');
+  private top = el('div', 't21-top');
+  private mid = el('div', 't21-mid');
+  private me = el('div', 't21-me');
+  private pending = -1;
+  sel = 0;
+  private lastOpen = new Map<number, number>();
+
+  constructor(private h: UiHandlers) {
+    this.root.id = 't21';
+    this.root.append(this.top, this.mid, this.me);
+    document.body.append(this.root);
+  }
+  dispose(): void { this.root.remove(); }
+  cancelPick(): boolean { if (this.pending < 0) return false; this.pending = -1; return true; }
+  pickTrick(i: number, st: T21, mine: number): void {
+    const id = st.seats[mine]?.tricks[i];
+    if (!id) return;
+    const opp = st.seats.filter((s, k) => k !== mine && !s.out).length;
+    if (TARGETED.includes(id) && opp > 1) { this.pending = i; this.render(st, mine); return; }
+    this.h.trick(i);
+  }
+
+  render(st: T21 | null, mine: number): void {
+    this.top.replaceChildren();
+    this.mid.replaceChildren();
+    this.me.replaceChildren();
+    if (!st) return;
+    const reveal = st.phase === 'reveal' || st.phase === 'over';
+    const meSeat = mine >= 0 ? st.seats[mine] : null;
+    const myTurn = st.phase === 'play' && st.turn === mine;
+    // ---- opponents ----
+    st.seats.forEach((s, i) => {
+      if (i === mine) return;
+      const p = el('div', 'seat21');
+      if (st.phase === 'play' && st.turn === i) p.classList.add('turn');
+      if (s.out) p.classList.add('out');
+      if (reveal && st.winners.includes(i)) p.classList.add('won');
+      if (reveal && st.losers.includes(i)) p.classList.add('lost');
+      if (this.pending >= 0 && !s.out) {
+        p.classList.add('pick');
+        p.addEventListener('click', () => { const k = this.pending; this.pending = -1; this.h.trick(k, i); });
+      }
+      const head = el('div', 'hd');
+      head.append(el('span', 'nm', s.name), el('span', 'lv', '♥'.repeat(s.lives) + '♡'.repeat(Math.max(0, 4 - s.lives))));
+      const cards = el('div', 'cards');
+      if (st.phase !== 'lobby') {
+        cards.append(card(reveal || meSeat?.peek ? s.hidden : null, true));
+        s.open.forEach((v, k) => cards.append(card(v, true, k === s.open.length - 1 && this.lastOpen.get(i) !== s.open.length)));
+      }
+      this.lastOpen.set(i, s.open.length);
+      const sum = el('div', 'sum', st.phase === 'lobby' ? '' : reveal || meSeat?.peek ? String(total(s)) : `? + ${openSum(s)}`);
+      if (s.stood && st.phase === 'play') sum.append(el('em', '', ' · ' + t('t21.stood')));
+      p.append(head, cards, sum);
+      this.top.append(p);
+    });
+    // ---- middle: target, bet, turn, log ----
+    const pills = el('div', 'pills');
+    const tgt = el('div', 'pill' + (st.target !== 21 ? ' hot' : ''));
+    tgt.append(el('small', '', t('t21.target')), el('b', '', String(st.target)));
+    const bet = el('div', 'pill' + (st.bet > 1 ? ' hot' : ''));
+    bet.append(el('small', '', t('t21.bet')), el('b', '', '♥ ' + st.bet));
+    pills.append(tgt, bet);
+    this.mid.append(pills);
+    let line = '';
+    if (st.phase === 'lobby') line = t('t21.wait', { s: Math.max(0, Math.ceil((st.until - Date.now()) / 1000)) });
+    else if (st.phase === 'play') line = myTurn ? t('t21.yourTurn') : t('t21.turnOf', { p: st.seats[st.turn]?.name ?? '' });
+    else if (st.phase === 'over') line = mine >= 0 && st.winners.includes(mine) ? t('t21.win') : st.winners.includes(0) ? t('t21.lose') : t('t21.over');
+    if (this.pending >= 0) line = t('t21.pick');
+    this.mid.append(el('div', 'turn21' + (myTurn ? ' mine' : ''), line));
+    const lg = el('div', 'log21');
+    for (const l of st.log.slice(-3)) {
+      const v = { ...(l.v ?? {}) };
+      if (typeof v.t === 'string') v.t = t(('tk.' + v.t) as Key);
+      if (v.to) v.to = '→ ' + v.to;
+      lg.append(el('div', '', t(l.k as Key, v)));
+    }
+    this.mid.append(lg);
+    // ---- me ----
+    if (!meSeat) { this.me.append(el('div', 'spect', t('t21.spectate'))); return; }
+    const row = el('div', 'hand');
+    if (st.phase !== 'lobby') {
+      row.append(card(meSeat.hidden, false));
+      meSeat.open.forEach((v, k) => row.append(card(v, false, k === meSeat.open.length - 1 && this.lastOpen.get(mine) !== meSeat.open.length)));
+      this.lastOpen.set(mine, meSeat.open.length);
+    }
+    const info = el('div', 'meinfo');
+    const tt = total(meSeat);
+    info.append(
+      el('div', 'big' + (st.phase !== 'lobby' && tt > st.target ? ' bust' : tt === st.target ? ' hit' : ''), st.phase === 'lobby' ? '—' : String(tt)),
+      el('div', 'lv', '♥'.repeat(meSeat.lives) + '♡'.repeat(Math.max(0, 4 - meSeat.lives))),
+    );
+    if (meSeat.shield) info.append(el('div', 'tag', '🛡 ' + t('tk.shield')));
+    const top = el('div', 'merow');
+    top.append(row, info);
+    this.me.append(top);
+    const tricks = el('div', 'tricks');
+    meSeat.tricks.forEach((id, i) => {
+      const b = el('button', 'tk' + (i === this.sel ? ' sel' : '') + (i === this.pending ? ' armed' : ''));
+      b.disabled = !myTurn;
+      b.append(el('span', 'ic', ICON[id]), el('span', 'nm', t(('tk.' + id) as Key)), el('span', 'ds', t(('tkd.' + id) as Key)), el('kbd', '', String(i + 1)));
+      b.addEventListener('click', () => { this.sel = i; this.pickTrick(i, st, mine); });
+      tricks.append(b);
+    });
+    this.me.append(tricks);
+    const btns = el('div', 'btns');
+    const mk = (label: string, key: string, fn: () => void, primary = false) => {
+      const b = el('button', 'b21' + (primary ? ' pri' : ''));
+      b.disabled = !myTurn && label !== t('t21.leave');
+      b.append(document.createTextNode(label + ' '), el('kbd', '', key));
+      b.addEventListener('click', fn);
+      btns.append(b);
+    };
+    mk(t('t21.draw'), 'E', () => this.h.draw(), true);
+    mk(t('t21.stand'), t('key.space'), () => this.h.stand());
+    mk(t('t21.leave'), 'Q', () => this.h.leave());
+    this.me.append(btns);
+  }
+}

@@ -6,7 +6,9 @@ import { t } from '@/i18n';
 import { Avatar } from '@/game/Avatar';
 import { candles, jarShelf, ringRug } from '@/game/props/den';
 import type { World, WorldFactory } from '@/game/types';
-import { blackjack, blackjackSurface } from '@/minigames/blackjack';
+import { blackjackSurface } from '@/minigames/blackjack';
+import { T21Table, twentyOne } from '@/minigames/twentyone';
+import { drawFelt } from '@/minigames/twentyone/felt';
 
 const factory: WorldFactory = (ctx) => {
   const root = new THREE.Group();
@@ -94,7 +96,7 @@ const factory: WorldFactory = (ctx) => {
   const surf = blackjackSurface();
   surf.mesh.position.set(0, 0.905, 0.05);
   root.add(surf.mesh);
-  const dealer = new Avatar({ id: 'dealer', name: '', shirt: 0x1a1a22, pants: 0x1a1a22, skin: 0xe0b090, hair: 0x6a1a2a, shoes: 0x111111 }, 'Барыга');
+  const dealer = new Avatar({ id: 'dealer', name: '', shirt: 0x1a1a22, pants: 0x1a1a22, skin: 0xe0b090, hair: 0x6a1a2a, shoes: 0x111111 });
   dealer.root.position.set(0, 0.2, -1.25);
   dealer.root.rotation.y = Math.PI;
   dealer.sit(true);
@@ -102,6 +104,13 @@ const factory: WorldFactory = (ctx) => {
   box(0.6, 0.65, 0.6, wood, { ...P, y: 0.325, z: -1.4 }, 0.05);
   // hatch down
   box(1, 0.04, 0.8, mat(0x5a4636, { roughness: 0.6 }), { ...P, x: 0.8, y: 0.02, z: 1.75 }, 0.01);
+
+  // «Двадцать одно»: shared table state, mirrored on the felt for everyone in the attic
+  const table = new T21Table(ctx, 'attic', t('t21.dealer'));
+  const feltC = surf.canvas.getContext('2d')!;
+  const offFelt = table.onChange((st) => { drawFelt(feltC, st); surf.tex.needsUpdate = true; });
+  drawFelt(feltC, table.state);
+  surf.tex.needsUpdate = true;
 
   const col = new Collision();
   col.bounds = { x0: -3.8, z0: -2.0, x1: 3.8, z1: 2.0 };
@@ -118,18 +127,21 @@ const factory: WorldFactory = (ctx) => {
     env: { background: 0x1a1426, fog: { color: 0x1a1426, density: 0.02 }, envIntensity: 0.3 },
     interactables: [
       {
-        id: 'bj', label: () => t('it.blackjack') + (ctx.items.has('scrap') || ctx.items.has('hammer') ? ' ✓' : ''), at: new THREE.Vector3(0, 0.95, 0), radius: 2.4,
-        use: () => ctx.startMinigame(blackjack(ctx, surf, 3, () => { ctx.stopMinigame(); if (ctx.items.give('scrap')) ctx.hud.toast(t('at.scrap'), true, 5000); })),
+        id: 'bj', label: () => t('it.t21') + (ctx.items.has('scrap') || ctx.items.has('hammer') ? ' ✓' : ''), at: new THREE.Vector3(0, 0.95, 0), radius: 2.4,
+        use: () => ctx.startMinigame(twentyOne(ctx, table, () => { if (!ctx.items.has('hammer') && ctx.items.give('scrap')) ctx.hud.toast(t('at.scrap'), true, 5000); })),
       },
       { id: 'hatch', label: 'it.down', at: new THREE.Vector3(0.8, 0.05, 1.75), radius: 1.3, use: () => ctx.goTo('room', { x: 0.8, z: 1.2, yaw: Math.PI }) },
     ],
     ceiling: 1.6,
     update(dt, time) {
+      table.update(dt);
       dealer.update(dt);
       flicker(time);
     },
     dispose() {
       dealer.dispose();
+      offFelt();
+      table.dispose();
     },
   };
   return world;

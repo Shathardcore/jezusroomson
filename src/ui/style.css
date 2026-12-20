@@ -122,3 +122,71 @@ body.touch #inv { bottom: auto; top: 124px; }
 @media (max-width: 560px) { .jzl { font-size: calc(var(--s) * 10.2vw); } }
 @media (prefers-reduced-motion: reduce) { .jzl, .jzl b, .jzw, .jzH, .jzShine { animation: none; } }
 .logo-wrap { margin: 0; font-size: inherit; line-height: 1; }
+
+/* ---------- «Двадцать одно» ---------- */
+#t21 { position: fixed; inset: 0; pointer-events: none; z-index: 20; display: grid; grid-template-rows: auto 1fr; padding: 64px 18px 18px; font-family: 'Bricolage Grotesque', system-ui, sans-serif; }
+#t21 button { pointer-events: auto; font: inherit; color: inherit; cursor: pointer; }
+.t21-top { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.seat21 { pointer-events: auto; min-width: 170px; padding: 10px 12px; border-radius: 16px; background: var(--bg); border: 1px solid var(--stroke); backdrop-filter: blur(8px); transition: border-color .2s, box-shadow .2s, opacity .2s; }
+.seat21 .hd { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; }
+.seat21 .nm { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat21 .lv, .t21-me .lv { color: #ff5a7a; letter-spacing: 1px; }
+.seat21 .cards { display: flex; gap: 5px; margin: 8px 0 4px; min-height: 58px; }
+.seat21 .sum { color: var(--muted); font-size: 14px; }
+.seat21 .sum em { font-style: normal; color: var(--accent); }
+.seat21.turn { border-color: var(--gold); box-shadow: 0 0 22px rgba(255,210,74,.28); }
+.seat21.out { opacity: .38; }
+.seat21.won { border-color: var(--accent); box-shadow: 0 0 22px rgba(91,227,168,.35); }
+.seat21.lost { border-color: #ff5a7a; }
+.seat21.pick { cursor: pointer; border-color: #ff9ab8; animation: pick21 .9s ease-in-out infinite alternate; }
+@keyframes pick21 { to { box-shadow: 0 0 26px rgba(255,154,184,.55); } }
+.t21-mid { position: absolute; left: 22px; top: 50%; transform: translateY(-50%); display: grid; justify-items: start; gap: 10px; max-width: 260px; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
+.pills { display: flex; gap: 10px; }
+.pill { display: grid; justify-items: center; min-width: 82px; padding: 6px 14px; border-radius: 14px; background: var(--bg); border: 1px solid var(--stroke); }
+.pill small { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+.pill b { font: 800 30px/1.1 Georgia, serif; color: #f0d9a0; }
+.pill.hot { border-color: var(--gold); }
+.pill.hot b { color: var(--gold); }
+.turn21 { font-weight: 800; font-size: 22px; }
+.turn21.mine { color: var(--gold); animation: pulse21 1.2s ease-in-out infinite; }
+@keyframes pulse21 { 50% { opacity: .65; } }
+.log21 { display: grid; justify-items: start; gap: 2px; color: var(--muted); font-size: 14px; }
+.log21 div:last-child { color: var(--text); }
+.t21-me { justify-self: center; align-self: end; display: grid; gap: 10px; justify-items: center; pointer-events: auto; padding: 12px 16px; border-radius: 20px; background: var(--bg-strong); border: 1px solid var(--stroke); box-shadow: 0 20px 50px rgba(0,0,0,.45); max-width: min(760px, 96vw); }
+.merow { display: flex; gap: 18px; align-items: center; }
+.hand { display: flex; gap: 8px; min-height: 108px; }
+.meinfo { display: grid; justify-items: center; gap: 2px; min-width: 70px; }
+.meinfo .big { font: 800 44px/1 Georgia, serif; color: #f0d9a0; }
+.meinfo .big.bust { color: #ff5a7a; }
+.meinfo .big.hit { color: var(--gold); text-shadow: 0 0 18px rgba(255,210,74,.6); }
+.meinfo .tag { font-size: 12px; color: var(--accent); }
+.tricks { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.tk { position: relative; display: grid; grid-template-rows: auto auto 1fr; justify-items: center; width: 118px; padding: 8px 8px 10px; border-radius: 12px; border: 1px solid rgba(217,176,90,.45); background: linear-gradient(160deg, #3a1d4a, #1d1228); text-align: center; transition: transform .15s, border-color .15s; }
+.tk:hover:not(:disabled), .tk.sel:not(:disabled) { transform: translateY(-4px); border-color: var(--gold); }
+.tk.armed { border-color: #ff9ab8; box-shadow: 0 0 18px rgba(255,154,184,.45); }
+.tk:disabled { opacity: .55; cursor: default; }
+.tk .ic { font: 800 22px/1.2 Georgia, serif; color: var(--gold); }
+.tk .nm { font-weight: 800; font-size: 14px; }
+.tk .ds { font-size: 11.5px; line-height: 1.25; color: var(--muted); }
+.tk kbd { position: absolute; top: 5px; right: 6px; padding: 0 5px; font-size: 10px; }
+.btns { display: flex; gap: 10px; }
+.b21 { padding: 10px 18px; border-radius: 999px; border: 1px solid var(--stroke); background: rgba(255,255,255,.06); font-weight: 700; }
+.b21.pri { background: var(--accent); color: #0f1a14; border-color: transparent; }
+.b21:disabled { opacity: .45; cursor: default; }
+.b21 kbd { margin-left: 4px; }
+.spect { color: var(--muted); }
+/* cards: cream stock, serif numerals, burgundy back with a gold lattice */
+.c21 { position: relative; width: 70px; height: 102px; border-radius: 10px; background: linear-gradient(170deg, #fbf5e8, #e8dcc2); box-shadow: 0 6px 16px rgba(0,0,0,.45), inset 0 0 0 2px rgba(120,90,40,.18); display: grid; place-items: center; }
+.c21 b { font: 700 44px/1 Georgia, serif; }
+.c21 i { position: absolute; font: 700 13px/1 Georgia, serif; font-style: normal; }
+.c21 .tl { top: 6px; left: 7px; }
+.c21 .br { bottom: 6px; right: 7px; transform: rotate(180deg); }
+.c21.ink { color: #1d1826; }
+.c21.red { color: #b0202e; }
+.c21.back { background: repeating-linear-gradient(45deg, rgba(217,176,90,.35) 0 2px, transparent 2px 10px), repeating-linear-gradient(-45deg, rgba(217,176,90,.35) 0 2px, transparent 2px 10px), #6a1626; box-shadow: 0 6px 16px rgba(0,0,0,.45), inset 0 0 0 4px #6a1626, inset 0 0 0 5px #d9b05a; }
+.c21.sm { width: 40px; height: 58px; border-radius: 7px; }
+.c21.sm b { font-size: 24px; }
+.c21.sm i { display: none; }
+.c21.fresh { animation: deal21 .35s cubic-bezier(.2,.8,.2,1); }
+@keyframes deal21 { from { transform: translateY(-30px) rotate(-8deg); opacity: 0; } }
+@media (max-width: 640px) { .tk { width: 96px; } .tk .ds { display: none; } .c21 { width: 56px; height: 82px; } .c21 b { font-size: 34px; } .t21-mid { position: static; transform: none; justify-items: center; align-self: center; } }

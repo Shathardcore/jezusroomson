@@ -199,6 +199,10 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
     s.add(fn);
     return () => s!.delete(fn);
   }
+  nameOf(id: string): string {
+    if (id === this.myId) return this.me.name;
+    return this.remotes.get(id)?.info.name ?? this.peers.find((p) => p.id === id)?.name ?? '?';
+  }
   playersIn(world: string): string[] {
     const ids = [...this.remotes.values()].filter((r) => r.world === world).map((r) => r.info.id);
     return this.myWorld === world ? [this.myId, ...ids] : ids;
