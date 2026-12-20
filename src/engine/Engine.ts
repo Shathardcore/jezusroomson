@@ -1,0 +1,117 @@
+/**
+ * Renderer + post-processing + main loop.
+ * Quality presets trade shadows / bloom / AA / resolution for speed.
+ */
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import {
+  BloomEffect,
+  EffectComposer,
+  EffectPass,
+  RenderPass,
+  SMAAEffect,
+  SMAAPreset,
+  ToneMappingEffect,
+  ToneMappingMode,
+  VignetteEffect,
+} from 'postprocessing';
+import { Save } from './Save';
+
+export type Quality = 'low' | 'medium' | 'high';
+
+export class Engine {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(70, 1, 0.05, 900);
+  private composer!: EffectComposer;
+  private bloom!: BloomEffect;
+  private updaters = new Set<(dt: number, t: number) => void>();
+  private last = performance.now();
+  private elapsed = 0;
+  quality: Quality;
+  paused = false;
+  /** Smoothed FPS for the debug overlay / auto quality. */
+  fps = 60;
+
+  constructor(readonly canvas: HTMLCanvasElement) {
+    this.quality = Save.get<Quality>('quality', matchMedia('(pointer:coarse)').matches ? 'low' : 'high');
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: false,
+      powerPreference: 'high-performance',
+      stencil: false,
+      depth: true,
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.camera.rotation.order = 'YXZ';
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.35;
+    pmrem.dispose();
+    this.buildComposer();
+    this.applyQuality(this.quality);
+    addEventListener('resize', () => this.resize());
+    this.resize();
+    requestAnimationFrame(this.frame);
+  }
+
+  private buildComposer() {
+    this.composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType });
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new BloomEffect({ intensity: 1.1, luminanceThreshold: 0.75, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.7 });
+    const tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
+    const vignette = new VignetteEffect({ darkness: 0.45, offset: 0.3 });
+    const smaa = new SMAAEffect({ preset: SMAAPreset.HIGH });
+    this.composer.addPass(new EffectPass(this.camera, this.bloom, tone, vignette, smaa));
+  }
+
+  applyQuality(q: Quality): void {
+    this.quality = q;
+    Save.set('quality', q);
+    const dpr = Math.min(devicePixelRatio, q === 'high' ? 2 : q === 'medium' ? 1.5 : 1);
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.shadowMap.enabled = q !== 'low';
+    this.renderer.shadowMap.needsUpdate = true;
+    this.bloom.intensity = q === 'low' ? 0 : 1.1;
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (m) m.needsUpdate = true;
+    });
+    this.resize();
+  }
+
+  resize(): void {
+    const w = innerWidth;
+    const h = innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.composer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  onUpdate(fn: (dt: number, t: number) => void): () => void {
+    this.updaters.add(fn);
+    return () => this.updaters.delete(fn);
+  }
+
+  private frame = (now: number) => {
+    requestAnimationFrame(this.frame);
+    const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    this.fps += (1 / Math.max(dt, 1e-3) - this.fps) * 0.05;
+    if (!this.paused) {
+      this.elapsed += dt;
+      this.updaters.forEach((f) => f(dt, this.elapsed));
+    }
+    this.composer.render(dt);
+  };
+}
+
+export function webglAvailable(): boolean {
+  try {
+    return !!document.createElement('canvas').getContext('webgl2');
+  } catch {
+    return false;
+  }
+}

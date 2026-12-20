@@ -1,0 +1,179 @@
+/**
+ * Orchestrates the session: current world, player, mini-games, interaction,
+ * multiplayer glue and HUD. Content modules only see `WorldContext`.
+ */
+import * as THREE from 'three';
+import { Audio, type SfxName } from '@/engine/Audio';
+import { disposeTree } from '@/engine/build';
+import type { Engine } from '@/engine/Engine';
+import type { Action, Input } from '@/engine/Input';
+import { Save } from '@/engine/Save';
+import { t } from '@/i18n';
+import { NetSession } from '@/net/NetSession';
+import type { Pose } from '@/net/protocol';
+import type { Hud } from '@/ui/Hud';
+import { PLANNED, WORLDS } from '@/worlds';
+import type { Emote } from './Avatar';
+import { Player } from './Player';
+import type { Interactable, Minigame, World, WorldContext } from './types';
+
+export class Game {
+  readonly player: Player;
+  readonly ctx: WorldContext;
+  world: World | null = null;
+  private minigame: Minigame | null = null;
+  private focus: Interactable | null = null;
+  private switching = false;
+  overlay = false; // chat / wheel open
+  running = false;
+
+  constructor(readonly engine: Engine, readonly input: Input, readonly hud: Hud, readonly net: NetSession) {
+    this.player = new Player(engine, input);
+    const sfx = (n: SfxName) => Audio.sfx(n);
+    this.ctx = {
+      engine, input, hud, player: this.player, shared: net, net, sfx,
+      goTo: (w, sp) => void this.goTo(w, sp),
+      startMinigame: (g) => this.startMinigame(g),
+      stopMinigame: () => this.stopMinigame(),
+      flag: (name, v) => {
+        const f = Save.get<Record<string, boolean>>('flags', {});
+        if (v !== undefined && f[name] !== v) Save.set('flags', { ...f, [name]: v });
+        return v ?? !!f[name];
+      },
+    };
+    input.on('action', (a) => this.onAction(a));
+    engine.onUpdate((dt, time) => this.update(dt, time));
+  }
+
+  async goTo(id: string, spawn?: World['spawn']): Promise<void> {
+    if (this.switching) return;
+    if (!WORLDS[id]) {
+      if ((PLANNED as readonly string[]).includes(id)) this.hud.toast(t('it.classicOnly'));
+      return;
+    }
+    this.switching = true;
+    const first = !this.world;
+    if (!first) { this.hud.fade(true); Audio.sfx('portal'); await wait(550); }
+    this.stopMinigame();
+    const mod = await WORLDS[id]();
+    const next = await mod.default(this.ctx);
+    if (spawn) next.spawn = spawn;
+    if (this.world) {
+      this.world.dispose?.();
+      this.engine.scene.remove(this.world.root);
+      disposeTree(this.world.root);
+    }
+    this.world = next;
+    const sc = this.engine.scene;
+    sc.add(next.root);
+    sc.background = new THREE.Color(next.env.background);
+    sc.fog = next.env.fog ? new THREE.FogExp2(next.env.fog.color, next.env.fog.density) : null;
+    sc.environmentIntensity = next.env.envIntensity ?? 0.35;
+    this.player.setWorld(next);
+    Save.set('world', id);
+    this.hud.fade(false);
+    this.switching = false;
+  }
+
+  startMinigame(g: Minigame): void {
+    this.stopMinigame();
+    this.minigame = g;
+    this.player.frozen = !!g.wantsDirs;
+    this.input.dirActions = !!g.wantsDirs;
+    this.hud.dpad(!!g.wantsDirs && this.input.touch);
+    if (g.fov) this.player.fovTarget = g.fov;
+    g.start();
+  }
+  stopMinigame(): void {
+    if (!this.minigame) return;
+    const g = this.minigame;
+    this.minigame = null;
+    g.stop();
+    this.player.frozen = false;
+    this.input.dirActions = false;
+    this.hud.dpad(false);
+    this.player.fovTarget = Save.get('fov', 72);
+    this.hud.status('');
+  }
+
+  private onAction(a: Action): void {
+    if (!this.running || this.overlay) return;
+    Audio.unlock();
+    if (this.minigame?.action(a)) return;
+    switch (a) {
+      case 'use': this.use(); break;
+      case 'jump': this.player.jump(); break;
+      case 'quit': this.stopMinigame(); break;
+      case 'view': this.player.toggleView(); break;
+      case 'emote':
+        this.overlay = true;
+        this.input.unlock();
+        this.hud.openWheel((e) => this.doEmote(e), () => { this.overlay = false; this.input.lock(); });
+        break;
+      case 'chat':
+        if (!this.net.online) return;
+        this.overlay = true;
+        this.input.blocked = true;
+        this.hud.openChat((txt) => this.net.chat(txt), () => { this.overlay = false; this.input.blocked = false; });
+        break;
+    }
+  }
+  doEmote(e: Emote): void {
+    this.player.avatar.emote(e);
+    this.net.emote(e);
+    if (!this.player.thirdPerson) this.hud.toast(t(`emote.${e}` as never));
+  }
+
+  private use(): void {
+    if (this.minigame?.aimHit) {
+      const ray = new THREE.Raycaster(this.player.eye(), this.player.forward(), 0, 5);
+      const hit = ray.intersectObject(this.world!.root, true)[0];
+      if (hit) this.minigame.aimHit(hit.object);
+      return;
+    }
+    if (this.minigame) return;
+    this.focus?.use();
+  }
+
+  /** Pick the interactable closest to the crosshair, like the classic game's look cone. */
+  private findFocus(): Interactable | null {
+    const w = this.world;
+    if (!w || this.minigame) return null;
+    const p = this.player;
+    const eye = p.eye();
+    const fwd = p.forward();
+    let best: Interactable | null = null;
+    let bs = Infinity;
+    const v = new THREE.Vector3();
+    for (const it of w.interactables) {
+      if (it.enabled && !it.enabled()) continue;
+      if (Math.hypot(p.pos.x - it.at.x, p.pos.z - it.at.z) >= it.radius) continue;
+      let score = 0.6;
+      if (!it.noAim) {
+        v.subVectors(it.at, eye);
+        const l = v.length() || 1;
+        const ang = Math.acos(THREE.MathUtils.clamp(v.dot(fwd) / l, -1, 1));
+        if (ang > Math.atan(0.7 / Math.max(l, 0.5)) + 0.12) continue;
+        score = ang;
+      }
+      if (score < bs) { bs = score; best = it; }
+    }
+    return best;
+  }
+
+  private update(dt: number, time: number): void {
+    if (!this.running || !this.world) return;
+    this.input.pollGamepad(dt);
+    this.player.update(dt);
+    this.world.update?.(dt, time);
+    this.minigame?.update?.(dt);
+    this.focus = this.findFocus();
+    const f = this.focus;
+    this.hud.prompt(f ? t('it.press', { label: typeof f.label === 'function' ? f.label() : t(f.label) }) : null);
+    const p = this.player;
+    const pose: Pose = [this.world.id, p.pos.x, p.pos.y, p.pos.z, p.yaw, p.pitch, p.avatar.state.speed, p.onGround ? 0 : 1, p.flip];
+    this.net.update(dt, pose);
+  }
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

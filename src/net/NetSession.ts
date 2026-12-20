@@ -1,0 +1,255 @@
+/**
+ * Multiplayer session: roster, host election, pose sync with interpolation,
+ * host-authoritative shared state, broadcast events and chat.
+ *
+ * Offline play uses the same class with no transport, so content code never
+ * needs to check whether it is online.
+ */
+import * as THREE from 'three';
+import { NET_HZ } from '@/config';
+import { Emitter } from '@/engine/events';
+import { Avatar, type Emote } from '@/game/Avatar';
+import type { NetApi, SharedState } from '@/game/types';
+import { r2, type Incoming, type Msg, type PeerInfo, type Pose, type Transport } from './protocol';
+
+interface Remote {
+  info: PeerInfo;
+  avatar: Avatar;
+  world: string;
+  buf: { t: number; p: Pose }[];
+}
+
+type Events = {
+  peers: PeerInfo[];
+  joined: PeerInfo;
+  left: PeerInfo;
+  chat: { from: string; name: string; text: string };
+  status: 'offline' | 'connecting' | 'online' | 'failed';
+};
+
+const INTERP_DELAY = 120; // ms
+
+export class NetSession extends Emitter<Events> implements NetApi, SharedState {
+  readonly myId = Math.random().toString(36).slice(2, 10);
+  private transport: Transport | null = null;
+  private peers: PeerInfo[] = [];
+  private remotes = new Map<string, Remote>();
+  private state = new Map<string, unknown>();
+  private stateFns = new Map<string, Set<(v: unknown) => void>>();
+  private evFns = new Map<string, Set<(d: unknown, from: string) => void>>();
+  private sendT = 0;
+  private lastPose = '';
+  room = '';
+  me: PeerInfo;
+  myWorld = '';
+
+  constructor(private scene: THREE.Scene, name: string, outfit: string) {
+    super();
+    this.me = { id: this.myId, name, outfit, joinedAt: Date.now() };
+  }
+
+  get online(): boolean {
+    return !!this.transport;
+  }
+  get isHost(): boolean {
+    if (!this.transport || this.peers.length === 0) return true;
+    const host = [...this.peers].sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id))[0];
+    return host.id === this.myId;
+  }
+  get roster(): PeerInfo[] {
+    return this.peers.length ? this.peers : [this.me];
+  }
+  hostId(): string {
+    return [...this.roster].sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id))[0].id;
+  }
+
+  async connect(room: string, transport: Transport): Promise<void> {
+    this.emit('status', 'connecting');
+    this.room = room;
+    transport.onMessage((m) => this.onMsg(m));
+    transport.onPeers((p) => this.onPeers(p));
+    try {
+      await transport.connect(room, this.me);
+    } catch (e) {
+      this.emit('status', 'failed');
+      throw e;
+    }
+    this.transport = transport;
+    this.send({ t: 'hello' });
+    this.emit('status', 'online');
+  }
+  disconnect(): void {
+    this.transport?.close();
+    this.transport = null;
+    for (const r of this.remotes.values()) this.removeRemote(r);
+    this.remotes.clear();
+    this.peers = [];
+    this.emit('status', 'offline');
+    this.emit('peers', this.roster);
+  }
+
+  private send(m: Msg): void {
+    this.transport?.send(m);
+  }
+
+  private onPeers(list: PeerInfo[]): void {
+    const before = new Map(this.peers.map((p) => [p.id, p]));
+    this.peers = list.some((p) => p.id === this.myId) ? list : [this.me, ...list];
+    for (const p of this.peers) if (p.id !== this.myId && !before.has(p.id)) this.emit('joined', p);
+    for (const [id, p] of before) if (!this.peers.some((q) => q.id === id)) {
+      this.emit('left', p);
+      const r = this.remotes.get(id);
+      if (r) { this.removeRemote(r); this.remotes.delete(id); }
+    }
+    this.emit('peers', this.peers);
+  }
+
+  private remote(id: string): Remote | null {
+    let r = this.remotes.get(id);
+    if (r) return r;
+    const info = this.peers.find((p) => p.id === id);
+    if (!info) return null;
+    const avatar = new Avatar(info.outfit, info.name);
+    avatar.root.visible = false;
+    this.scene.add(avatar.root);
+    r = { info, avatar, world: '', buf: [] };
+    this.remotes.set(id, r);
+    return r;
+  }
+  private removeRemote(r: Remote): void {
+    this.scene.remove(r.avatar.root);
+    r.avatar.dispose();
+  }
+
+  private onMsg({ from, msg }: Incoming): void {
+    if (from === this.myId) return;
+    switch (msg.t) {
+      case 'pose': {
+        const r = this.remote(from);
+        if (!r) return;
+        r.world = msg.p[0];
+        r.buf.push({ t: performance.now(), p: msg.p });
+        if (r.buf.length > 20) r.buf.shift();
+        break;
+      }
+      case 'hello':
+        this.lastPose = '';
+        if (this.isHost) this.send({ t: 'snap', to: from, s: Object.fromEntries(this.state) });
+        break;
+      case 'snap':
+        if (msg.to === this.myId) for (const k in msg.s) this.apply(k, msg.s[k]);
+        break;
+      case 'set':
+        this.apply(msg.k, msg.v);
+        break;
+      case 'setReq':
+        if (this.isHost) { this.apply(msg.k, msg.v); this.send({ t: 'set', k: msg.k, v: msg.v }); }
+        break;
+      case 'ev':
+        this.evFns.get(msg.n)?.forEach((f) => f(msg.d, from));
+        break;
+      case 'chat': {
+        const r = this.remote(from);
+        const name = r?.info.name ?? '?';
+        r?.avatar.say(msg.text, 5);
+        this.emit('chat', { from, name, text: msg.text });
+        break;
+      }
+      case 'emote':
+        this.remote(from)?.avatar.emote(msg.e as Emote);
+        break;
+      case 'outfit': {
+        const r = this.remote(from);
+        if (r) { r.info.outfit = msg.o; r.avatar.setOutfit(msg.o); }
+        break;
+      }
+    }
+  }
+
+  // ---- SharedState ----
+  get<T>(key: string, def: T): T {
+    return this.state.has(key) ? (this.state.get(key) as T) : def;
+  }
+  set(key: string, v: unknown): void {
+    this.apply(key, v);
+    if (!this.transport) return;
+    this.send(this.isHost ? { t: 'set', k: key, v } : { t: 'setReq', k: key, v });
+  }
+  watch(key: string, fn: (v: unknown) => void): () => void {
+    let s = this.stateFns.get(key);
+    if (!s) this.stateFns.set(key, (s = new Set()));
+    s.add(fn);
+    return () => s!.delete(fn);
+  }
+  private apply(k: string, v: unknown): void {
+    this.state.set(k, v);
+    this.stateFns.get(k)?.forEach((f) => f(v));
+  }
+
+  // ---- NetApi ----
+  event(name: string, data?: unknown): void {
+    this.evFns.get(name)?.forEach((f) => f(data, this.myId));
+    this.send({ t: 'ev', n: name, d: data });
+  }
+  onEvent(name: string, fn: (data: unknown, from: string) => void): () => void {
+    let s = this.evFns.get(name);
+    if (!s) this.evFns.set(name, (s = new Set()));
+    s.add(fn);
+    return () => s!.delete(fn);
+  }
+  playersIn(world: string): string[] {
+    const ids = [...this.remotes.values()].filter((r) => r.world === world).map((r) => r.info.id);
+    return this.myWorld === world ? [this.myId, ...ids] : ids;
+  }
+
+  chat(text: string): void {
+    text = text.trim().slice(0, 140);
+    if (!text) return;
+    this.send({ t: 'chat', text });
+    this.emit('chat', { from: this.myId, name: this.me.name, text });
+  }
+  emote(e: Emote): void {
+    this.send({ t: 'emote', e });
+  }
+  setOutfit(o: string): void {
+    this.me.outfit = o;
+    this.send({ t: 'outfit', o });
+  }
+  /** Clear world-scoped shared state on world change is NOT done: state is per session. */
+
+  /** Call every frame with the local pose. */
+  update(dt: number, pose: Pose): void {
+    this.myWorld = pose[0];
+    if (this.transport) {
+      this.sendT -= dt;
+      const key = pose.map((v) => (typeof v === 'number' ? r2(v) : v)).join(',');
+      // send at NET_HZ while moving; once per second when idle (keep-alive)
+      if (this.sendT <= 0 && (key !== this.lastPose || this.sendT < -1)) {
+        this.sendT = 1 / NET_HZ;
+        this.lastPose = key;
+        this.send({ t: 'pose', p: pose.map((v) => (typeof v === 'number' ? r2(v) : v)) as Pose });
+      }
+    }
+    const now = performance.now() - INTERP_DELAY;
+    for (const r of this.remotes.values()) {
+      const vis = r.world === this.myWorld && r.buf.length > 0;
+      r.avatar.root.visible = vis;
+      if (!vis) continue;
+      // find the two snapshots around `now`
+      let a = r.buf[0], b = r.buf[r.buf.length - 1];
+      for (let i = 0; i < r.buf.length - 1; i++) if (r.buf[i].t <= now && r.buf[i + 1].t >= now) { a = r.buf[i]; b = r.buf[i + 1]; break; }
+      const k = b.t === a.t ? 1 : THREE.MathUtils.clamp((now - a.t) / (b.t - a.t), 0, 1);
+      const L = THREE.MathUtils.lerp;
+      const root = r.avatar.root;
+      root.position.set(L(a.p[1], b.p[1], k), L(a.p[2], b.p[2], k), L(a.p[3], b.p[3], k));
+      let dy = b.p[4] - a.p[4];
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      root.rotation.y = a.p[4] + dy * k;
+      const st = r.avatar.state;
+      st.speed = L(a.p[6], b.p[6], k);
+      st.air = !!b.p[7];
+      st.flip = b.p[8];
+      r.avatar.update(dt);
+    }
+  }
+}

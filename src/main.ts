@@ -1,0 +1,115 @@
+/** Entry point: boots the engine, menus and (optionally) a multiplayer session. */
+import './ui/style.css';
+import { Audio } from '@/engine/Audio';
+import { Engine, webglAvailable } from '@/engine/Engine';
+import { Input } from '@/engine/Input';
+import { Save } from '@/engine/Save';
+import { onLang, t } from '@/i18n';
+import { Game } from '@/game/Game';
+import { NetSession } from '@/net/NetSession';
+import type { Transport } from '@/net/protocol';
+import { Hud } from '@/ui/Hud';
+import { Menu } from '@/ui/Menu';
+
+Save.importLegacy();
+const canvas = document.getElementById('c') as HTMLCanvasElement;
+
+if (!webglAvailable()) {
+  document.getElementById('ui')!.innerHTML = `<div class="screen"><p class="err"></p></div>`;
+  document.querySelector('.err')!.textContent = t('nogl');
+} else boot();
+
+function boot() {
+  const engine = new Engine(canvas);
+  const input = new Input(canvas);
+  const hud = new Hud();
+  const net = new NetSession(engine.scene, Save.get('nick', 'Player'), Save.get('outfit', 'default'));
+  const game = new Game(engine, input, hud, net);
+
+  const params = new URLSearchParams(location.search);
+  const transportFor = async (): Promise<Transport> => {
+    if (params.get('net') === 'local') return new (await import('@/net/LocalTransport')).LocalTransport();
+    return new (await import('@/net/SupabaseTransport')).SupabaseTransport();
+  };
+  const refreshRoster = () => hud.roster(net.online ? net.room : '', net.roster, net.myId, net.hostId());
+  net.on('peers', refreshRoster);
+  net.on('joined', (p) => { hud.toast(t('mp.joined', { name: p.name })); Audio.sfx('join'); });
+  net.on('left', (p) => hud.toast(t('mp.left', { name: p.name })));
+  net.on('chat', (c) => { hud.chatLine(c.name, c.text); if (c.from !== net.myId) Audio.sfx('chat'); });
+  net.on('chat', (c) => c.from === net.myId && game.player.avatar.say(c.text, 5));
+
+  const start = async () => {
+    menu.close();
+    hud.show(true);
+    game.running = true;
+    engine.paused = false;
+    input.blocked = false;
+    if (!game.world) await game.goTo('room');
+    input.lock();
+  };
+  const pause = () => {
+    if (menu.open || !game.running) return;
+    input.unlock();
+    input.blocked = true;
+    if (!net.online) engine.paused = true;
+    menu.pause();
+  };
+  const goOnline = async (code: string, nick: string) => {
+    net.me.name = nick;
+    net.me.outfit = Save.get('outfit', 'default');
+    menu.connecting();
+    try {
+      await net.connect(code, await transportFor());
+      const url = new URL(location.href);
+      url.searchParams.set('room', code);
+      history.replaceState(null, '', url);
+      refreshRoster();
+    } catch {
+      hud.toast(t('mp.offline'));
+    }
+    await start();
+  };
+
+  const menu = new Menu(engine, input, {
+    play: () => void start(),
+    host: (nick) => void goOnline(roomCode(), nick),
+    join: (code, nick) => void goOnline(code, nick),
+    resume: () => void start(),
+    leave: () => {
+      game.running = false;
+      game.stopMinigame();
+      net.disconnect();
+      hud.show(false);
+      const url = new URL(location.href);
+      url.searchParams.delete('room');
+      history.replaceState(null, '', url);
+      menu.main();
+    },
+    copyLink: () => (net.online ? `${location.origin}${location.pathname}?room=${net.room}` : null),
+  });
+
+  input.on('action', (a) => a === 'menu' && (menu.open && game.running ? void start() : pause()));
+  input.on('lock', (locked) => {
+    // losing pointer lock on desktop (Esc) opens the pause menu unless an overlay took it
+    if (!locked && !input.touch && game.running && !input.blocked && !game.overlay) pause();
+  });
+  onLang(() => menu.open && !game.running && menu.main());
+  addEventListener('pointerdown', () => Audio.unlock(), { once: true });
+
+  // background scene for the main menu: show the room slowly orbiting
+  void game.goTo('room').then(() => {
+    engine.onUpdate((_dt, time) => {
+      if (game.running) return;
+      engine.camera.position.set(0.3 + Math.sin(time * 0.1) * 2.2, 1.9, 1.4 + Math.cos(time * 0.1) * 0.8);
+      engine.camera.rotation.set(-0.12, -0.9 + Math.sin(time * 0.1) * 0.35, 0);
+    });
+    document.querySelector('.loader')?.remove();
+  });
+  menu.main();
+  (window as unknown as { jr: unknown }).jr = { engine, game, net };
+}
+
+function roomCode(): string {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  return Array.from({ length: 4 }, () => A[(Math.random() * A.length) | 0]).join('');
+}

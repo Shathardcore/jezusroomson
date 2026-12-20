@@ -1,0 +1,150 @@
+/** The starting room: wires interactables, shared state and mini-games to the layout. */
+import * as THREE from 'three';
+import { Save } from '@/engine/Save';
+import { t } from '@/i18n';
+import { OUTFITS } from '@/game/outfits';
+import type { Interactable, World, WorldFactory } from '@/game/types';
+import { drawTerminal, snake } from '@/minigames/snake';
+import { padFlasher, simon } from '@/minigames/simon';
+import { rackCoop } from '@/minigames/rack';
+import { buildRoom } from './layout';
+
+const RGB_SETS = [[0x5be3a8, 0x6aa3ff, 0xd98cff], [0xff5a5a, 0xff9a3c, 0xffd23c], [0x3cffd2, 0x3c8cff, 0x7a3cff], [0xffffff, 0xffffff, 0xffffff]];
+
+const factory: WorldFactory = (ctx) => {
+  const R = buildRoom();
+  const { shared, net } = ctx;
+  const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  drawTerminal(R.screen.canvas.getContext('2d')!);
+  R.screen.tex.needsUpdate = true;
+
+  // ---- shared toggles ----
+  const applyLamp = (on: boolean) => {
+    R.lampLight.intensity = on ? 9 : 0;
+    R.shadeM.emissiveIntensity = on ? 1.2 : 0.05;
+  };
+  const applyRgb = (i: number) => {
+    const set = RGB_SETS[i % RGB_SETS.length];
+    R.strips.forEach((s, k) => {
+      const m = s.material as THREE.MeshStandardMaterial;
+      m.color.setHex(set[k]);
+      m.emissive.setHex(set[k]);
+    });
+    R.rgbLight.color.setHex(set[1]);
+  };
+  const applyDoor = (open: boolean) => {
+    R.doorCol.off = open;
+    R.portal.visible = open;
+    R.portalLight.intensity = open ? 3 : 0;
+  };
+  const offs = [
+    shared.watch('room.lamp', (v) => applyLamp(v as boolean)),
+    shared.watch('room.rgb', (v) => applyRgb(v as number)),
+    shared.watch('room.door', (v) => { applyDoor(v as boolean); ctx.sfx('door'); }),
+    net.onEvent('room.bounce', () => ctx.sfx('jump')),
+  ];
+  applyLamp(shared.get('room.lamp', true));
+  applyRgb(shared.get('room.rgb', 0));
+  applyDoor(shared.get('room.door', false));
+  let doorA = 0;
+
+  // ---- mini-games ----
+  const pads = padFlasher(ctx, R.pads);
+  const onPad = (i: number) => {
+    const p = ctx.player.pos;
+    return p.y < 0.2 && Math.abs(p.x - (-1 + i * 0.7)) < 0.31 && Math.abs(p.z + 1.2) < 0.31;
+  };
+  const rack = rackCoop(ctx, R.units, (n) => n >= 25 && unlock('ach.rack25'));
+  const unlock = (flag: string) => {
+    if (ctx.flag(flag)) return;
+    ctx.flag(flag, true);
+    const o = OUTFITS.find((x) => x.unlock === flag);
+    ctx.sfx('pickup');
+    ctx.hud.toast('🏆 ' + (o ? t('outfit.changed', { name: o.name }) : flag), true, 4500);
+  };
+
+  // ---- interactables ----
+  const hasKey = () => ctx.flag('room.key');
+  const I: Interactable[] = [
+    { id: 'snake', label: 'it.snake', at: v3(-3.65, 1.35, 0.1), radius: 1.7, use: () => ctx.startMinigame(snake(ctx, R.screen, (n) => n >= 20 && unlock('ach.snake20'))) },
+    { id: 'simon', label: 'it.simon', at: v3(0.2, 0.7, -2.6), radius: 1.9, use: () => ctx.startMinigame(simon(ctx, pads.flash, onPad, (n) => n >= 10 && unlock('ach.simon10'))) },
+    { id: 'rack', label: 'it.rack', at: v3(3.2, 1.4, -1.95), radius: 1.9, use: () => ctx.startMinigame(rack.minigame()) },
+    { id: 'lamp', label: 'it.lamp', at: v3(-3.5, 1.4, -0.8), radius: 1.5, use: () => { ctx.sfx('click'); shared.set('room.lamp', !shared.get('room.lamp', true)); } },
+    { id: 'rgb', label: 'it.rgb', at: v3(-2.89, 0.6, -2.2), radius: 1.5, use: () => { ctx.sfx('click'); shared.set('room.rgb', (shared.get('room.rgb', 0) + 1) % RGB_SETS.length); } },
+    {
+      id: 'door', label: () => (hasKey() ? t('it.door') : t('it.door') + ' 🔒'), at: v3(3.9, 1.1, 1.4), radius: 1.7,
+      use: () => {
+        if (!hasKey()) { ctx.sfx('bad'); ctx.hud.toast('🔒'); return; }
+        shared.set('room.door', !shared.get('room.door', false));
+      },
+    },
+    { id: 'bible', label: 'it.bible', at: R.bible ?? v3(-1.4, 1.4, 2.7), radius: 1.6, enabled: () => !hasKey(), use: () => { ctx.flag('room.key', true); ctx.sfx('pickup'); ctx.hud.toast('🗝️', true); } },
+    {
+      id: 'closet', label: 'it.closet', at: v3(0.2, 1.3, 2.5), radius: 1.6,
+      use: () => {
+        const avail = OUTFITS.filter((o) => !o.unlock || ctx.flag(o.unlock));
+        const cur = avail.findIndex((o) => o.id === ctx.player.avatar.outfitId);
+        const next = avail[(cur + 1) % avail.length];
+        ctx.player.avatar.setOutfit(next.id);
+        Save.set('outfit', next.id);
+        net.setOutfit(next.id);
+        ctx.sfx('whoosh');
+        ctx.hud.toast(t('outfit.changed', { name: next.name }));
+        if (!ctx.player.thirdPerson) ctx.player.toggleView();
+      },
+    },
+    { id: 'window', label: 'it.window', at: v3(1.4, 2.3, -2.95), radius: 1.4, noAim: true, use: () => ctx.goTo('flight') },
+    { id: 'cellar', label: 'it.cellar', at: v3(-1.6, 0.05, 1.6), radius: 1.2, use: () => ctx.goTo('cellar') },
+    { id: 'attic', label: 'it.attic', at: v3(0.8, 3.5, 0.2), radius: 1.5, use: () => ctx.goTo('attic') },
+  ];
+
+  // ---- per-frame ----
+  let bedVy = 0;
+  const update = (dt: number, time: number) => {
+    rack.update(dt);
+    // EQ + subwoofer pulse
+    const beat = Math.max(0, Math.sin(time * 7.5)) ** 4;
+    R.eq.forEach((b, i) => (b.scale.y = 0.25 + Math.abs(Math.sin(time * (2 + i * 0.37) + i)) * 0.9 + beat * 0.3));
+    R.cone.scale.setScalar(1 + beat * 0.06);
+    R.portalTex.offset.y = time * 0.25;
+    R.portalTex.offset.x = Math.sin(time * 0.7) * 0.1;
+    // door swing
+    const target = R.doorCol.off ? Math.PI * 0.5 : 0;
+    doorA += (target - doorA) * Math.min(1, dt * 5);
+    R.doorPivot.rotation.y = doorA;
+    // bouncy bed: landing on it launches you
+    const p = ctx.player;
+    const onBed = p.pos.x > 2.68 && p.pos.x < 3.92 && p.pos.z > -1.15 && p.pos.z < 0.93;
+    if (onBed && !p.onGround && p.vy < -2 && p.pos.y < 0.65) {
+      p.vy = Math.min(9, -p.vy * 0.9 + 1.2);
+      bedVy = 0.12;
+      net.event('room.bounce');
+    }
+    bedVy *= 0.85;
+    R.mattress.scale.y = 1 - bedVy;
+    R.blanket.position.y = 0.54 - bedVy * 0.2;
+    // walking through the open door → portal
+    if (R.doorCol.off && p.pos.x > 4.0) {
+      p.pos.x = 3.6;
+      ctx.goTo('nether');
+    }
+  };
+
+  const world: World = {
+    id: 'room',
+    root: R.root,
+    collision: R.col,
+    spawn: { x: 0.4, z: 1.6, yaw: 0 },
+    env: { background: 0x1d1830, envIntensity: 0.25 },
+    interactables: I,
+    ceiling: 1.75,
+    update,
+    dispose() {
+      offs.forEach((f) => f());
+      pads.dispose();
+      rack.dispose();
+    },
+  };
+  return world;
+};
+export default factory;

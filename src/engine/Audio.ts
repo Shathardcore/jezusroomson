@@ -1,0 +1,115 @@
+/**
+ * Procedural WebAudio sound effects (no audio files to download).
+ * Ported from the classic `sfx()` table; add new sounds to SFX below.
+ */
+import { Save } from './Save';
+
+type Osc = OscillatorType;
+let ctx: AudioContext | null = null;
+let master: GainNode;
+let sfxBus: GainNode;
+let musicBus: GainNode;
+let noise: AudioBuffer;
+
+function nz(dur: number, type: BiquadFilterType, f: number, q: number, g0: number, f2?: number, delay = 0) {
+  if (!ctx) return;
+  const t = ctx.currentTime + delay;
+  const s = ctx.createBufferSource();
+  s.buffer = noise;
+  const fl = ctx.createBiquadFilter();
+  fl.type = type;
+  fl.frequency.setValueAtTime(f, t);
+  if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  fl.Q.value = q;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(g0, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(fl).connect(g).connect(sfxBus);
+  s.start(t, Math.random());
+  s.stop(t + dur + 0.05);
+}
+function osc(type: Osc, f1: number, f2: number, dur: number, g0: number, delay = 0) {
+  if (!ctx) return;
+  const t = ctx.currentTime + delay;
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f1, t);
+  o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(g0, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(sfxBus);
+  o.start(t);
+  o.stop(t + dur + 0.05);
+}
+
+const SFX = {
+  step: () => { nz(0.09, 'lowpass', 900, 0.7, 0.22); osc('triangle', 92, 58, 0.07, 0.035); },
+  jump: () => { osc('sine', 260, 520, 0.16, 0.18); nz(0.1, 'highpass', 1200, 0.5, 0.05); },
+  land: () => nz(0.16, 'lowpass', 300, 0.7, 0.35),
+  flip: () => { nz(0.5, 'bandpass', 400, 1.2, 0.3, 2200); osc('sine', 500, 1100, 0.4, 0.12); osc('sine', 750, 1500, 0.35, 0.08, 0.08); },
+  door: () => { osc('sawtooth', 90, 60, 0.7, 0.08); osc('sawtooth', 95, 70, 0.7, 0.05); nz(0.5, 'bandpass', 500, 3, 0.1, 300); },
+  portal: () => { osc('sine', 120, 480, 1.1, 0.2); osc('sine', 180, 720, 1.1, 0.15); nz(1, 'bandpass', 300, 1, 0.2, 1800); },
+  click: () => osc('square', 1200, 600, 0.05, 0.08),
+  ui: () => osc('triangle', 920, 1280, 0.055, 0.045),
+  pickup: () => { osc('sine', 520, 880, 0.2, 0.13); osc('sine', 780, 1320, 0.24, 0.07, 0.06); },
+  whoosh: () => { nz(0.35, 'bandpass', 850, 0.7, 0.13, 3200); osc('sine', 180, 520, 0.32, 0.055); },
+  repair: () => { osc('triangle', 280, 520, 0.16, 0.08); osc('square', 760, 1200, 0.045, 0.035, 0.12); osc('triangle', 520, 900, 0.24, 0.11, 0.2); },
+  thud: () => { nz(0.18, 'lowpass', 220, 0.7, 0.32, 65); osc('sine', 100, 48, 0.16, 0.12); },
+  blip: () => osc('square', 600, 900, 0.08, 0.1),
+  over: () => osc('sawtooth', 300, 60, 0.5, 0.15),
+  fix: () => osc('triangle', 500, 1000, 0.18, 0.18),
+  bad: () => osc('sawtooth', 160, 90, 0.3, 0.15),
+  meow: () => { osc('triangle', 500, 900, 0.18, 0.12); osc('triangle', 900, 450, 0.28, 0.1, 0.16); },
+  glass: () => {
+    nz(0.16, 'lowpass', 2200, 0.7, 0.32, 500);
+    [2637, 3136, 3951, 2349, 4186, 2794].forEach((f, i) => osc('sine', f, f * 0.985, 0.22 + (i % 3) * 0.08, 0.03, i * 0.05));
+  },
+  chat: () => { osc('sine', 880, 1320, 0.08, 0.06); osc('sine', 1320, 1760, 0.1, 0.04, 0.07); },
+  join: () => { osc('triangle', 440, 660, 0.15, 0.08); osc('triangle', 660, 990, 0.2, 0.07, 0.12); },
+} satisfies Record<string, () => void>;
+export type SfxName = keyof typeof SFX;
+
+export const Audio = {
+  /** Must be called from a user gesture. */
+  unlock(): void {
+    if (ctx) {
+      if (ctx.state === 'suspended') void ctx.resume();
+      return;
+    }
+    try {
+      ctx = new AudioContext();
+    } catch {
+      return;
+    }
+    master = ctx.createGain();
+    master.connect(ctx.destination);
+    sfxBus = ctx.createGain();
+    sfxBus.connect(master);
+    musicBus = ctx.createGain();
+    musicBus.connect(master);
+    noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const d = noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    Audio.applyVolume();
+  },
+  applyVolume(): void {
+    if (!ctx) return;
+    master.gain.value = Save.get('vol', 0.8);
+    musicBus.gain.value = Save.get('music', 0.5) * 0.35;
+  },
+  sfx(n: SfxName): void {
+    if (ctx) SFX[n]();
+  },
+  /** Plain tone, e.g. for melody pads. */
+  tone(freq: number, dur = 0.4, type: Osc = 'triangle', gain = 0.25): void {
+    if (ctx) osc(type, freq, freq, dur, gain);
+  },
+  get ctx() {
+    return ctx;
+  },
+  get musicBus() {
+    return musicBus;
+  },
+};

@@ -1,0 +1,99 @@
+/**
+ * Contracts between the core and content modules (worlds, mini-games).
+ * Content only talks to the core through `WorldContext` — keep it that way so a
+ * world or mini-game can be edited without reading the rest of the code.
+ */
+import type * as THREE from 'three';
+import type { Collision } from '@/engine/Collision';
+import type { Engine } from '@/engine/Engine';
+import type { Action, Input } from '@/engine/Input';
+import type { SfxName } from '@/engine/Audio';
+import type { Key } from '@/i18n';
+import type { Hud } from '@/ui/Hud';
+import type { Player } from './Player';
+
+export interface Interactable {
+  id: string;
+  /** i18n key or a function returning already-translated text. */
+  label: Key | (() => string);
+  /** Point the player should look at. */
+  at: THREE.Vector3;
+  /** Max horizontal distance from the player. */
+  radius: number;
+  /** Skip the look-direction test (big objects like windows). */
+  noAim?: boolean;
+  enabled?: () => boolean;
+  use: () => void;
+}
+
+export interface WorldEnv {
+  background: THREE.ColorRepresentation;
+  fog?: { color: THREE.ColorRepresentation; density: number };
+  envIntensity?: number;
+}
+
+export interface World {
+  id: string;
+  root: THREE.Object3D;
+  collision: Collision;
+  spawn: { x: number; z: number; yaw: number; y?: number };
+  env: WorldEnv;
+  interactables: Interactable[];
+  /** Ceiling height for jumps (feet height limit), optional. */
+  ceiling?: number;
+  update?(dt: number, t: number): void;
+  dispose?(): void;
+}
+
+/** Synchronised key/value state for the current session (host-authoritative). */
+export interface SharedState {
+  get<T>(key: string, def: T): T;
+  set(key: string, v: unknown): void;
+  watch(key: string, fn: (v: unknown) => void): () => void;
+}
+
+export interface NetApi {
+  readonly online: boolean;
+  readonly isHost: boolean;
+  readonly myId: string;
+  /** Fire an event for everybody in the same session (including self). */
+  event(name: string, data?: unknown): void;
+  onEvent(name: string, fn: (data: unknown, from: string) => void): () => void;
+  /** Ids of players currently in the given world (including self). */
+  playersIn(world: string): string[];
+  /** Broadcast my outfit change. */
+  setOutfit(o: string): void;
+}
+
+export interface Minigame {
+  id: string;
+  /** Camera FOV while playing (zoom in on a screen etc). */
+  fov?: number;
+  /** Enables WASD as direction actions while playing. */
+  wantsDirs?: boolean;
+  start(): void;
+  /** Return true if the action was consumed. */
+  action(a: Action): boolean;
+  /** Called with the object hit by the crosshair on click/E (for aim games). */
+  aimHit?(obj: THREE.Object3D): void;
+  update?(dt: number): void;
+  stop(): void;
+}
+
+export interface WorldContext {
+  engine: Engine;
+  input: Input;
+  hud: Hud;
+  player: Player;
+  shared: SharedState;
+  net: NetApi;
+  sfx(n: SfxName): void;
+  /** Switch world with a fade. */
+  goTo(world: string, spawn?: World['spawn']): void;
+  startMinigame(g: Minigame): void;
+  stopMinigame(): void;
+  /** Persistent per-player flags (achievements, unlocks). */
+  flag(name: string, value?: boolean): boolean;
+}
+
+export type WorldFactory = (ctx: WorldContext) => World | Promise<World>;
