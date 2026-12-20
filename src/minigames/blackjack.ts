@@ -36,7 +36,7 @@ export function blackjack(ctx: WorldContext, surf: { canvas: HTMLCanvasElement; 
       for (let s = 0; s < 4; s++) for (let r = 1; r <= 13; r++) deck.push({ r, s });
       for (let i = deck.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [deck[i], deck[j]] = [deck[j], deck[i]]; }
     }
-    ctx.sfx('click');
+    ctx.sfx('card');
     return deck.pop()!;
   };
   const card = (x: number, y: number, cd: Card | null) => {

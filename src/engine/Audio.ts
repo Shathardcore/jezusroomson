@@ -1,8 +1,10 @@
 /**
- * Procedural WebAudio sound effects (no audio files to download).
- * Ported from the classic `sfx()` table; add new sounds to SFX below.
+ * Sound effects: recorded CC0 samples (`Samples.ts`, files in public/sfx) with the classic
+ * procedural WebAudio sounds below as fallback while a file loads, and for the few sounds
+ * that have no recording (meow, horn, roar). Add a name to SFX first, then to Samples.BANK.
  */
 import { Save } from './Save';
+import { Samples, SURFACE, type Surface } from './Samples';
 
 type Osc = OscillatorType;
 let ctx: AudioContext | null = null;
@@ -85,10 +87,16 @@ const SFX = {
   horn: () => { osc('sawtooth', 220, 205, 0.42, 0.1); osc('sawtooth', 277, 260, 0.42, 0.075, 0.04); },
   chat: () => { osc('sine', 880, 1320, 0.08, 0.06); osc('sine', 1320, 1760, 0.1, 0.04, 0.07); },
   join: () => { osc('triangle', 440, 660, 0.15, 0.08); osc('triangle', 660, 990, 0.2, 0.07, 0.12); },
+  card: () => nz(0.08, 'bandpass', 2600, 0.8, 0.12, 1200),
+  shuffle: () => { for (let i = 0; i < 6; i++) nz(0.05, 'bandpass', 2400, 0.8, 0.08, 1400, i * 0.06); },
+  chips: () => { osc('sine', 3200, 3000, 0.05, 0.04); osc('sine', 2700, 2600, 0.06, 0.035, 0.05); },
+  coin: () => { osc('sine', 2093, 2093, 0.18, 0.06); osc('sine', 2637, 2637, 0.3, 0.05, 0.07); },
 } satisfies Record<string, () => void>;
 export type SfxName = keyof typeof SFX;
 
 const lastPlayed: Partial<Record<string, number>> = {};
+let surface: Surface = 'wood';
+let world = 'room';
 export const Audio = {
   /** Must be called from a user gesture. */
   unlock(): void {
@@ -111,6 +119,7 @@ export const Audio = {
     const d = noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     Audio.applyVolume();
+    Samples.preloadWorld(ctx, world, surface);
   },
   applyVolume(): void {
     if (!ctx) return;
@@ -123,7 +132,22 @@ export const Audio = {
     const now = ctx.currentTime;
     if (now - (lastPlayed[n] ?? -1) < 0.035) return;
     lastPlayed[n] = now;
-    SFX[n]();
+    if (!Samples.play(ctx, sfxBus, n, surface)) SFX[n]();
+  },
+  /** Called on world entry: sets the floor sound and fetches the world's samples. */
+  enterWorld(id: string): void {
+    world = id;
+    surface = SURFACE[id] ?? 'wood';
+    if (ctx) Samples.preloadWorld(ctx, world, surface);
+  },
+  /** Floor under the player, for footsteps (e.g. the room's rug is carpet). */
+  set surface(s: Surface) {
+    if (s === surface) return;
+    surface = s;
+    if (ctx) Samples.load(ctx, ['step'], s);
+  },
+  get surface() {
+    return surface;
   },
   /** Plain tone, e.g. for melody pads. */
   tone(freq: number, dur = 0.4, type: Osc = 'triangle', gain = 0.25): void {

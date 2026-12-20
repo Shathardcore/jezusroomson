@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { Audio, type SfxName } from '@/engine/Audio';
 import { disposeTree } from '@/engine/build';
+import { Music, type MusicMood } from '@/engine/Music';
 import type { Engine } from '@/engine/Engine';
 import type { Action, Input } from '@/engine/Input';
 import { bindName } from '@/engine/Keys';
@@ -31,6 +32,7 @@ export class Game {
 
   constructor(readonly engine: Engine, readonly input: Input, readonly hud: Hud, readonly net: NetSession) {
     this.player = new Player(engine, input);
+    Music.resolve = () => this.musicMood();
     const sfx = (n: SfxName) => Audio.sfx(n);
     this.ctx = {
       engine, input, hud, player: this.player, shared: net, net, sfx,
@@ -86,9 +88,19 @@ export class Game {
     sc.environmentIntensity = next.env.envIntensity ?? 0.35;
     this.engine.grade.set(next.env.grade ?? id, first);
     this.player.setWorld(next);
+    Audio.enterWorld(id);
     Save.set('world', id);
     this.hud.fade(false);
     this.switching = false;
+  }
+
+  private musicMood(): { mood: MusicMood | null; dim: boolean } | null {
+    const w = this.world;
+    if (!w) return null;
+    const g = this.minigame;
+    if (g && g.music !== undefined) return { mood: g.music, dim: false };
+    const mood = w.music !== undefined ? w.music : w.id in TRACKS ? (w.id as MusicMood) : 'room';
+    return { mood, dim: !this.running };
   }
 
   startMinigame(g: Minigame): void {
@@ -194,4 +206,5 @@ export class Game {
   }
 }
 
+const TRACKS = { room: 1, city: 1, nether: 1, flight: 1, island: 1 };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

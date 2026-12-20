@@ -85,7 +85,7 @@ Needs a real playtest: megalodon and korridor balance (both were tuned with bots
    - Backrooms and god mode.
    - See PORTING.md for line ranges.
 3. **Menu:** done. Leftovers: help texts with hard-coded keys (`ci.drive`, `t21.help`, `tea.help`, mini-game hints) still name the default keys; only the «E — …» use prompt follows the binding (`bindName()`). New mini-games (mine, snakes, rhythm) must add their record and achievements to `game/progress.ts`.
-4. **Audio:** port the original music, swap SFX for CC0 recordings, add a credits file.
+4. ~~**Audio**~~ done 2026-12-20: classic generative music ported (`engine/Music.ts`, moods room/city/night/nether/flight/island/fight, `music` slider in settings); SFX are CC0 recordings (Kenney + Wyzowl, `public/sfx`, credits in `public/sfx/CREDITS.md`) played by `engine/Samples.ts`, preloaded per world, procedural fallback while loading. Still procedural: meow, horn, roar (no good CC0 recording yet). Later blocks: car engine loop + tyre sounds (city), rug = carpet footsteps (`Audio.surface`), new mini-games set `music: 'fight'` or `null`.
 5. **Accounts:** Steam, Google and email login through Supabase Auth. Check `steam-auth` against the new origin.
 6. **Character:** new rigged procedural model (2–3 variants), appearance slider, animations, emotes. Then layered clothing and a clothes shop.
 7. **City:**
