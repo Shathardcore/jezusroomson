@@ -15,7 +15,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: stri
   if (text !== undefined) e.textContent = text;
   return e;
 };
-export const ITEM_ICON: Record<ItemId, string> = { lemon: '🍋', sugar: '🧂', saucer: '🍽', spoon: '🥄', honey: '🍯', jam: '🫙' };
+export const ITEM_ICON: Record<ItemId, string> = { lemon: '🍋', sugar: '🧂', saucer: '🍽', spoon: '🥄', mint: '🌿', honey: '🍯', jam: '🫙' };
 const hearts = (n: number, max: number) => '♥'.repeat(n) + '♡'.repeat(Math.max(0, max - n));
 
 export class TeaUi {
@@ -76,6 +76,7 @@ export class TeaUi {
       head.append(el('span', 'nm', s.name), el('span', 'lv', hearts(s.hearts, st.maxHearts)));
       const it = el('div', 'sum', s.items.map((x) => ITEM_ICON[x]).join(' ') || '·');
       if (s.stuck) it.append(el('em', '', ' · ' + t('tea.stuck')));
+      if (s.honey) it.append(el('em', '', ' · 🍯'));
       p.append(head, it);
       this.top.append(p);
     });
@@ -130,6 +131,7 @@ export class TeaUi {
     const info = el('div', 'merow');
     info.append(el('div', 'lv big-h', hearts(meSeat.hearts, st.maxHearts)));
     if (meSeat.stuck) info.append(el('div', 'tag', '🫙 ' + t('tea.stuck')));
+    if (meSeat.honey) info.append(el('div', 'tag', '🍯 ' + t('tea.honeyOn')));
     this.me.append(info);
     const items = el('div', 'tricks');
     meSeat.items.forEach((id, i) => {
