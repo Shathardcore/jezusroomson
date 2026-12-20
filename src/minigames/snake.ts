@@ -110,6 +110,7 @@ export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; te
 
   return {
     id: 'snake',
+    music: 'fight',
     fov: 46,
     wantsDirs: true,
     start: reset,

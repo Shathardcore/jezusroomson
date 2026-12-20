@@ -68,6 +68,7 @@ export function simon(ctx: WorldContext, flash: (i: number) => void, padAt: (i: 
   };
   return {
     id: 'simon',
+    music: null,
     start() { alive = true; begin(); },
     action(a) {
       if (a === 'use') {

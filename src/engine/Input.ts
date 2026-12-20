@@ -3,6 +3,7 @@
  * Gameplay code reads `move`, `run`, `consumeLook()` and listens for `action` events.
  */
 import { Emitter } from './events';
+import { installKeys } from './Keys';
 import { Save } from './Save';
 
 export type Action = 'use' | 'jump' | 'quit' | 'view' | 'emote' | 'chat' | 'menu' | 'up' | 'down' | 'left' | 'right';
@@ -40,6 +41,7 @@ export class Input extends Emitter<Events> {
 
   constructor(private canvas: HTMLCanvasElement) {
     super();
+    installKeys(); // must be the first key listener: it translates rebound keys to the default codes below
     addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement) return;
       if (e.code === 'Escape' || (!this.blocked && e.code === 'Enter')) {

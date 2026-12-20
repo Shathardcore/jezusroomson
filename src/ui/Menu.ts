@@ -3,7 +3,10 @@ import { CLASSIC_URL } from '@/config';
 import { Audio } from '@/engine/Audio';
 import type { Engine, Quality } from '@/engine/Engine';
 import type { Input } from '@/engine/Input';
+import { BINDS, RESERVED, bindName, captureNextKey, keyName, resetBinds, setBind, type Bind } from '@/engine/Keys';
 import { Save } from '@/engine/Save';
+import { OUTFITS } from '@/game/outfits';
+import { ACHIEVEMENTS, RECORDS, achieved } from '@/game/progress';
 import { makeLogo } from './logo';
 import { LANGS, getLang, setLang, t, type Key } from '@/i18n';
 
@@ -14,6 +17,8 @@ export interface MenuHandlers {
   resume(): void;
   leave(): void;
   copyLink(): string | null;
+  /** Start a mini-game straight from the Records screen. */
+  quick(id: string): void;
 }
 
 type El = HTMLElement;
@@ -35,8 +40,9 @@ export class Menu {
   constructor(private engine: Engine, private input: Input, private on: MenuHandlers) {}
 
   private show(el: El, dim = false): void {
-    el.classList.add('screen');
-    if (dim) el.classList.add('dim');
+    // dimmed screens wrap the panel so it stays a centered card (adding .screen to the panel itself stretched it full-height)
+    if (dim) el = h('div', { class: 'screen dim' }, el);
+    else el.classList.add('screen');
     this.root.replaceChildren(el);
     this.open = true;
   }
@@ -50,6 +56,7 @@ export class Menu {
     const col = h('div', { class: 'col' },
       btn('menu.play', () => this.on.play(), 'primary'),
       btn('menu.multiplayer', () => this.lobby(invite ?? '')),
+      btn('menu.progress', () => this.progress(() => this.main())),
       btn('menu.settings', () => this.settings(() => this.main())),
       btn('menu.controls', () => this.controls(() => this.main())),
       h('a', { class: 'btn ghost', href: CLASSIC_URL, target: '_blank', rel: 'noopener' }, t('menu.classic')),
@@ -99,6 +106,7 @@ export class Menu {
       h('div', { class: 'row' }, h('label', {}, t('set.quality')),
         seg<Quality>([['low', t('set.q.low')], ['medium', t('set.q.medium')], ['high', t('set.q.high')]], this.engine.quality, (q) => this.engine.applyQuality(q))),
       h('div', { class: 'row' }, h('label', {}, t('set.volume')), range(0, 1, 0.05, Save.get('vol', 0.8), (v) => { Save.set('vol', v); Audio.applyVolume(); })),
+      h('div', { class: 'row' }, h('label', {}, t('set.music')), range(0, 1, 0.05, Save.get('music', 0.5), (v) => { Save.set('music', v); Audio.applyVolume(); })),
       h('div', { class: 'row' }, h('label', {}, t('set.sens')), range(0.3, 2.5, 0.05, this.input.sens, (v) => { this.input.sens = v; Save.set('sens', v); })),
       h('div', { class: 'row' }, h('label', {}, t('set.fov')), range(55, 100, 1, Save.get('fov', 72), (v) => Save.set('fov', v))),
       h('div', { class: 'row' }, h('label', {}, t('set.invertFlight')),
@@ -110,16 +118,78 @@ export class Menu {
     this.show(panel, true);
   }
 
+  /** Records + achievements on one laconic panel with two tabs. */
+  progress(back: () => void, tab: 'rec' | 'ach' = 'rec'): void {
+    const got = ACHIEVEMENTS.filter(achieved).length;
+    const tabs = h('div', { class: 'seg tabs' });
+    for (const [id, label] of [['rec', t('pr.records')], ['ach', `${t('pr.ach')} ${got}/${ACHIEVEMENTS.length}`]] as const) {
+      const b = h('button', { textContent: label, onclick: () => { Audio.sfx('ui'); this.progress(back, id); } });
+      b.setAttribute('aria-pressed', String(id === tab));
+      tabs.append(b);
+    }
+    const list = h('div', { class: 'plist' });
+    if (tab === 'rec') {
+      const played = RECORDS.filter((r) => r.value() > 0 || r.quick?.unlocked());
+      if (!played.length) list.append(h('p', { class: 'hint' }, t('pr.none')));
+      for (const r of played) {
+        const v = r.value(), extra = r.extra?.();
+        const val = h('div', { class: 'pval' }, h('b', {}, v ? String(v) : '—'), r.unit && v ? h('small', {}, t(r.unit)) : '');
+        if (extra) val.append(h('small', { class: 'pext' }, '⏱ ' + extra));
+        const row = h('div', { class: 'prow' }, h('span', { class: 'pico' }, r.icon), h('div', { class: 'pname' }, t(r.name)), val);
+        if (r.quick?.unlocked()) row.append(h('button', { class: 'btn small pgo', onclick: () => { Audio.unlock(); Audio.sfx('ui'); this.on.quick(r.id); } }, '▶ ' + t('pr.play')));
+        list.append(row);
+      }
+    } else {
+      const bar = h('div', { class: 'pbar' }, h('i', {}));
+      (bar.firstChild as HTMLElement).style.width = `${(got / ACHIEVEMENTS.length) * 100}%`;
+      list.append(bar);
+      for (const a of ACHIEVEMENTS) {
+        const ok = achieved(a);
+        const outfit = OUTFITS.find((o) => o.unlock === a.flag);
+        const info = h('div', { class: 'pname' }, h('b', {}, ok || !a.secret ? t(a.name) : '???'), h('small', {}, ok || !a.secret ? t(a.desc) : t('pr.secret')));
+        if (outfit) info.append(h('small', { class: 'prew' }, '👕 ' + t('pr.reward', { name: outfit.name })));
+        list.append(h('div', { class: 'prow ach' + (ok ? ' ok' : '') }, h('span', { class: 'pico' }, ok || !a.secret ? a.icon : '🔒'), info, h('span', { class: 'pchk' }, ok ? '✓' : '')));
+      }
+    }
+    this.show(h('div', { class: 'panel wide' }, h('h2', {}, t('menu.progress')), tabs, list, btn('menu.back', back, 'ghost small')), true);
+  }
+
   controls(back: () => void): void {
-    const keys: Key[] = ['ctl.move', 'ctl.jump', 'ctl.use', 'ctl.quit', 'ctl.view', 'ctl.emote', 'ctl.chat', 'ctl.menu'];
-    this.show(h('div', { class: 'panel' }, h('h2', {}, t('menu.controls')), h('div', { class: 'ctl' }, ...keys.map((k) => h('div', {}, t(k)))), btn('menu.back', back, 'ghost small')), true);
+    captureNextKey(null);
+    const note = h('p', { class: 'hint' }, t('ctl.hint'));
+    const grid = h('div', { class: 'binds' });
+    const draw = () => {
+      grid.replaceChildren();
+      for (const b of BINDS) {
+        const key = h('button', { class: 'kbd', textContent: bindName(b.id) });
+        key.onclick = () => {
+          Audio.sfx('ui');
+          grid.querySelectorAll('.kbd').forEach((k) => k.classList.remove('wait'));
+          key.classList.add('wait');
+          key.textContent = t('ctl.wait');
+          captureNextKey((code) => {
+            if (code === 'Escape') { draw(); return; }
+            if (RESERVED(code)) { note.textContent = t('ctl.reserved') + ': ' + keyName(code); Audio.sfx('bad'); draw(); return; }
+            const swapped: Bind | null = setBind(b.id, code);
+            note.textContent = swapped ? t('ctl.swapped', { a: t(`ctl.b.${swapped}` as Key), k: bindName(swapped) }) : t('ctl.hint');
+            Audio.sfx('click');
+            draw();
+          });
+        };
+        grid.append(h('label', {}, t(`ctl.b.${b.id}` as Key)), key);
+      }
+    };
+    draw();
+    const leave = () => { captureNextKey(null); back(); };
+    this.show(h('div', { class: 'panel' }, h('h2', {}, t('menu.controls')), note, grid, h('p', { class: 'hint' }, t('ctl.fixed')),
+      h('div', { class: 'row' }, btn('menu.back', leave, 'ghost small'), btn('ctl.reset', () => { resetBinds(); note.textContent = t('ctl.hint'); draw(); }, 'ghost small'))), true);
   }
 
   pause(): void {
     const items: El[] = [btn('menu.resume', () => this.on.resume(), 'primary')];
     const link = this.on.copyLink();
     if (link) items.push(btn('mp.copy', () => { void navigator.clipboard?.writeText(link); this.toastInPlace(t('mp.copied')); }));
-    items.push(btn('menu.settings', () => this.settings(() => this.pause())), btn('menu.controls', () => this.controls(() => this.pause())), btn('menu.leave', () => this.on.leave(), 'ghost'));
+    items.push(btn('menu.progress', () => this.progress(() => this.pause())), btn('menu.settings', () => this.settings(() => this.pause())), btn('menu.controls', () => this.controls(() => this.pause())), btn('menu.leave', () => this.on.leave(), 'ghost'));
     this.show(h('div', { class: 'col' }, ...items), true);
   }
   private toastInPlace(text: string): void {
