@@ -140,6 +140,8 @@ const SVG: Record<string, string> = {
   '🛞': `<circle cx="12" cy="12" r="10" fill="${D}"/><circle cx="12" cy="12" r="6" fill="${S}"/><g stroke="${D}" stroke-width="1.6"><path d="M12 6v12M6 12h12M7.8 7.8l8.4 8.4M16.2 7.8l-8.4 8.4"/></g><circle cx="12" cy="12" r="2" fill="${W}"/>`,
   '🎨': `<path d="M12 2a10 10 0 1 0 0 20c2 0 2-2 1-3s0-3 2-3h3a4 4 0 0 0 4-4c0-5.5-4.5-10-10-10z" fill="${G}"/><circle cx="7" cy="11" r="1.8" fill="${R}"/><circle cx="10" cy="6.5" r="1.8" fill="${B}"/><circle cx="15" cy="6.5" r="1.8" fill="${GR}"/><circle cx="18" cy="10.5" r="1.8" fill="${P}"/>`,
   '⚒': `<path d="M4 4l16 16" stroke="${BR}" stroke-width="2.6" stroke-linecap="round"/><path d="M20 4L4 20" stroke="${BR}" stroke-width="2.6" stroke-linecap="round"/><rect x="2" y="2" width="7" height="5" rx="1" transform="rotate(45 5.5 4.5)" fill="${S}"/><rect x="15" y="2" width="7" height="5" rx="1" transform="rotate(-45 18.5 4.5)" fill="${S}"/>`,
+  '☠': `<path d="M12 2c-5 0-8 3.4-8 7.6 0 2.6 1.2 4.4 3 5.4V18h10v-3c1.8-1 3-2.8 3-5.4C20 5.4 17 2 12 2z" fill="${W}"/><circle cx="8.8" cy="10" r="2.2" fill="${D}"/><circle cx="15.2" cy="10" r="2.2" fill="${D}"/><path d="M12 12.5l-1.2 2h2.4z" fill="${D}"/><path d="M9 18v3M12 18v3M15 18v3" stroke="${D}" stroke-width="1.2"/><path d="M3 20l18-3M3 17l18 3" stroke="${W}" stroke-width="2" stroke-linecap="round" opacity=".85"/>`,
+  '🚩': `<path d="M5 2v20" stroke="${S}" stroke-width="2.2" stroke-linecap="round"/><path d="M6 3h13l-3 4.5 3 4.5H6z" fill="${R}"/>`,
 };
 const toSvg = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${body}</svg>`;
 const KEYS = Object.keys(SVG).sort((a, b) => b.length - a.length);

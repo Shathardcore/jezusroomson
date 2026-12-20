@@ -51,6 +51,7 @@ export const RECORDS: RecordDef[] = [
   { id: 'dogs', name: 'pr.r.dogs', icon: '🐕', value: rec('rec.dogs'), unit: 'pr.u.pts' },
   { id: 't21', name: 'pr.r.t21', icon: '🃏', value: rec('rec.t21.wins'), unit: 'pr.u.wins' },
   { id: 'tea', name: 'pr.r.tea', icon: '🫖', value: rec('rec.tea.wins'), unit: 'pr.u.wins' },
+  { id: 'arena', name: 'pr.r.arena', icon: '🎯', value: rec('rec.arWins'), unit: 'pr.u.wins', extra: () => (Save.get('rec.arKills', 0) > 0 ? `${Save.get('rec.arKills', 0)} 💥` : null) },
   ...([['kv', 'rc.kv', 24, 29, 36], ['big', 'rc.big', 50, 58, 70], ['air', 'rc.air', 42, 50, 62], ['web', 'rc.web', 80, 95, 110]] as const).map(([id, name, g, sv, b]): RecordDef => ({
     id: 'race.' + id, name, icon: id === 'air' ? '🛩' : id === 'web' ? '🕸' : '🏁',
     value: () => Save.get<Record<string, number>>('rec.race', {})[id] ?? 0,
@@ -75,6 +76,9 @@ export const ACHIEVEMENTS: AchDef[] = [
   { flag: 'ach.tea', icon: '🫖', name: 'pr.a.tea', desc: 'ach.tea' },
   { flag: 'story.end', icon: '🏝', name: 'pr.a.end', desc: 'pr.a.end.d', secret: true },
   { flag: 'ach.meg', icon: '🦈', name: 'pr.a.meg', desc: 'ach.meg' },
+  { flag: 'ach.ar.ffa', icon: '⏱', name: 'pr.a.arFfa', desc: 'pr.a.arFfa.d' },
+  { flag: 'ach.ar.zone', icon: '☠', name: 'pr.a.arZone', desc: 'pr.a.arZone.d' },
+  { flag: 'ach.ar.cap', icon: '🚩', name: 'pr.a.arCap', desc: 'pr.a.arCap.d' },
   { flag: 'ach.mine', icon: '⛏', name: 'pr.a.mine', desc: 'pr.a.mine.d' },
   { flag: 'ach.bsnTrap', icon: '🔲', name: 'pr.a.bsnTrap', desc: 'pr.a.bsnTrap.d' },
   { flag: 'ach.bsnBoss', icon: '🐙', name: 'pr.a.bsnBoss', desc: 'pr.a.bsnBoss.d' },

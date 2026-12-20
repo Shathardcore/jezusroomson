@@ -84,6 +84,19 @@ export class Shops {
         label: () => `${s.icon} ${t('sh.enter', { name: t(s.name) })}`,
         use: () => { ctx.sfx('door'); open(s.id); },
       });
+      if (s.id === 'weapons') {
+        // roof access to the arena: a second door beside the gun shop
+        const ax = 3.6;
+        const sign2 = neon(t('ar.title'), '#5be3a8');
+        sign2.scale.setScalar(0.5);
+        sign2.position.set(ax, 2.95, 0.16);
+        g.add(sign2);
+        box(1.2, 2.3, 0.12, mat(0x1e2a26, { roughness: 0.5, metalness: 0.4 }), { parent: g, x: ax, y: 1.15, z: 0.06 });
+        box(0.9, 0.08, 0.04, new THREE.MeshBasicMaterial({ color: 0x5be3a8, toneMapped: false }), { parent: g, x: ax, y: 2.45, z: 0.14, shadow: false });
+        const tg = new THREE.Vector3(s.n.z, 0, -s.n.x);
+        const at = s.door.clone().addScaledVector(tg, ax).addScaledVector(s.n, 0.2).setY(1.3);
+        this.interactables.push({ id: 'arena.go', radius: 2, at, label: () => `🎯 ${t('ar.cityGo')}`, use: () => { ctx.sfx('door'); ctx.goTo('arena'); } });
+      }
     }
   }
   update(dt: number, time: number): void { void dt; void time; }

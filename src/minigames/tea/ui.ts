@@ -6,6 +6,7 @@
  */
 import { t, type Key } from '@/i18n';
 import { TARGETED_ITEMS, type ItemId, type Tea } from './rules';
+import { banner, rulesCard } from '../twentyone/help';
 
 export interface TeaHandlers { self(): void; serve(to: number): void; item(i: number, to?: number): void; leave(): void }
 
@@ -28,12 +29,18 @@ export class TeaUi {
   pending = -1;
   sel = 0;
   private lastN = 0;
+  private lastHearts = -1;
+  private lastPhase = '';
+  private show: ReturnType<typeof banner>;
+  rules: { toggle(): void };
 
   constructor(private h: TeaHandlers) {
     this.root.id = 't21';
     this.root.classList.add('tea');
     this.root.append(this.top, this.mid, this.me, this.pop);
     document.body.append(this.root);
+    this.show = banner(this.root);
+    this.rules = rulesCard(this.root, 'tea', 'tea.rules', ['tea.r1', 'tea.r2', 'tea.r3', 'tea.r4', 'tea.r5']);
   }
   dispose(): void { this.root.remove(); }
   cancel(): boolean { if (this.pending === -1) return false; this.pending = -1; return true; }
@@ -97,6 +104,11 @@ export class TeaUi {
       f.append(el('small', '', t('tea.fine')), el('b', '', String(st.fineLeft)));
       pills.append(b, f);
       this.mid.append(pills);
+      const n = st.bitterLeft + st.fineLeft;
+      if (n && !(st.peek && st.peek.by === mine)) {
+        const p = Math.round((st.bitterLeft / n) * 100);
+        this.mid.append(el('div', 'odds' + (p >= 60 ? ' bad' : p <= 30 ? ' ok' : ''), t('tea.odds', { p })));
+      }
       if (st.peek && st.peek.by === mine) this.mid.append(el('div', 'tag', '🍋 ' + t(st.peek.bitter ? 'tea.seeBitter' : 'tea.seeFine')));
       if (st.sugar) this.mid.append(el('div', 'tag', '🧂 ' + t('tea.sugared')));
     }
@@ -125,11 +137,17 @@ export class TeaUi {
       }
       this.lastN = st.last.n;
     }
+    if (st.phase === 'over' && this.lastPhase === 'play') {
+      if (mine >= 0 && st.winners.includes(mine)) this.show(t('t21.resWin'), t('t21.over'), 'ok');
+      else this.show(t('t21.over'), st.winners.map((i) => st.seats[i]?.name ?? '').join(', '), 'bad');
+    }
+    this.lastPhase = st.phase;
     // ---- me ----
     const meSeat = mine >= 0 ? st.seats[mine] : null;
     if (!meSeat) { this.me.append(el('div', 'spect', t('t21.spectate'))); return; }
     const info = el('div', 'merow');
-    info.append(el('div', 'lv big-h', hearts(meSeat.hearts, st.maxHearts)));
+    info.append(el('div', 'lv big-h' + (this.lastHearts > meSeat.hearts ? ' hurt' : ''), hearts(meSeat.hearts, st.maxHearts)));
+    this.lastHearts = meSeat.hearts;
     if (meSeat.stuck) info.append(el('div', 'tag', '🫙 ' + t('tea.stuck')));
     if (meSeat.honey) info.append(el('div', 'tag', '🍯 ' + t('tea.honeyOn')));
     this.me.append(info);
