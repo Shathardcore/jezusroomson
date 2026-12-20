@@ -240,6 +240,10 @@ const factory: WorldFactory = (ctx) => {
     interactables: I,
     ceiling: 1.75,
     update,
+    ambient(dt: number, time: number) {
+      R.decor.update(dt, time);
+      vista.update(time);
+    },
     dispose() {
       vista.dispose();
       kids.dispose();

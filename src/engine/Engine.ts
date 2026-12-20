@@ -31,6 +31,8 @@ export class Engine {
   private elapsed = 0;
   quality: Quality;
   paused = false;
+  /** Skip drawing the 3D scene (a full-screen 2D mini-game covers it). Updates keep running. */
+  hidden = false;
   /** Smoothed FPS for the debug overlay / auto quality. */
   fps = 60;
 
@@ -113,6 +115,7 @@ export class Engine {
       this.elapsed += dt;
       this.updaters.forEach((f) => f(dt, this.elapsed));
     }
+    if (this.hidden) return;
     const [bs, bt] = this.grade.tick(dt, now / 1000, this.quality === 'low' ? 0.02 : 0.035);
     this.bloom.intensity = this.quality === 'low' ? 0 : bs;
     this.bloom.luminanceMaterial.threshold = bt;

@@ -178,7 +178,8 @@ export class Game {
   }
 
   private update(dt: number, time: number): void {
-    if (!this.running || !this.world) return;
+    if (!this.world) return;
+    if (!this.running) { this.world.ambient?.(dt, time); return; }
     this.input.pollGamepad(dt);
     if (!this.world.customControl) this.player.update(dt);
     this.world.update?.(dt, time);
