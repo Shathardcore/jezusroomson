@@ -193,7 +193,8 @@ const factory: WorldFactory = (ctx) => {
     R.doorPivot.rotation.y = doorA;
     // bouncy bed: landing on it launches you
     const p = ctx.player;
-    const onBed = p.pos.x > 2.68 && p.pos.x < 3.92 && p.pos.z > -1.15 && p.pos.z < 0.93;
+    const B = R.bedBox;
+    const onBed = p.pos.x > B.x0 && p.pos.x < B.x1 && p.pos.z > B.z0 && p.pos.z < B.z1;
     if (onBed && !p.onGround && p.vy < -2 && p.pos.y < 0.65) {
       p.vy = Math.min(9, -p.vy * 0.9 + 1.2);
       bedVy = 0.12;

@@ -144,7 +144,7 @@ export function buildDecor(root: THREE.Object3D) {
   drawClock();
 
   // ---- potted plant (lathe pot + curved vertex-coloured leaves) ----
-  const PLX = 3.45, PLZ = 2.6;
+  const PLX = 3.58, PLZ = 2.6;
   const pts = [[0, 0], [0.13, 0], [0.15, 0.02], [0.17, 0.26], [0.2, 0.3], [0.2, 0.34], [0.18, 0.34], [0.16, 0.3]].map(([a, b]) => new THREE.Vector2(a, b));
   const pot = new THREE.Mesh(new THREE.LatheGeometry(pts, 28), mat(0xc9694d, { roughness: 0.75, side: THREE.DoubleSide }));
   pot.position.set(PLX, 0.01, PLZ);

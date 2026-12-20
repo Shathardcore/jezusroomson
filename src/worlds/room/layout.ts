@@ -386,13 +386,16 @@ export function buildRoom() {
   col.add(-0.65, 2.32, 1.05, 2.95);
 
   // ---------- bed (new) ----------
+  // Along the south wall between the closet and the plant: headboard against the closet side,
+  // clear of the door's swing (door opens to z = 2) and of the walk to the door.
+  const BX = 2.08, BZ = 2.52;
   const bedM = mat(0x3a3354, { roughness: 0.7 });
-  box(1.25, 0.3, 2.05, mat(0x5a4636, { roughness: 0.6 }), { ...P, x: 3.3, y: 0.15, z: -0.1 }, 0.04);
-  const mattress = box(1.15, 0.22, 1.95, mat(0xe8e2ff, { roughness: 0.9 }), { ...P, x: 3.3, y: 0.41, z: -0.1 }, 0.08);
-  const blanket = box(1.18, 0.08, 1.3, bedM, { ...P, x: 3.3, y: 0.54, z: 0.22 }, 0.04);
-  box(0.8, 0.14, 0.4, mat(0xf4f0ff, { roughness: 0.95 }), { ...P, x: 3.3, y: 0.6, z: -0.85 }, 0.07);
-  box(1.25, 0.8, 0.08, mat(0x5a4636, { roughness: 0.6 }), { ...P, x: 3.3, y: 0.55, z: -1.13 }, 0.03);
-  col.add(2.68, -1.15, 3.92, 0.93, 0.55, 'bed');
+  box(1.95, 0.3, 0.95, mat(0x5a4636, { roughness: 0.6 }), { ...P, x: BX, y: 0.15, z: BZ }, 0.04);
+  const mattress = box(1.87, 0.22, 0.87, mat(0xe8e2ff, { roughness: 0.9 }), { ...P, x: BX, y: 0.41, z: BZ }, 0.08);
+  const blanket = box(1.25, 0.08, 0.9, bedM, { ...P, x: BX + 0.33, y: 0.54, z: BZ }, 0.04);
+  box(0.4, 0.14, 0.7, mat(0xf4f0ff, { roughness: 0.95 }), { ...P, x: BX - 0.68, y: 0.6, z: BZ }, 0.07);
+  box(0.08, 0.8, 0.95, mat(0x5a4636, { roughness: 0.6 }), { ...P, x: BX - 0.95, y: 0.55, z: BZ }, 0.03);
+  col.add(BX - 0.99, BZ - 0.48, BX + 0.98, BZ + 0.45, 0.55, 'bed');
 
   // ---------- hatches ----------
   const hatchM = mat(0x5a4636, { roughness: 0.6 });
@@ -438,7 +441,7 @@ export function buildRoom() {
   return {
     decor, glass, shatter, updateShards,
     root, col, screen: { canvas: screenCanvas, tex: screenTex }, screenGlow, strips, rgbLight, shadeM, lampLight, eq, sub, cone,
-    pads, units, portal, portalTex, portalLight, doorPivot, doorCol, bible: bible as THREE.Vector3 | null, hangers, mattress, blanket, ceilLamp, fill, moon,
+    bedBox: { x0: BX - 0.99, z0: BZ - 0.48, x1: BX + 0.98, z1: BZ + 0.45 }, pads, units, portal, portalTex, portalLight, doorPivot, doorCol, bible: bible as THREE.Vector3 | null, hangers, mattress, blanket, ceilLamp, fill, moon,
   };
 }
 export type RoomParts = ReturnType<typeof buildRoom>;
