@@ -6,7 +6,8 @@ import type { Input } from '@/engine/Input';
 import { BINDS, RESERVED, bindName, captureNextKey, keyName, resetBinds, setBind, type Bind } from '@/engine/Keys';
 import { Save } from '@/engine/Save';
 import { OUTFITS } from '@/game/outfits';
-import { ACHIEVEMENTS, RECORDS, achieved } from '@/game/progress';
+import { ACHIEVEMENTS, GROUPS, RECORDS, achieved, fmtRecord, fromScore, type AchDef, type RecordDef } from '@/game/progress';
+import { Boards, type BoardRow } from '@/net/Boards';
 import { Account } from '@/net/Account';
 import { accountPanel } from './account';
 import { makeLogo } from './logo';
@@ -197,8 +198,9 @@ export class Menu {
     }), true);
   }
 
-  /** Records + achievements on one laconic panel with two tabs. */
+  /** Records + achievements on one laconic panel with two tabs; a record opens its leaderboard. */
   progress(back: () => void, tab: 'rec' | 'ach' = 'rec'): void {
+    void Boards.sync();
     const got = ACHIEVEMENTS.filter(achieved).length;
     const tabs = h('div', { class: 'seg tabs' });
     for (const [id, label] of [['rec', t('pr.records')], ['ach', `${t('pr.ach')} ${got}/${ACHIEVEMENTS.length}`]] as const) {
@@ -206,31 +208,97 @@ export class Menu {
       b.setAttribute('aria-pressed', String(id === tab));
       tabs.append(b);
     }
-    const list = h('div', { class: 'plist' });
-    if (tab === 'rec') {
-      const played = RECORDS.filter((r) => r.value() > 0 || r.quick?.unlocked());
-      if (!played.length) list.append(h('p', { class: 'hint' }, t('pr.none')));
-      for (const r of played) {
+    const body = tab === 'rec' ? this.recordList(back) : this.badgeCase(got);
+    this.show(h('div', { class: 'panel wide prog' }, h('h2', {}, t('menu.progress')), tabs, body, btn('menu.back', back, 'ghost small')), true);
+  }
+
+  private quickBtn(r: RecordDef): El {
+    return h('button', { class: 'btn small pgo', onclick: (e: Event) => { e.stopPropagation(); Audio.unlock(); Audio.sfx('ui'); this.on.quick(r.id); } }, '▶ ' + t('pr.play'));
+  }
+
+  /** Records grouped by place (story order); every activity is listed, unplayed ones dimmed. */
+  private recordList(back: () => void): El {
+    const list = h('div', { class: 'plist' }, h('p', { class: 'hint' }, t('pr.hint')));
+    for (const g of GROUPS) {
+      const recs = RECORDS.filter((r) => r.group === g);
+      if (!recs.length) continue;
+      list.append(h('div', { class: 'pgrp' }, t(('pr.g.' + g) as Key)));
+      for (const r of recs) {
         const v = r.value(), extra = r.extra?.();
-        const val = h('div', { class: 'pval' }, h('b', {}, v ? (r.fmt ? r.fmt(v) : String(v)) : '—'), r.unit && v ? h('small', {}, t(r.unit)) : '');
+        const hidden = r.secret && !(v > 0) && !r.quick?.unlocked();
+        const val = h('div', { class: 'pval' }, h('b', {}, v ? fmtRecord(r, v) : '—'), h('small', {}, v ? (r.unit ? t(r.unit) : '') : t('pr.unplayed')));
         if (extra) val.append(h('small', { class: 'pext' }, '⏱ ' + extra));
-        const row = h('div', { class: 'prow' }, h('span', { class: 'pico' }, r.icon), h('div', { class: 'pname' }, t(r.name)), val);
-        if (r.quick?.unlocked()) row.append(h('button', { class: 'btn small pgo', onclick: () => { Audio.unlock(); Audio.sfx('ui'); this.on.quick(r.id); } }, '▶ ' + t('pr.play')));
+        const row = h('button', { class: 'prow rec' + (v ? '' : ' none') }, h('span', { class: 'pico' }, hidden ? '🔒' : r.icon), h('div', { class: 'pname' }, hidden ? '???' : t(r.name), hidden ? h('small', {}, t('pr.hidden')) : ''), val);
+        if (r.quick?.unlocked()) row.append(this.quickBtn(r));
+        if (hidden) row.disabled = true;
+        else {
+          row.append(h('span', { class: 'pmore' }));
+          row.onclick = () => { Audio.unlock(); Audio.sfx('ui'); this.board(r, back); };
+        }
         list.append(row);
       }
-    } else {
-      const bar = h('div', { class: 'pbar' }, h('i', {}));
-      (bar.firstChild as HTMLElement).style.width = `${(got / ACHIEVEMENTS.length) * 100}%`;
-      list.append(bar);
-      for (const a of ACHIEVEMENTS) {
-        const ok = achieved(a);
-        const outfit = OUTFITS.find((o) => o.unlock === a.flag);
-        const info = h('div', { class: 'pname' }, h('b', {}, ok || !a.secret ? t(a.name) : '???'), h('small', {}, ok || !a.secret ? t(a.desc) : t('pr.secret')));
-        if (outfit) info.append(h('small', { class: 'prew' }, '👕 ' + t('pr.reward', { name: outfit.name })));
-        list.append(h('div', { class: 'prow ach' + (ok ? ' ok' : '') }, h('span', { class: 'pico' }, ok || !a.secret ? a.icon : '🔒'), info, h('span', { class: 'pchk' }, ok ? '✓' : '')));
-      }
     }
-    this.show(h('div', { class: 'panel wide' }, h('h2', {}, t('menu.progress')), tabs, list, btn('menu.back', back, 'ghost small')), true);
+    return list;
+  }
+
+  /** One record's online leaderboard: top 20 + my place. */
+  board(r: RecordDef, back: () => void): void {
+    const mine = r.value();
+    const head = h('div', { class: 'lbhead' },
+      h('span', { class: 'pico' }, r.icon),
+      h('div', { class: 'pname' }, h('b', {}, t(r.name)), h('small', {}, t(('pr.g.' + r.group) as Key))),
+      h('div', { class: 'pval' }, h('small', {}, t('pr.lb.mine')), h('b', {}, mine ? fmtRecord(r, mine) : '—')));
+    if (r.quick?.unlocked()) head.append(this.quickBtn(r));
+    const list = h('div', { class: 'plist lb' }, h('p', { class: 'hint' }, t('pr.lb.loading')));
+    const foot = h('div', { class: 'lbfoot' });
+    if (!Account.user) foot.append(h('p', { class: 'hint' }, t('pr.lb.guest')), btn('pr.lb.signin', () => this.account(() => this.board(r, back)), 'small'));
+    const backBtn = h('button', { class: 'btn ghost small', onclick: () => { Audio.sfx('ui'); this.progress(back, 'rec'); } }, '‹ ' + t('pr.lb.back'));
+    this.show(h('div', { class: 'panel wide prog' }, h('h2', {}, t('pr.records')), head, list, foot, backBtn), true);
+    const row = (x: BoardRow) => h('div', { class: 'lbrow' + (x.me ? ' me' : '') + (x.r <= 3 ? ' p' + x.r : '') },
+      h('span', { class: 'lbr' }, String(x.r)), h('span', { class: 'lbn' }, x.n + (x.me ? ` · ${t('pr.lb.you')}` : '')), h('b', {}, fmtRecord(r, fromScore(r, x.s))));
+    void (async () => {
+      try {
+        await Boards.sync();
+        const d = await Boards.get(r.id);
+        if (!list.isConnected) return;
+        list.replaceChildren();
+        if (!d.top.length) list.append(h('p', { class: 'hint' }, t('pr.lb.empty')));
+        for (const x of d.top) list.append(row(x));
+        if (d.me && !d.top.some((x) => x.me)) list.append(h('div', { class: 'lbgap' }, '···'), row({ r: d.me.r, n: Account.user?.name ?? '', s: d.me.s, me: true }));
+        if (Account.user) foot.replaceChildren(h('p', { class: 'hint' }, d.me ? t('pr.lb.place', { r: d.me.r, n: d.total }) : t('pr.lb.notYet')));
+      } catch (e) {
+        console.warn('[boards]', e);
+        if (list.isConnected) list.replaceChildren(h('p', { class: 'hint' }, t('pr.lb.off')));
+      }
+    })();
+  }
+
+  /** Achievements as a showcase of badges: earned ones first; tap a badge to read it. */
+  private badgeCase(got: number): El {
+    const bar = h('div', { class: 'pbar' }, h('i', {}));
+    (bar.firstChild as HTMLElement).style.width = `${(got / ACHIEVEMENTS.length) * 100}%`;
+    const info = h('div', { class: 'binfo' }, h('p', { class: 'hint' }, t('pr.a.pick')));
+    const grid = h('div', { class: 'badges' });
+    const sorted = [...ACHIEVEMENTS.filter(achieved), ...ACHIEVEMENTS.filter((a) => !achieved(a))];
+    const pick = (a: AchDef, el: El) => {
+      grid.querySelectorAll('.badge').forEach((x) => x.classList.toggle('sel', x === el));
+      const ok = achieved(a), open = ok || !a.secret;
+      const outfit = OUTFITS.find((o) => o.unlock === a.flag);
+      info.replaceChildren(
+        h('span', { class: 'pico' + (ok ? ' gold' : '') }, open ? a.icon : '🔒'),
+        h('div', { class: 'pname' }, h('b', {}, open ? t(a.name) : '???'), h('small', {}, open ? t(a.desc) : t('pr.secret')), outfit && open ? h('small', { class: 'prew' }, '👕 ' + t('pr.reward', { name: outfit.name })) : ''),
+        h('span', { class: 'pchk' }, ok ? '✓' : ''));
+    };
+    for (const a of sorted) {
+      const ok = achieved(a), open = ok || !a.secret;
+      const el = h('button', { class: 'badge' + (ok ? ' ok' : '') + (open ? '' : ' secret') },
+        h('span', { class: 'medal' }, h('span', { class: 'pico' }, open ? a.icon : '🔒')),
+        h('span', { class: 'bname' }, open ? t(a.name) : '???'));
+      el.onclick = () => { Audio.sfx('ui'); pick(a, el); };
+      el.onmouseenter = () => pick(a, el);
+      grid.append(el);
+    }
+    return h('div', { class: 'bcase' }, bar, grid, info);
   }
 
   controls(back: () => void): void {

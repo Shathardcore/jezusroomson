@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "econ:sql": "node --experimental-strip-types --no-warnings scripts/econ-sql.ts"
+    "econ:sql": "node --experimental-strip-types --no-warnings scripts/econ-sql.ts",
+    "boards:sql": "node --experimental-strip-types --no-warnings scripts/boards-sql.ts"
   },
   "dependencies": {
     "@fontsource/bricolage-grotesque": "^5.3.2",

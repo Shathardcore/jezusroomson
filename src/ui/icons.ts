@@ -151,6 +151,9 @@ const SVG: Record<string, string> = {
   '✕': '<path d="M6 6l12 12M18 6L6 18" stroke-width="2.2"/>',
   '🃏': '<rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M12 8l3.2 4-3.2 4-3.2-4z"/>',
   '🎮': '<path d="M7 7h10a5 5 0 0 1 4.8 6.4l-1 3.4a2.5 2.5 0 0 1-4.3.9L15 16H9l-1.5 1.7a2.5 2.5 0 0 1-4.3-.9l-1-3.4A5 5 0 0 1 7 7z"/><path d="M7 10v4M5 12h4"/><circle cx="16" cy="11" r=".9" fill="#fff"/><circle cx="18" cy="13" r=".9" fill="#fff"/>',
+  '⤴': '<path d="M3 20c0-7 4-11 11-11h5" stroke-width="2"/><path d="M15 4l5 5-5 5" stroke-width="2"/>',
+  '▶': '<path d="M7 4.5v15l12-7.5z" fill="#fff"/>',
+  '🚕': '<path d="M3 13l2-6h14l2 6v5H3z"/><path d="M6 8h12l1.5 4h-15z"/><rect x="9" y="3" width="6" height="3" rx="1" fill="#fff"/><circle cx="7" cy="18" r="2.4" fill="#fff"/><circle cx="17" cy="18" r="2.4" fill="#fff"/>',
   '✝': '<path d="M12 2v20M6 8h12" stroke-width="2.2"/>',
 };
 const toSvg = (body: string) =>
