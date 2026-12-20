@@ -43,6 +43,9 @@ export const RECORDS: RecordDef[] = [
     extra: () => (Save.get('rec.megT', 0) > 0 ? mmss(Save.get('rec.megT', 0)) : null),
     quick: { world: 'island', unlocked: () => flag('story.end') },
   },
+  { id: 'mine', name: 'pr.r.mine', icon: '⛏', value: rec('rec.mine'), unit: 'pr.u.pts', quick: { world: 'nether', unlocked: () => Save.get('rec.mine', 0) > 0 } },
+  { id: 'bsnake', name: 'pr.r.bsnake', icon: '🐙', value: rec('rec.bsnake'), unit: 'pr.u.pts' },
+  { id: 'snakeland', name: 'pr.r.snakeland', icon: '🌋', value: rec('rec.snakeland'), unit: 'pr.u.pts', quick: { world: 'room', unlocked: () => Save.get('rec.snakeland', 0) > 0 } },
   { id: 't21', name: 'pr.r.t21', icon: '🃏', value: rec('rec.t21.wins'), unit: 'pr.u.wins' },
   { id: 'tea', name: 'pr.r.tea', icon: '🫖', value: rec('rec.tea.wins'), unit: 'pr.u.wins' },
 ];
@@ -61,6 +64,13 @@ export const ACHIEVEMENTS: AchDef[] = [
   { flag: 'ach.tea', icon: '🫖', name: 'pr.a.tea', desc: 'ach.tea' },
   { flag: 'story.end', icon: '🏝', name: 'pr.a.end', desc: 'pr.a.end.d', secret: true },
   { flag: 'ach.meg', icon: '🦈', name: 'pr.a.meg', desc: 'ach.meg' },
+  { flag: 'ach.mine', icon: '⛏', name: 'pr.a.mine', desc: 'pr.a.mine.d' },
+  { flag: 'ach.bsnTrap', icon: '🔲', name: 'pr.a.bsnTrap', desc: 'pr.a.bsnTrap.d' },
+  { flag: 'ach.bsnBoss', icon: '🐙', name: 'pr.a.bsnBoss', desc: 'pr.a.bsnBoss.d' },
+  { flag: 'ach.slBoss', icon: '👑', name: 'ach.slBoss', desc: 'pr.a.slBoss.d' },
+  { flag: 'ach.slWave', icon: '⤴', name: 'ach.slWave', desc: 'pr.a.slWave.d' },
+  { flag: 'ach.slLv', icon: '🧬', name: 'ach.slLv', desc: 'pr.a.slLv.d' },
+  { flag: 'ach.slAll', icon: '🌋', name: 'ach.slAll', desc: 'pr.a.slAll.d' },
 ];
 
 export const achieved = (a: AchDef) => flag(a.flag);

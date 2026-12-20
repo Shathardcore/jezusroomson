@@ -31,7 +31,7 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | r11 | 10884–11125 | Live traffic, crosshair, NG+ (cats, mini-games, mountain town) | ⬜ |
 | round12 | 11126–11404 | Breakable city, dark night, dogs eat, portal, girls, sleeping dog, megalodon | ⬜ |
 | round13 | 11405–11494 | Story items (lighter/key/ring), portal, NG+ room, ghast, mechanic | ⬜ |
-| mine | 11495–11847 | Nether secret mine: first-person minecart shooting gallery | ⬜ |
+| mine | 11495–11847 | Nether secret mine: first-person minecart shooting gallery | ✅ `minigames/mine` (pit next to the Nether spawn). Steady spline cart, crates cycle weapon types (revolver/shotgun/minigun/rail/grenades/tesla, same type = level up), 5 sections + crystal-eye boss, versus by shared seed with bat curses; record `rec.mine` |
 | korr | 11848–12059 | "Kotoridor" corridor shooter roguelite | ✅ `minigames/korridor` (pool glass + hammer). 3 weapons, 15 runes + 4 evolutions, own techno track: drops make dogs sprint; shop with fewer coins; versus by shared seed; record `rec.korr` |
 | r14 | 12060–12129 | Beyond-portal drawn kids world behind a barrier | ✅ `worlds/room/kidworld.ts` (shown until the portal is lit with the lighter) |
 | r15, r16 | 12130–12202 | Ring-flight timer, compass home | ⬜ |
@@ -39,8 +39,8 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | music | 12409–12465 | Generative background music + settings | ✅ `engine/Music.ts` |
 | lb, auth | 12466–12664 | Online leaderboard + Steam/Google login via Supabase | ⬜ (plan: optional login: Steam, Google, own nick+password; no classic progress import) |
 | fake, hello-js, logo-js | 12665–12807 | Fake "simple room" intro in an iframe (~37 KB of embedded HTML) + hello screen | 🗑 dropped; the real room is the intro |
-| snk-js | 12902–13351 | Big snake mode | ⬜ |
-| bsn-js | 13352–13526 | (snake/bonus related, check) | ⬜ |
+| snk-js | 12902–13351 | «Змеиный край» open-world snake roguelite | ✅ `minigames/snakeland` (PC snake at 20 with the lamp OFF → glitch → here). 6 snakes, 6 weapons with branches, 5 lands + night, meta upgrades (`jr3.sl.meta`); versus: shared seed, a destroyed nest sends shades to rivals; record `rec.snakeland` |
+| bsn-js | 13352–13526 | «Большая змейка» on the PC monitor | ✅ `minigames/bigsnake` (PC snake at 20 with the lamp ON → gate opens on the right wall). Ring enemies with your body, octopus boss, hearts; versus by shared seed; record `rec.bsnake` |
 | models-js | 13569–13688 | Dragon and car models | ⬜ |
 | traffic-spawn-js, feel-js, hud2-js | 13689–13832 | Traffic spawn tweaks, game feel, HUD v2 | ⬜ |
 | backrooms-js | 13833–14111 | Backrooms level | ⬜ |

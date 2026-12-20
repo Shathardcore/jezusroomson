@@ -38,6 +38,8 @@ export interface WorldEnv {
 
 export interface World {
   id: string;
+  /** Tester-panel shortcuts (?dev): hidden mini-games and the like, label → action. */
+  dev?: Record<string, () => void>;
   root: THREE.Object3D;
   collision: Collision;
   spawn: { x: number; z: number; yaw: number; y?: number };

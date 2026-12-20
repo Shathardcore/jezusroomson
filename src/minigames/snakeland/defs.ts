@@ -22,11 +22,11 @@ export const CH: Char[] = [
 export type WId = 'spit' | 'fan' | 'fang' | 'egg' | 'bolt' | 'thorn';
 export const WP: Record<WId, { i: string; cd: number; dmg: number; passive?: boolean; cost: number }> = {
   spit: { i: '💧', cd: 0.3, dmg: 10, cost: 0 },
-  fan: { i: '🌿', cd: 0.7, dmg: 7, cost: 80 },
-  fang: { i: '🦷', cd: 1, dmg: 15, cost: 120 },
-  egg: { i: '🥚', cd: 1.25, dmg: 32, cost: 160 },
-  bolt: { i: '⚡', cd: 0.85, dmg: 13, cost: 220 },
-  thorn: { i: '🌵', cd: 0, dmg: 9, passive: true, cost: 280 },
+  fan: { i: '🌿', cd: 0.7, dmg: 8, cost: 80 },
+  fang: { i: '🦷', cd: 1, dmg: 18, cost: 120 },
+  egg: { i: '🥚', cd: 1.45, dmg: 24, cost: 160 },
+  bolt: { i: '⚡', cd: 0.7, dmg: 19, cost: 220 },
+  thorn: { i: '🌵', cd: 0, dmg: 11, passive: true, cost: 280 },
 };
 export const WIDS = Object.keys(WP) as WId[];
 export type BKey = 'dmg' | 'rate' | 'size' | 'cnt' | 'prc' | 'bnc' | 'spd' | 'spc';

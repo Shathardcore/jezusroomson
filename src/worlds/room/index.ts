@@ -113,7 +113,11 @@ const factory: WorldFactory = (ctx) => {
   if (windowBroken()) R.glass.visible = false;
   const meow = { t: 8 };
   const I: Interactable[] = [
-    { id: 'snake', label: 'it.snake', at: v3(-3.65, 1.35, 0.1), radius: 1.7, use: () => ctx.startMinigame(snake(ctx, R.screen, (n) => n >= 20 && unlock('ach.snake20'))) },
+    { id: 'snake', label: 'it.snake', at: v3(-3.65, 1.35, 0.1), radius: 1.7, use: () => ctx.startMinigame(snake(ctx, R.screen, (n) => n >= 20 && unlock('ach.snake20'), {
+      lamp: () => shared.get('room.lamp', true),
+      onGate: () => void import('@/minigames/bigsnake').then((m) => ctx.startMinigame(m.bigSnake(ctx, R.screen))),
+      onDark: () => void import('@/minigames/snakeland').then((m) => ctx.startMinigame(m.snakeLand(ctx))),
+    })) },
     { id: 'simon', label: 'it.simon', at: v3(0.2, 0.7, -2.6), radius: 1.9, use: () => ctx.startMinigame(simon(ctx, pads.flash, onPad, (n) => n >= 10 && unlock('ach.simon10'))) },
     { id: 'rack', label: 'it.rack', at: v3(3.2, 1.4, -1.95), radius: 1.9, use: () => ctx.startMinigame(rack.minigame()) },
     { id: 'lamp', label: 'it.lamp', at: v3(-3.5, 1.4, -0.8), radius: 1.5, use: () => { ctx.sfx('click'); shared.set('room.lamp', !shared.get('room.lamp', true)); } },
@@ -248,6 +252,10 @@ const factory: WorldFactory = (ctx) => {
     spawn: { x: 0.4, z: 1.6, yaw: 0 },
     env: { background: 0x1d1830, envIntensity: 0.25 },
     interactables: I,
+    dev: {
+      'Большая змейка ▶': () => void import('@/minigames/bigsnake').then((m) => ctx.startMinigame(m.bigSnake(ctx, R.screen))),
+      'Змеиный край ▶': () => void import('@/minigames/snakeland').then((m) => ctx.startMinigame(m.snakeLand(ctx))),
+    },
     ceiling: 1.75,
     update,
     ambient(dt: number, time: number) {

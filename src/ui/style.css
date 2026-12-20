@@ -371,3 +371,54 @@ body.touch #inv { bottom: auto; top: 124px; }
 .mn-touch { position: absolute; left: 16px; bottom: 18px; display: none; gap: 10px; }
 .mn-touch button { width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3); background: rgba(255,255,255,.14); color: #fff; font-size: 24px; }
 @media (pointer: coarse) { .mn-touch { display: flex; } #mine { cursor: default; } }
+
+/* «Змеиный край» (snakeland) */
+#snl { position: fixed; inset: 0; z-index: 80; background: #0d0b14; font-family: 'Bricolage Grotesque', system-ui, sans-serif; color: #fff; user-select: none; cursor: crosshair; touch-action: none; }
+#snl > canvas:first-child { position: absolute; inset: 0; }
+#snl .meg-card { background: rgba(8,6,16,.72); cursor: default; overflow: auto; place-content: safe center; }
+#snl.sel .sl-hud, #snl.sel .sl-w, #snl.sel .sl-mm, #snl.sel .sl-obj, #snl.sel .sl-hint, #snl.sel .sl-msg { display: none; }
+.sl-hud { position: absolute; left: 14px; top: 12px; display: grid; gap: 6px; pointer-events: none; min-width: 240px; }
+.sl-row { display: flex; gap: 10px; align-items: center; font-weight: 700; font-size: 14px; text-shadow: 0 1px 3px #000; }
+.sl-bar { width: 240px; height: 12px; border-radius: 7px; background: rgba(0,0,0,.45); overflow: hidden; border: 1px solid rgba(255,255,255,.2); }
+.sl-bar i { display: block; height: 100%; background: linear-gradient(90deg,#ff5a6a,#ff9a7a); }
+.sl-bar.x i { background: linear-gradient(90deg,#6ee7c0,#7ab8ff); }
+.sl-w { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: none; }
+.sl-w div { width: 54px; height: 54px; border-radius: 14px; background: rgba(10,8,20,.6); border: 2px solid rgba(255,255,255,.18); display: grid; place-items: center; font-size: 24px; position: relative; overflow: hidden; }
+.sl-w div.on { border-color: #6ee7c0; box-shadow: 0 0 14px rgba(110,231,192,.5); }
+.sl-w div.jp { border-style: dashed; }
+.sl-w b { position: absolute; left: 4px; top: 2px; font-size: 10px; opacity: .7; }
+.sl-w em { position: absolute; right: 4px; bottom: 2px; font-size: 10px; font-style: normal; color: #ffd04a; }
+.sl-w s { position: absolute; left: 0; bottom: 0; width: 100%; background: rgba(0,0,0,.55); }
+.sl-mm { position: absolute; right: 12px; top: 12px; border-radius: 12px; border: 2px solid rgba(255,255,255,.2); background: #000; image-rendering: pixelated; width: min(220px,24vw); height: min(220px,24vw); }
+.sl-obj { position: absolute; right: 12px; top: calc(min(220px,24vw) + 22px); width: min(220px,24vw); font-size: 14px; font-weight: 700; text-align: center; text-shadow: 0 1px 3px #000; pointer-events: none; }
+.sl-boss { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); width: min(520px,56vw); text-align: center; font-weight: 800; text-shadow: 0 1px 3px #000; pointer-events: none; }
+.sl-boss[hidden] { display: none; }
+.sl-boss i { display: block; height: 12px; margin-top: 4px; border-radius: 7px; background: rgba(0,0,0,.5); overflow: hidden; border: 1px solid rgba(255,255,255,.25); }
+.sl-boss s { display: block; height: 100%; background: linear-gradient(90deg,#ff3a5a,#ffb04a); }
+.sl-msg { position: absolute; left: 50%; top: 26%; transform: translate(-50%,-50%); width: min(90vw,900px); font-size: clamp(20px,3.4vw,38px); font-weight: 900; text-align: center; text-shadow: 0 3px 12px rgba(0,0,0,.7); pointer-events: none; opacity: 0; transition: opacity .3s; }
+.sl-msg.on { opacity: 1; }
+.sl-hint { position: absolute; left: 50%; bottom: 78px; transform: translateX(-50%); font-size: 13px; opacity: .75; pointer-events: none; text-shadow: 0 1px 3px #000; transition: opacity 1s; white-space: nowrap; }
+.sl-hint.off { opacity: 0; }
+.sl-tj { display: none; position: absolute; right: 24px; bottom: 90px; width: 70px; height: 70px; border-radius: 50%; background: rgba(255,255,255,.16); border: 2px solid rgba(255,255,255,.3); color: #fff; font-size: 28px; }
+#snl.touch:not(.sel) .sl-tj { display: grid; place-items: center; }
+#snl.touch .sl-hint { display: none; }
+.sl-stat { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; font-weight: 700; }
+.sl-g { display: grid; grid-template-columns: repeat(auto-fill,minmax(150px,1fr)); gap: 10px; width: min(900px,92vw); }
+.sl-g.w { grid-template-columns: repeat(auto-fill,minmax(120px,1fr)); }
+.sl-g button { font: inherit; color: inherit; cursor: pointer; padding: 8px 10px; border-radius: 16px; background: rgba(255,255,255,.06); border: 2px solid rgba(255,255,255,.12); display: grid; gap: 4px; justify-items: center; transition: transform .12s, border-color .12s; }
+.sl-g button:hover { transform: translateY(-2px); border-color: rgba(110,231,192,.6); }
+.sl-g button.on { border-color: #6ee7c0; background: rgba(110,231,192,.12); }
+.sl-g button.lk { opacity: .5; }
+.sl-g canvas { width: 88px; height: 44px; }
+.sl-g i { font-style: normal; font-size: 26px; }
+.sl-g small { font-size: 12px; opacity: .7; }
+.sl-desc { font-size: 13px; opacity: .78; max-width: 680px; min-height: 18px; }
+.sl-up { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.sl-up button { font: inherit; color: inherit; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); }
+.sl-up button:disabled { opacity: .45; cursor: default; }
+.sl-up .ic { font-size: 20px; }
+.sl-up em { font-style: normal; font-weight: 700; font-size: 13px; color: #ffd04a; }
+.sl-pp { display: flex; gap: 3px; }
+.sl-pp i { width: 7px; height: 12px; border-radius: 3px; background: rgba(255,255,255,.15); }
+.sl-pp i.f { background: #7ff0c4; }
+@media (max-width: 700px) { .sl-bar { width: 160px; } .sl-hud { min-width: 160px; } }

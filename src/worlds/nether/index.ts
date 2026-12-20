@@ -234,6 +234,7 @@ const factory: WorldFactory = (ctx) => {
     collision: col,
     spawn: { x: 0, z: -1.6, yaw: Math.PI },
     env: { background: 0x1c0408, fog: { color: 0x1c0408, density: 0.05 }, envIntensity: 0.2 },
+    dev: { 'Шахта ▶': () => ctx.startMinigame(mine(ctx)) },
     interactables: [
       {
         id: 'anvil', label: 'it.anvil', at: new THREE.Vector3(ANVIL.x, 0.9, ANVIL.z), radius: 2.6,

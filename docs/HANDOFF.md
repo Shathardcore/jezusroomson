@@ -71,13 +71,14 @@ Done:
 - Menu: «Рекорды и достижения» (two tabs; megalodon/korridor get a ▶ Play button once unlocked) and rebindable controls (`engine/Keys.ts`, saved as `jr3.keys`). Registry for both screens: `game/progress.ts`. Dimmed menu panels are now centered cards (they used to stretch full height).
 - Mini-games: 21 and «Чаепитие» (attic), «Желудок мегалодона» (island THE END), «Которидор» (pool glass + hammer).
 - The cat-gates leftover was removed.
+- «Глубинный тир» (mine, pit beside the Nether spawn), «Большая змейка» and «Змеиный край» (both from the PC snake at 20 points: lamp on → gate → Big Snake; lamp off → glitch → Snake Land). All three: pure seeded sim (`sim.ts`) + shell (`index.ts`), versus by shared seed with "curses" sent to rivals (mine: bats every 8-combo; Big Snake: caught cube-hedgehog sends a foe; Snake Land: nest → 2 shades, boss → 4). Records/achievements in `game/progress.ts`; tester panel shows them as `World.dev` shortcuts.
+- Balance bots live in `.bot/` (gitignored; build with `npx esbuild .bot/x.ts --bundle --platform=node --alias:@=./src`). Mine: skilled bot wins ~90%, average ~70%, weak ~0%; deaths mostly at the boss. Snake Land: a dumb dodging bot clears 2–3 lands of 5 with most weapons (egg best, thorns need a human — melee).
 
-Needs a real playtest: megalodon and korridor balance (both were tuned with bots), and MP for 21, tea and the versus modes.
+Needs a real playtest: megalodon, korridor, mine and Snake Land balance (tuned with bots), and MP for 21, tea and the versus modes.
 
 ## Backlog by block (one thread per block)
 1. **Mini-games**
-   - **Шахта** (classic `mine` 11495–11847): steady cart (no wobble), mobs that don't kill instantly, power-ups that change the weapon type, keep the pretty locations, record + MP mode.
-   - **Змеиный край** (`snk-js` 12902–13351) and **Большая змейка** (`bsn-js` 13352–13526): port both, with records and MP. In the classic their unlocks came from the PC snake.
+   - Mine and both snakes: done, waiting for the user's playtest feedback.
 2. **Classic story leftovers:**
    - Rhythm game with cassettes and the original songs.
    - NG+ cycles.

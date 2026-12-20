@@ -66,7 +66,7 @@ export function initDev(game: Game, input: Input, start: () => Promise<void>): v
     const w = game.world;
     if (w) {
       panel.append(head(`Здесь: ${WORLD_NAMES[w.id] ?? w.id}`));
-      panel.append(group(mk('↺ К точке появления', () => { game.player.setWorld(w); close(); })));
+      panel.append(group(mk('↺ К точке появления', () => { game.player.setWorld(w); close(); }), ...Object.entries(w.dev ?? {}).map(([k, f]) => mk(k, () => { close(); f(); }))));
       for (const it of w.interactables) {
         const row = document.createElement('div');
         row.className = 'it';

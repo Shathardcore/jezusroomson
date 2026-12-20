@@ -91,6 +91,8 @@ function boot() {
     },
     quick: (id) => void (async () => {
       await start();
+      if (id === 'mine') { await game.goTo('nether'); const { mine } = await import('@/minigames/mine'); game.ctx.startMinigame(mine(game.ctx)); return; }
+      if (id === 'snakeland') { const { snakeLand } = await import('@/minigames/snakeland'); game.ctx.startMinigame(snakeLand(game.ctx)); return; }
       const make = id === 'megalodon' ? (await import('@/minigames/megalodon')).megalodon : (await import('@/minigames/korridor')).korridor;
       game.ctx.startMinigame(make(game.ctx));
     })(),
