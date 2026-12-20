@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { Audio } from '@/engine/Audio';
-import { canvasTex, mat } from '@/engine/build';
+import { canvasTex, mat, softPoints } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
 import { Save } from '@/engine/Save';
 import { t } from '@/i18n';
@@ -178,8 +178,46 @@ const wallTex = () => canvasTex(256, 256, (x, w, h) => {
 const carpetTex = () => canvasTex(256, 256, (x, w, h) => {
   x.fillStyle = '#8f7a3e'; x.fillRect(0, 0, w, h);
   for (let k = 0; k < 9000; k++) { x.fillStyle = `rgba(${Math.random() < 0.5 ? '60,48,18' : '170,150,80'},${rnd(0.05, 0.18)})`; x.fillRect(rnd(0, w), rnd(0, h), 2, 2); }
-  for (let s = 0; s < 5; s++) { const cx = rnd(0, w), cy = rnd(0, h), r = rnd(20, 60), g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, 'rgba(50,40,15,.35)'); g.addColorStop(1, 'rgba(50,40,15,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); }
 });
+/** One irregular stain (damp carpet / water-marked ceiling). Placed one by one at random spots,
+ *  so nothing repeats with the floor tile. */
+const stainTex = (ring: boolean) => canvasTex(256, 256, (x, w, h) => {
+  for (let k = 0; k < 7; k++) {
+    const cx = w / 2 + rnd(-50, 50), cy = h / 2 + rnd(-50, 50), r = rnd(30, 80);
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+    if (ring) { g.addColorStop(0, 'rgba(120,95,40,.05)'); g.addColorStop(0.82, 'rgba(120,95,40,.16)'); g.addColorStop(0.9, 'rgba(95,70,25,.45)'); g.addColorStop(1, 'rgba(95,70,25,0)'); }
+    else { g.addColorStop(0, 'rgba(40,30,10,.2)'); g.addColorStop(0.6, 'rgba(40,30,10,.1)'); g.addColorStop(1, 'rgba(40,30,10,0)'); }
+    x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
+  }
+});
+function stains(root: THREE.Object3D, n: number, y: number, ring: boolean) {
+  const m = new THREE.MeshStandardMaterial({ map: stainTex(ring), transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
+  const geo = new THREE.PlaneGeometry(1, 1).rotateX(y > 1 ? Math.PI / 2 : -Math.PI / 2);
+  const im = new THREE.InstancedMesh(geo, m, n), o = new THREE.Object3D();
+  for (let i = 0; i < n; i++) {
+    o.position.set(rnd(0, N * CS), y, rnd(0, N * CS)); o.rotation.set(0, rnd(0, 6.3), 0);
+    const sc = rnd(0.8, 3.2); o.scale.set(sc * rnd(0.6, 1.4), 1, sc); o.updateMatrix(); im.setMatrixAt(i, o.matrix);
+  }
+  im.renderOrder = 1; root.add(im);
+}
+/** Dust hanging in the lamp light around the player (a box that wraps as you walk). */
+function dust(root: THREE.Object3D) {
+  const n = 420, B = 7, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) pos.set([rnd(-B, B), rnd(0.2, WH - 0.2), rnd(-B, B)], i * 3);
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const tex = canvasTex(32, 32, (x, w) => { const g = x.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); g.addColorStop(0, 'rgba(255,245,200,1)'); g.addColorStop(1, 'rgba(255,245,200,0)'); x.fillStyle = g; x.fillRect(0, 0, w, w); });
+  const pts = softPoints(geo, { map: tex, color: 0xfff0b0, size: 0.03, opacity: 0.5, maxPx: 4, near: 0.6 });
+  pts.frustumCulled = false; root.add(pts);
+  return (p: THREE.Vector3, t: number) => {
+    for (let i = 0; i < n; i++) {
+      let x = pos[i * 3] + Math.sin(t * 0.21 + i) * 0.002, z = pos[i * 3 + 2] + Math.cos(t * 0.17 + i * 1.3) * 0.002;
+      const dx = x - (p.x - B), dz = z - (p.z - B);
+      x = p.x - B + (((dx % (2 * B)) + 2 * B) % (2 * B)); z = p.z - B + (((dz % (2 * B)) + 2 * B) % (2 * B));
+      pos[i * 3] = x; pos[i * 3 + 2] = z; pos[i * 3 + 1] += Math.sin(t * 0.3 + i * 0.7) * 0.0015;
+    }
+    geo.attributes.position.needsUpdate = true;
+  };
+}
 const ceilTex = () => canvasTex(256, 256, (x, w, h) => {
   x.fillStyle = '#d8cfa2'; x.fillRect(0, 0, w, h);
   x.strokeStyle = 'rgba(90,80,40,.45)'; x.lineWidth = 3;
@@ -231,6 +269,9 @@ const factory: WorldFactory = (ctx) => {
   ceil.rotation.x = Math.PI / 2;
   ceil.position.set((N * CS) / 2, WH, (N * CS) / 2);
   root.add(ceil);
+  stains(root, 90, 0.006, false);
+  stains(root, 55, WH - 0.006, true);
+  const dustTick = dust(root);
 
   // walls (instanced), with collision
   const segs: { x: number; z: number; rot: boolean }[] = [];
@@ -521,6 +562,7 @@ const factory: WorldFactory = (ctx) => {
       // soft footsteps on the carpet
       const mv = ctx.input.move;
       if ((mv.x || mv.y) && ctx.player.onGround && (stepT -= dt) <= 0) { stepT = ctx.input.run ? 0.3 : 0.45; ctx.sfx('step'); }
+      dustTick(p, time);
       prints.visible = T > 75;
       if ((distT -= dt) <= 0) { distT = rnd(9, 22); distant(); }
       if (leaving >= 0) {
