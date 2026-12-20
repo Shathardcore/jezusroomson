@@ -1,6 +1,6 @@
 import type { Dict } from './ru';
 export const uk: Partial<Dict> = {
-  'title.tag': 'Тривимірна пригода, що починається в одній кімнаті',
+  'title.tag': 'Пішов ти нахуй.',
   'menu.play': 'Грати',
   'menu.continue': 'Продовжити',
   'menu.multiplayer': 'Грати з друзями',
