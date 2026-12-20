@@ -4,6 +4,7 @@
  * Falling into lava leads to the gambler's table (until you have the attic ring).
  */
 import * as THREE from 'three';
+import { tapeSpot } from '@/game/tapes';
 import { box, canvasTex, glow, mat, rng } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
 import { t } from '@/i18n';
@@ -17,6 +18,22 @@ export function nh(ix: number, iz: number): number {
   const v = Math.sin(ix * 0.37) + Math.cos(iz * 0.33) + 0.8 * Math.sin((ix + iz) * 0.21) + 0.5 * Math.sin(ix * 0.9 + iz * 0.7);
   if (v < -1.35) return -1;
   return Math.max(0, Math.min(3, Math.floor((v + 1.35) * 0.95)));
+}
+/** Highest reachable block 5+ cells from the portal island (where the classic hid its cassette). */
+function nPeak() {
+  const sk: [number, number][] = [[0, -1]], seen = new Set(['0,-1']);
+  let best: { x: number; z: number; h: number; d: number } | null = null;
+  for (let q = 0; q < sk.length; q++) {
+    const [cx, cz] = sk[q], h = nh(cx, cz), d = Math.hypot(cx, cz + 1);
+    if (d > 5 && (!best || h > best.h || (h === best.h && Math.abs(d - 11) < Math.abs(best.d - 11)))) best = { x: cx, z: cz, h, d };
+    for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = cx + ox, nz = cz + oz, k = nx + ',' + nz, nhh = nh(nx, nz);
+      if (seen.has(k) || nhh < 0 || nhh - h > 1 || Math.abs(nx) > 19 || Math.abs(nz) > 19) continue;
+      seen.add(k);
+      sk.push([nx, nz]);
+    }
+  }
+  return best ?? { x: 6, z: 4, h: 0, d: 0 };
 }
 const gh = (x: number, z: number) => nh(Math.round(x), Math.round(z));
 /** Classic netherrack: 32×32 pixel noise with dark pits and warm specks, nearest-filtered. */
@@ -42,6 +59,8 @@ const factory: WorldFactory = (ctx) => {
   const root = new THREE.Group();
   const P = { parent: root };
   const r = rng(77);
+  const pk = nPeak();
+  const tape = tapeSpot(ctx, 'nether', root, new THREE.Vector3(pk.x, pk.h + 0.75, pk.z), { scale: 2.2, beam: true });
   // ---- voxel terrain ----
   const cells: [number, number, number, boolean][] = [];
   for (let ix = -20; ix < 20; ix++) for (let iz = -20; iz < 20; iz++) {
@@ -202,6 +221,7 @@ const factory: WorldFactory = (ctx) => {
     ],
     update(dt, time) {
       lavaU.uT.value = time;
+      tape.update(time);
       const p = ctx.player.pos;
       // ghast circles and stares
       const ga = time * 0.12;

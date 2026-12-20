@@ -12,6 +12,7 @@ import type { Key } from '@/i18n';
 import type { Hud } from '@/ui/Hud';
 import type { Player } from './Player';
 import type { ItemId } from './items';
+import type { MusicMood } from '@/engine/Music';
 
 export interface Interactable {
   id: string;
@@ -46,6 +47,8 @@ export interface World {
   customControl?: boolean;
   /** Ceiling height for jumps (feet height limit), optional. */
   ceiling?: number;
+  /** Background music mood (can be a getter); default: the world id if it has a track, else 'room'. */
+  music?: MusicMood | null;
   update?(dt: number, t: number): void;
   /** Cosmetic animation that also runs behind the main menu (world shown but game not running). */
   ambient?(dt: number, t: number): void;
@@ -86,6 +89,8 @@ export interface Minigame {
   fov?: number;
   /** Enables WASD as direction actions while playing. */
   wantsDirs?: boolean;
+  /** Background music while playing: 'fight' for action games, null if it has its own. Default: keep the world's. */
+  music?: MusicMood | null;
   start(): void;
   /** Return true if the action was consumed. */
   action(a: Action): boolean;

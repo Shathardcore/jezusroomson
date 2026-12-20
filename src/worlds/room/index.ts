@@ -1,18 +1,23 @@
 /** The starting room: wires interactables, shared state and mini-games to the layout. */
 import * as THREE from 'three';
-import { canvasTex } from '@/engine/build';
+import { canvasTex, rng } from '@/engine/build';
 import { Save } from '@/engine/Save';
 import { t } from '@/i18n';
 import { OUTFITS } from '@/game/outfits';
 import type { Interactable, World, WorldFactory } from '@/game/types';
 import { drawTerminal, snake } from '@/minigames/snake';
-import { padFlasher, simon } from '@/minigames/simon';
+import { rhythm, LANE_COLORS } from '@/minigames/rhythm';
+import { tapeSpot } from '@/game/tapes';
+import { Cycle } from '@/game/cycle';
+import { buildRuin } from './ruin';
 import { rackCoop } from '@/minigames/rack';
 import { animateCat, makeCat } from '@/game/props/cat';
 import { buildRoom } from './layout';
 import { windowVista } from './vista';
 import { kidWorld } from './kidworld';
 
+/** Floor crack to the pool finale: in plain sight, away from the cellar hatch and off the rug. */
+const CRACK = new THREE.Vector3(3.0, 0.02, -0.45);
 const RGB_SETS = [[0x5be3a8, 0x6aa3ff, 0xd98cff], [0xff5a5a, 0xff9a3c, 0xffd23c], [0x3cffd2, 0x3c8cff, 0x7a3cff], [0xffffff, 0xffffff, 0xffffff]];
 
 const factory: WorldFactory = (ctx) => {
@@ -65,11 +70,18 @@ const factory: WorldFactory = (ctx) => {
   let doorA = 0;
 
   // ---- mini-games ----
-  const pads = padFlasher(ctx, R.pads);
-  const onPad = (i: number) => {
-    const p = ctx.player.pos;
-    return p.y < 0.2 && Math.abs(p.x - (-1 + i * 0.7)) < 0.31 && Math.abs(p.z + 1.2) < 0.31;
+  // ---- rhythm game at the speaker: pads flash per lane, the sub pumps, notes fly out ----
+  let rhBeat = -1;
+  const notes = noteSprites(R.root);
+  const rhHooks = {
+    lane: (l: number) => { (R.pads[l].material as THREE.MeshStandardMaterial).emissiveIntensity = 2.4; },
+    beat: (lv: number) => (rhBeat = lv),
+    fly: (l: number, small: boolean) => notes.fly(l, small),
   };
+  const tape = tapeSpot(ctx, 'room', R.root, v3(1.55, 0.64, -2.45));
+  // NG+ cycles: the room is falling apart
+  const ruin = Cycle.level() ? buildRuin(Cycle.level()) : null;
+  if (ruin) R.root.add(ruin);
   const rack = rackCoop(ctx, R.units, (n) => n >= 25 && unlock('ach.rack25'));
   const unlock = (flag: string) => {
     if (ctx.flag(flag)) return;
@@ -82,7 +94,8 @@ const factory: WorldFactory = (ctx) => {
   // ---- interactables ----
   // ---- quest: two hidden cats → stone → break the window → flight ----
   const cats = [
-    { o: makeCat(0x8a8d96, 0x6a6d76, 0xe8d060), at: v3(-3.25, 0, 0.15), ry: 0 },
+    // grey cat naps on the bed (was hidden under the desk behind the chair)
+    { o: makeCat(0x8a8d96, 0x6a6d76, 0xe8d060), at: v3(2.55, 0.58, 2.45), ry: 2.5 },
     { o: makeCat(0xe0883a, 0xf2b777, 0x4aa03a), at: v3(3.2, 2.3, -2.4), ry: -Math.PI / 2 },
   ];
   cats.forEach((c, i) => {
@@ -111,7 +124,7 @@ const factory: WorldFactory = (ctx) => {
   const meow = { t: 8 };
   const I: Interactable[] = [
     { id: 'snake', label: 'it.snake', at: v3(-3.65, 1.35, 0.1), radius: 1.7, use: () => ctx.startMinigame(snake(ctx, R.screen, (n) => n >= 20 && unlock('ach.snake20'))) },
-    { id: 'simon', label: 'it.simon', at: v3(0.2, 0.7, -2.6), radius: 1.9, use: () => ctx.startMinigame(simon(ctx, pads.flash, onPad, (n) => n >= 10 && unlock('ach.simon10'))) },
+    { id: 'simon', label: 'it.simon', at: v3(0.2, 0.7, -2.6), radius: 1.9, use: () => ctx.startMinigame(rhythm(ctx, rhHooks)) },
     { id: 'rack', label: 'it.rack', at: v3(3.2, 1.4, -1.95), radius: 1.9, use: () => ctx.startMinigame(rack.minigame()) },
     { id: 'lamp', label: 'it.lamp', at: v3(-3.5, 1.4, -0.8), radius: 1.5, use: () => { ctx.sfx('click'); shared.set('room.lamp', !shared.get('room.lamp', true)); } },
     { id: 'rgb', label: 'it.rgb', at: v3(-2.89, 0.6, -2.2), radius: 1.5, use: () => { ctx.sfx('click'); shared.set('room.rgb', (shared.get('room.rgb', 0) + 1) % RGB_SETS.length); } },
@@ -163,7 +176,7 @@ const factory: WorldFactory = (ctx) => {
       use: () => (ctx.items.has('ring') ? ctx.goTo('attic') : (ctx.sfx('bad'), ctx.hud.toast(t('q.needRing')))),
     },
     {
-      id: 'crack', label: 'it.crack', at: v3(-1.3, 0.02, 2.25), radius: 1.3,
+      id: 'crack', label: 'it.crack', at: CRACK.clone(), radius: 1.5,
       use: () => {
         if (!ctx.items.has('hammer')) { ctx.sfx('thud'); ctx.hud.toast(t('q.needHammer')); return; }
         ctx.sfx('boom');
@@ -171,22 +184,29 @@ const factory: WorldFactory = (ctx) => {
       },
     },
   ];
-  // floor crack in front of the bookcase (leads to the pool finale)
-  const crackT = canvasTex(256, 256, (c) => {
-    c.strokeStyle = 'rgba(10,6,4,.9)';
+  // floor crack in the open floor between the rug and the server rack, faintly glowing from below
+  const crackLines = (glow: boolean) => canvasTex(512, 512, (c) => {
+    const r = rng(7);
     c.lineCap = 'round';
+    c.lineJoin = 'round';
     const br = (x: number, y: number, a: number, len: number, w: number) => {
-      if (len < 8 || w < 0.6) return;
+      if (len < 10 || w < 0.8) return;
       const x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len;
-      c.lineWidth = w; c.beginPath(); c.moveTo(x, y); c.lineTo(x2, y2); c.stroke();
-      br(x2, y2, a + (Math.random() - 0.5) * 0.9, len * 0.75, w * 0.75);
-      if (Math.random() < 0.45) br(x2, y2, a + (Math.random() < 0.5 ? 0.8 : -0.8), len * 0.5, w * 0.55);
+      if (glow) { c.strokeStyle = '#fff'; c.lineWidth = Math.max(1, w * 0.35); }
+      else { c.strokeStyle = 'rgba(12,6,4,.92)'; c.lineWidth = w; }
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x2, y2); c.stroke();
+      br(x2, y2, a + (r() - 0.5) * 0.9, len * 0.74, w * 0.74);
+      if (r() < 0.5) br(x2, y2, a + (r() < 0.5 ? 0.8 : -0.8), len * 0.5, w * 0.55);
     };
-    for (let i = 0; i < 5; i++) br(128, 128, (i / 5) * Math.PI * 2, 34, 5);
+    if (!glow) { c.fillStyle = 'rgba(12,6,4,.85)'; c.beginPath(); c.ellipse(256, 256, 22, 15, 0.4, 0, Math.PI * 2); c.fill(); }
+    for (let i = 0; i < 7; i++) br(256, 256, (i / 7) * Math.PI * 2 + r() * 0.4, 70, 11);
   });
-  const crack = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshStandardMaterial({ map: crackT, transparent: true, depthWrite: false, roughness: 1 }));
+  const crack = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshStandardMaterial({
+    map: crackLines(false), emissiveMap: crackLines(true), emissive: 0x9a5cff, emissiveIntensity: 1.6,
+    transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2,
+  }));
   crack.rotation.x = -Math.PI / 2;
-  crack.position.set(-1.3, 0.004, 2.25);
+  crack.position.set(CRACK.x, 0.01, CRACK.z);
   R.root.add(crack);
 
   // ---- per-frame ----
@@ -203,9 +223,13 @@ const factory: WorldFactory = (ctx) => {
       if (catsFound() < 2) ctx.sfx('meow');
     }
     // EQ + subwoofer pulse
-    const beat = Math.max(0, Math.sin(time * 7.5)) ** 4;
+    const beat = rhBeat >= 0 ? rhBeat : Math.max(0, Math.sin(time * 7.5)) ** 4;
+    R.pads.forEach((pd) => { const m = pd.material as THREE.MeshStandardMaterial; m.emissiveIntensity = Math.max(0.15, m.emissiveIntensity - dt * 6); });
+    notes.update(dt);
+    ruin?.userData.tick(dt, time);
+    tape.update(time);
     R.eq.forEach((b, i) => (b.scale.y = 0.25 + Math.abs(Math.sin(time * (2 + i * 0.37) + i)) * 0.9 + beat * 0.3));
-    R.cone.scale.setScalar(1 + beat * 0.06);
+    R.cone.scale.set(1 + beat * 0.14, 1 + beat * 0.6, 1 + beat * 0.14);
     R.portalTex.offset.y = time * 0.25;
     R.portalTex.offset.x = Math.sin(time * 0.7) * 0.1;
     // door swing
@@ -248,10 +272,42 @@ const factory: WorldFactory = (ctx) => {
       vista.dispose();
       kids.dispose();
       offs.forEach((f) => f());
-      pads.dispose();
       rack.dispose();
     },
   };
   return world;
 };
 export default factory;
+
+/** Glowing ♪ sprites that fly out of the speaker during the rhythm game (classic effect). */
+function noteSprites(parent: THREE.Object3D) {
+  const tex = ['♪', '♫', '♬', '♩'].map((ch) => canvasTex(64, 64, (x) => {
+    x.font = 'bold 52px serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = '#fff'; x.shadowColor = '#fff'; x.shadowBlur = 10; x.fillText(ch, 32, 34);
+  }));
+  const live: { s: THREE.Sprite; v: THREE.Vector3; t: number; l: number; sz: number; w: number }[] = [];
+  return {
+    fly(l: number, small: boolean) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex[(Math.random() * 4) | 0], color: LANE_COLORS[l], transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      if (small) s.position.set((Math.random() < 0.5 ? -0.9 : 1.2) + Math.random() * 0.3, 0.75, -2.4);
+      else if (Math.random() < 0.5) s.position.set(-1 + l * 0.7, 0.2, -1.2);
+      else s.position.set(2.2, 0.9, -2.0);
+      const sz = small ? 0.16 : 0.28;
+      s.scale.setScalar(sz);
+      parent.add(s);
+      live.push({ s, v: new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.9 + Math.random() * 0.6, 0.4 + Math.random() * 0.5), t: 0, l: small ? 1.3 : 1.8, sz, w: Math.random() * 6 });
+      if (live.length > 60) { const o = live.shift()!; parent.remove(o.s); o.s.material.dispose(); }
+    },
+    update(dt: number) {
+      for (let i = live.length - 1; i >= 0; i--) {
+        const f = live[i];
+        f.t += dt;
+        f.s.position.addScaledVector(f.v, dt);
+        f.s.position.x += Math.sin(f.t * 4 + f.w) * dt * 0.3;
+        f.s.material.opacity = Math.max(0, 1 - f.t / f.l);
+        f.s.scale.setScalar(f.sz * (1 + f.t * 0.4));
+        if (f.t >= f.l) { parent.remove(f.s); f.s.material.dispose(); live.splice(i, 1); }
+      }
+    },
+  };
+}

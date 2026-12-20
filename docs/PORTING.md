@@ -36,7 +36,7 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | r14 | 12060–12129 | Beyond-portal drawn kids world behind a barrier | ✅ `worlds/room/kidworld.ts` (shown until the portal is lit with the lighter) |
 | r15, r16 | 12130–12202 | Ring-flight timer, compass home | ⬜ |
 | rec, srun, r17 | 12203–12304 | Records, speedrun timer, leaderboard after activities, NG+ variants | ⬜ |
-| music | 12409–12465 | Generative background music + settings | ⬜ |
+| music | 12409–12465 | Generative background music + settings | ✅ `engine/Music.ts` |
 | lb, auth | 12466–12664 | Online leaderboard + Steam/Google login via Supabase | ⬜ (plan: optional login: Steam, Google, own nick+password; no classic progress import) |
 | fake, hello-js, logo-js | 12665–12807 | Fake "simple room" intro in an iframe (~37 KB of embedded HTML) + hello screen | 🗑 dropped; the real room is the intro |
 | snk-js | 12902–13351 | Big snake mode | ⬜ |

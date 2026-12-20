@@ -244,6 +244,7 @@ export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void): Mi
 
   return {
     id: 'korridor',
+    music: null,
     start() {
       ctx.input.unlock();
       ctx.input.blocked = true;

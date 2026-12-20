@@ -1,6 +1,7 @@
 /** Foggy daytime city (turns dark during the dog ambush): on foot or by car, ambient traffic, story missions, portal home. */
 import * as THREE from 'three';
 import { t } from '@/i18n';
+import { tapeSpot } from '@/game/tapes';
 import { makeCar, Vehicle } from '@/game/props/car';
 import type { World, WorldFactory } from '@/game/types';
 import { cityHit } from './gen';
@@ -19,12 +20,17 @@ const factory: WorldFactory = (ctx) => {
   C.root.add(car.mesh.root);
   car.step(0, 0, 0, false, () => false);
   const traffic = new Traffic(C.root);
+  // golden cassette on a far crossroads, marked by a beam over the roofs
+  const tapeAt = new THREE.Vector3();
+  const tape = tapeSpot(ctx, 'city', C.root, new THREE.Vector3(-60, 1.1, -120), { scale: 3, beam: true, from: () => (inCar ? tapeAt.set(car.x, 1, car.z) : tapeAt.set(player.pos.x, player.pos.y + 0.9, player.pos.z)) });
   let inCar = false;
   let nitro = 3; // seconds of boost available
   const camPos = new THREE.Vector3(0, 6, 10);
   const remoteCars = new Map<THREE.Object3D, THREE.Group>();
 
+  let night = false;
   const setMood = (dark: boolean) => {
+    night = dark;
     const m = dark ? DARK : DAY;
     const sc = engine.scene;
     (sc.fog as THREE.FogExp2 | null)?.color.setHex(m.fog);
@@ -100,6 +106,7 @@ const factory: WorldFactory = (ctx) => {
     }
     C.stream(px, pz);
     C.tick(time);
+    tape.update(time);
     traffic.update(dt, px, pz, [{ x: car.x, z: car.z }, { x: player.pos.x, z: player.pos.z }]);
     (C.portalPlane.material as THREE.MeshBasicMaterial).opacity = 0.4 + Math.sin(time * 3) * 0.12;
     const target = missions.update(dt, time, car, inCar);
@@ -136,6 +143,9 @@ const factory: WorldFactory = (ctx) => {
     ],
     get customControl() {
       return inCar;
+    },
+    get music() {
+      return night ? 'night' as const : 'city' as const;
     },
     update,
     dispose() {

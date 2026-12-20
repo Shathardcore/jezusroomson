@@ -3,6 +3,7 @@
  * Gameplay code reads `move`, `run`, `consumeLook()` and listens for `action` events.
  */
 import { Emitter } from './events';
+import { installKeys } from './Keys';
 import { Save } from './Save';
 
 export type Action = 'use' | 'jump' | 'quit' | 'view' | 'emote' | 'chat' | 'menu' | 'up' | 'down' | 'left' | 'right';
@@ -40,6 +41,7 @@ export class Input extends Emitter<Events> {
 
   constructor(private canvas: HTMLCanvasElement) {
     super();
+    installKeys(); // must be the first key listener: it translates rebound keys to the default codes below
     addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement) return;
       if (e.code === 'Escape' || (!this.blocked && e.code === 'Enter')) {
@@ -84,8 +86,10 @@ export class Input extends Emitter<Events> {
     if (this.locked) document.exitPointerLock();
   }
 
+  /** NG+ mirror cycle: the picture is flipped, so left/right input is flipped too. */
+  mirror = false;
   addLook(dx: number, dy: number): void {
-    this.lookX += dx * this.sens;
+    this.lookX += (this.mirror ? -dx : dx) * this.sens;
     this.lookY += dy * this.sens;
   }
   consumeLook(): [number, number] {
@@ -106,6 +110,7 @@ export class Input extends Emitter<Events> {
       x += dz(gp.axes[0]);
       y -= dz(gp.axes[1]);
     }
+    if (this.mirror) x = -x;
     const l = Math.hypot(x, y);
     return l > 1 ? { x: x / l, y: y / l } : { x, y };
   }

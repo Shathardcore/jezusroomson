@@ -1,5 +1,12 @@
 /** Dragon flight through rings above the snowy valley. Completing it gives the cellar key. */
 import * as THREE from 'three';
+import { tapeSpot } from '@/game/tapes';
+import { Cycle } from '@/game/cycle';
+
+const NG_TRACKS: [number, number, number][][] = [
+  [[-6, 9, -34], [14, 7, -58], [-10, 13, -82], [-36, 20, -70], [-50, 14, -40], [-38, 9, -10], [-12, 16, 10], [18, 24, 0], [34, 14, -26]],
+  [[6, 7, -30], [-8, 19, -48], [10, 9, -64], [-14, 27, -74], [-34, 11, -58], [-30, 31, -30], [-8, 9, -16], [16, 28, -8], [30, 13, -34]],
+];
 import { Save } from '@/engine/Save';
 import { t } from '@/i18n';
 import { makeDragon } from '@/game/props/dragon';
@@ -13,6 +20,22 @@ const factory: WorldFactory = (ctx) => {
   const { player, input, engine, hud } = ctx;
   const dragon = makeDragon();
   F.root.add(dragon.root);
+  // NG+ cycles fly other, tighter tracks (classic round 8)
+  const ngL = Cycle.level(), ringK = [1, 0.86, 0.74][ngL];
+  if (ngL) {
+    const pts = NG_TRACKS[ngL - 1].map(([px, py, pz]) => new THREE.Vector3(px, Math.max(py, terrainH(px, pz) + 7), pz));
+    F.rings.forEach((r, i) => {
+      const p = pts[i];
+      r.grp.position.copy(p);
+      if (pts[i + 1]) r.grp.lookAt(pts[i + 1]);
+      else r.grp.lookAt(p.clone().multiplyScalar(2).sub(pts[i - 1]));
+      r.grp.scale.setScalar(ringK);
+      r.pos.copy(p);
+      r.n.set(0, 0, 1).applyQuaternion(r.grp.quaternion);
+    });
+  }
+  const dragonAt = new THREE.Vector3();
+  const tape = tapeSpot(ctx, 'flight', F.root, new THREE.Vector3(-22, Math.max(30, terrainH(-22, -52) + 8), -52), { scale: 9, from: () => dragonAt.set(x, y, z) });
   // other players' dragons follow their avatars
   const mounts = new Map<THREE.Object3D, THREE.Group>();
 
@@ -96,19 +119,20 @@ const factory: WorldFactory = (ctx) => {
     engine.camera.updateProjectionMatrix();
 
     F.tick(tt, engine.camera.position, dt);
+    tape.update(tt);
 
     // ---- rings ----
     if (!done) {
       time += dt;
       hud.status(`${t('fl.ring', { n: idx, total: F.rings.length })} · ${t('fl.time', { s: fmt(time) })}`);
       const r = F.rings[idx];
-      r.grp.scale.setScalar(1 + 0.06 * Math.sin(tt * 5));
+      r.grp.scale.setScalar(ringK * (1 + 0.06 * Math.sin(tt * 5)));
       const d1 = new THREE.Vector3(x, y, z).sub(r.pos).dot(r.n);
       const d0 = prev.clone().sub(r.pos).dot(r.n);
       if (Math.sign(d0) !== Math.sign(d1)) {
         const lat = new THREE.Vector3(x, y, z).sub(r.pos).addScaledVector(r.n, -d1).length();
-        if (lat < 5.8) {
-          r.grp.scale.setScalar(1);
+        if (lat < 5.8 * ringK) {
+          r.grp.scale.setScalar(ringK);
           idx++;
           ctx.sfx('pickup');
           spd = 30;
