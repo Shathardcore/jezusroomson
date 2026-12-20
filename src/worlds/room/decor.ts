@@ -12,66 +12,28 @@ const glowTex = () => canvasTex(64, 64, (x) => {
   x.fillStyle = g; x.fillRect(0, 0, 64, 64);
 });
 
-function shaftMat(col: number, op: number) {
+const OCC = [[1.8, 0, -2.9, 2.6, 1.0, -2.1], [-1.4, 0, -2.95, 1.8, 0.5, -2.25], [-0.9, 0.5, -2.75, 1.3, 0.78, -2.45]];
+function shaftMat(col: number, op: number, occ = false) {
   return new THREE.ShaderMaterial({
-    uniforms: { uC: { value: new THREE.Color(col) }, uOp: { value: op } },
-    vertexShader: 'varying vec2 vUv;varying vec3 vN;varying vec3 vV;void main(){vUv=uv;vN=normalize(normalMatrix*normal);vec4 mv=modelViewMatrix*vec4(position,1.);vV=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}',
+    uniforms: {
+      uC: { value: new THREE.Color(col) }, uOp: { value: op }, uOcc: { value: occ ? 1 : 0 },
+      // light direction along the beam (window → floor); occluders: subwoofer, console, console top
+      uD: { value: new THREE.Vector3(0, -Math.cos(1.05), Math.sin(1.05)) },
+      uOa: { value: OCC.map((o) => new THREE.Vector3(o[0], o[1], o[2])) },
+      uOb: { value: OCC.map((o) => new THREE.Vector3(o[3], o[4], o[5])) },
+    },
+    vertexShader: 'varying vec2 vUv;varying vec3 vN;varying vec3 vV;varying vec3 vW;void main(){vUv=uv;vN=normalize(normalMatrix*normal);vW=(modelMatrix*vec4(position,1.)).xyz;vec4 mv=modelViewMatrix*vec4(position,1.);vV=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}',
     // soft on every side: fades out where the beam enters the wall/shade, where it meets the floor
     // and towards the edges of each face, so no hard cut lines show where it crosses geometry
-    fragmentShader: 'uniform vec3 uC;uniform float uOp;varying vec2 vUv;varying vec3 vN;varying vec3 vV;void main(){float e=pow(abs(dot(vN,vV)),2.);float f=fract(vUv.x*4.);float side=smoothstep(0.,.3,f)*smoothstep(1.,.7,f);float len=smoothstep(0.,.45,vUv.y)*smoothstep(1.,.72,vUv.y);float a=uOp*len*side*e;gl_FragColor=vec4(uC*a,1.);}',
+    fragmentShader: `uniform vec3 uC;uniform float uOp;uniform vec3 uD;uniform vec3 uOa[3],uOb[3];uniform float uOcc;varying vec2 vUv;varying vec3 vN;varying vec3 vV;varying vec3 vW;
+vec2 slab(vec3 o,vec3 d,vec3 a,vec3 b){vec3 i=1./d;vec3 t0=(a-o)*i,t1=(b-o)*i;vec3 mn=min(t0,t1),mx=max(t0,t1);return vec2(max(max(mn.x,mn.y),mn.z),min(min(mx.x,mx.y),mx.z));}
+float sdb(vec3 p,vec3 a,vec3 b){vec3 c=(a+b)*.5,h=(b-a)*.5;vec3 q=abs(p-c)-h;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.);}
+float shade(vec3 p){if(uOcc<.5)return 1.;float soft=1.;for(int i=0;i<3;i++)soft=min(soft,smoothstep(0.,.3,sdb(p,uOa[i],uOb[i])));soft*=smoothstep(-2.97,-2.55,p.z);float s=(p.z+2.97)/uD.z;for(int i=0;i<3;i++){vec2 t=slab(p,-uD,uOa[i]-.06,uOb[i]+.06);if(t.x<t.y&&t.y>0.&&t.x<s){float k=clamp((t.y-max(t.x,0.))*4.,0.,1.);return soft*(1.-k);}}return soft;}
+void main(){float e=pow(abs(dot(vN,vV)),2.);float f=fract(vUv.x*4.);
+float side=mix(smoothstep(0.,.3,f)*smoothstep(1.,.7,f),1.,uOcc);float len=smoothstep(0.,.45,vUv.y)*smoothstep(1.,.72,vUv.y);
+float a=uOp*len*side*e*smoothstep(0.,.3,vW.y)*shade(vW);gl_FragColor=vec4(uC*a,1.);}`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   });
-}
-
-/**
- * Moonlight through the window as a ray-marched volume inside a box (no cone geometry, so no
- * corners or cut lines). Each sample is lit if, traced back along the moon direction, it lands
- * inside the window opening (soft edges + mullion cross) and no occluder box (speaker console,
- * subwoofer) stands in between. Same direction as the moon DirectionalLight, so the beam meets
- * the shadow-mapped light patch on the floor.
- */
-function windowBeam(): THREE.Mesh {
-  const lo = new THREE.Vector3(-0.9, -0.05, -2.97), hi = new THREE.Vector3(2.4, 2.97, 1.8);
-  const geo = new THREE.BoxGeometry(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z);
-  geo.translate((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2);
-  const occ = [
-    [1.8, 0, -2.9, 2.6, 1.0, -2.1], // subwoofer
-    [-1.4, 0, -2.95, 1.8, 0.5, -2.25], // console
-    [-0.9, 0.5, -2.75, 1.3, 0.78, -2.45], // console top
-  ];
-  const m = new THREE.ShaderMaterial({
-    uniforms: {
-      uLo: { value: lo }, uHi: { value: hi },
-      uD: { value: new THREE.Vector3(-2.1, -5.5, 8.5).normalize() },
-      uC: { value: new THREE.Color(0x9ec8ff) }, uOp: { value: 0.09 },
-      uOa: { value: occ.map((o) => new THREE.Vector3(o[0], o[1], o[2])) },
-      uOb: { value: occ.map((o) => new THREE.Vector3(o[3], o[4], o[5])) },
-    },
-    vertexShader: 'varying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}',
-    fragmentShader: `uniform vec3 uLo,uHi,uD,uC;uniform float uOp;uniform vec3 uOa[3],uOb[3];varying vec3 vW;
-vec2 slab(vec3 o,vec3 d,vec3 a,vec3 b){vec3 i=1./d;vec3 t0=(a-o)*i,t1=(b-o)*i;vec3 mn=min(t0,t1),mx=max(t0,t1);return vec2(max(max(mn.x,mn.y),mn.z),min(min(mx.x,mx.y),mx.z));}
-float lit(vec3 p){
-  float s=(p.z+2.97)/uD.z; if(s<0.) return 0.;
-  vec3 q=p-uD*s; float e=.03+.035*s;
-  float m=smoothstep(.6-e,.6+e,q.x)*smoothstep(2.2+e,2.2-e,q.x)*smoothstep(1.7-e,1.7+e,q.y)*smoothstep(2.93+e,2.93-e,q.y);
-  float bar=e*.6+.02; m*=1.-.75*(1.-smoothstep(.0,bar,abs(q.x-1.4)))*step(1.7,q.y); m*=1.-.75*(1.-smoothstep(.0,bar,abs(q.y-2.3)));
-  for(int i=0;i<3;i++){vec2 t=slab(p,-uD,uOa[i],uOb[i]);if(t.x<t.y&&t.y>0.&&t.x<s)return 0.;}
-  return m*exp(-s*.18);
-}
-void main(){
-  vec3 ro=cameraPosition,rd=normalize(vW-ro);
-  vec2 t=slab(ro,rd,uLo,uHi); float a=max(t.x,0.),b=t.y; if(b<=a) discard;
-  float n=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
-  const int N=28; float dt=(b-a)/float(N); float acc=0.;
-  for(int i=0;i<N;i++){vec3 p=ro+rd*(a+dt*(float(i)+n)); acc+=lit(p)*smoothstep(0.,.25,p.y);}
-  acc*=dt; gl_FragColor=vec4(uC*acc*uOp*4.,1.);
-}`,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide,
-  });
-  const mesh = new THREE.Mesh(geo, m);
-  mesh.frustumCulled = false;
-  mesh.renderOrder = 5;
-  return mesh;
 }
 
 export function buildDecor(root: THREE.Object3D) {
@@ -253,7 +215,11 @@ export function buildDecor(root: THREE.Object3D) {
   const lampShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 1.05, 1.55, 24, 1, true), shaftMat(0xffc878, 0.22));
   lampShaft.position.set(-3.5, 0.78, -0.8);
   deco.add(lampShaft);
-  deco.add(windowBeam());
+  const winShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.7, 3.4, 24, 1, true), shaftMat(0x9ec8ff, 0.1, true));
+  winShaft.position.set(1.4, 1.3, -1.45);
+  winShaft.rotation.set(-1.05, 0, 0);
+  winShaft.rotateY(Math.PI / 4);
+  deco.add(winShaft);
   const lampGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowT, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
   lampGlow.scale.set(1.6, 1.6, 1);
   lampGlow.position.set(-3.5, 1.62, -0.8);
