@@ -18,6 +18,10 @@ export class Collision {
   radius = 0.25;
   /** Extra procedural obstacle test (e.g. infinite city): true = blocked. */
   test?: (x: number, z: number, r: number) => boolean;
+  /** Procedural terrain height (overrides the flat 0 floor). */
+  groundFn?: (x: number, z: number) => number;
+  /** Max height difference the terrain lets you walk up (with groundFn). */
+  terrainStep = 1.05;
   stepHeight = 0.35;
 
   add(x0: number, z0: number, x1: number, z1: number, top = Infinity, id?: string): AABB {
@@ -42,12 +46,13 @@ export class Collision {
     const B = this.bounds;
     if (x < B.x0 + r || x > B.x1 - r || z < B.z0 + r || z > B.z1 - r) return true;
     if (this.test?.(x, z, r)) return true;
+    if (this.groundFn && this.groundFn(x, z) - y > this.terrainStep) return true;
     for (const b of this.boxes) if (this.hits(b, x, z, r) && b.top > y + this.stepHeight) return true;
     return false;
   }
   /** Highest walkable surface under the player (0 = floor). */
   ground(x: number, z: number, y: number): number {
-    let g = 0;
+    let g = this.groundFn ? this.groundFn(x, z) : 0;
     const r = this.radius * 0.6;
     for (const b of this.boxes) if (b.top !== Infinity && this.hits(b, x, z, r) && b.top <= y + this.stepHeight && b.top > g) g = b.top;
     return g;

@@ -1,0 +1,229 @@
+/**
+ * Nether: voxel islands over a lava sea, glowstone, a ghast that throws fireballs,
+ * the anvil (smith outfit + scrap → hammer) and the portal home.
+ * Falling into lava leads to the gambler's table (until you have the attic ring).
+ */
+import * as THREE from 'three';
+import { box, glow, mat, noiseTex, rng } from '@/engine/build';
+import { Collision } from '@/engine/Collision';
+import { t } from '@/i18n';
+import type { World, WorldFactory } from '@/game/types';
+
+/** Height in blocks (0..3) or -1 for lava. Ported from the classic `nh()`. */
+export function nh(ix: number, iz: number): number {
+  if (ix < -20 || ix > 19 || iz < -20 || iz > 19) return -1;
+  const dx = ix, dz = iz + 1;
+  if (dx * dx + dz * dz <= 25) return 0;
+  const v = Math.sin(ix * 0.37) + Math.cos(iz * 0.33) + 0.8 * Math.sin((ix + iz) * 0.21) + 0.5 * Math.sin(ix * 0.9 + iz * 0.7);
+  if (v < -1.35) return -1;
+  return Math.max(0, Math.min(3, Math.floor((v + 1.35) * 0.95)));
+}
+const gh = (x: number, z: number) => nh(Math.round(x), Math.round(z));
+const ANVIL = { x: -3.1, z: 0.45 };
+
+const factory: WorldFactory = (ctx) => {
+  const root = new THREE.Group();
+  const P = { parent: root };
+  const r = rng(77);
+  // ---- voxel terrain ----
+  const cells: [number, number, number, boolean][] = [];
+  for (let ix = -20; ix < 20; ix++) for (let iz = -20; iz < 20; iz++) {
+    const h = nh(ix, iz);
+    for (let k = 0; k <= h; k++) cells.push([ix, k - 0.5, iz, k === h]);
+  }
+  const blocks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, { roughness: 0.95, map: (() => { const t = noiseTex('#c8c0c0', 0.35, 5, 64); t.magFilter = THREE.NearestFilter; return t; })() }, false), cells.length);
+  const o = new THREE.Object3D();
+  const c = new THREE.Color();
+  cells.forEach(([x, y, z, top], i) => {
+    o.position.set(x, y, z);
+    o.updateMatrix();
+    blocks.setMatrixAt(i, o.matrix);
+    c.setHSL(r() * 0.02, 0.55, (top ? 0.2 : 0.13) + r() * 0.05);
+    blocks.setColorAt(i, c);
+  });
+  blocks.castShadow = blocks.receiveShadow = true;
+  root.add(blocks);
+  // ---- lava (animated shader) ----
+  const lavaU = { uT: { value: 0 } };
+  const lava = new THREE.Mesh(
+    new THREE.PlaneGeometry(400, 400),
+    new THREE.ShaderMaterial({
+      uniforms: lavaU, fog: false, toneMapped: false,
+      vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+      fragmentShader: `varying vec2 vP; uniform float uT;
+        float n(vec2 p){ return sin(p.x*.7+uT*.6)*sin(p.y*.6-uT*.4) + .5*sin(p.x*1.9-uT)*sin(p.y*2.3+uT*.7); }
+        void main(){ float v = n(vP) * .5 + .5; vec3 col = mix(vec3(1.2,.25,.02), vec3(2.6,1.3,.25), smoothstep(.55,.95,v));
+          col = mix(col, vec3(.35,.05,0.), smoothstep(.35,.05,v)); float d = length(vP)/120.; gl_FragColor = vec4(col * (1. - d*.6), 1.); }`,
+    }),
+  );
+  lava.rotation.x = -Math.PI / 2;
+  lava.position.y = -0.55;
+  root.add(lava);
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), mat(0x2a0808, { roughness: 1 }, false));
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.y = 18;
+  root.add(ceiling);
+  // glowstone clusters
+  for (const [gx, gy, gz] of [[-8, 13, 6], [9, 12, -4], [4, 14, 14], [-12, 13, -10], [14, 13, 10]]) {
+    for (let j = 0; j < 6; j++) {
+      const s = 0.9 + r() * 0.8;
+      box(s, s, s, glow(0xffd27a, 2.2), { ...P, x: gx + (r() - 0.5) * 2.5, y: gy + (r() - 0.5) * 2, z: gz + (r() - 0.5) * 2.5, shadow: false });
+    }
+    const l = new THREE.PointLight(0xffa860, 40, 30, 1.6);
+    l.position.set(gx, gy - 1.5, gz);
+    root.add(l);
+  }
+  const fill = new THREE.HemisphereLight(0xff8050, 0x401008, 0.5);
+  root.add(fill);
+  const lavaGlow = new THREE.DirectionalLight(0xff6a20, 1.2);
+  lavaGlow.position.set(0, -5, 0);
+  root.add(lavaGlow);
+  const key = new THREE.DirectionalLight(0xffb070, 1.0);
+  key.position.set(8, 16, 6);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  Object.assign(key.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, near: 1, far: 50 });
+  root.add(key);
+  // embers
+  const EM = 500;
+  const emG = new THREE.BufferGeometry();
+  const emA = new Float32Array(EM * 3);
+  for (let i = 0; i < EM; i++) { emA[i * 3] = (r() - 0.5) * 40; emA[i * 3 + 1] = r() * 12; emA[i * 3 + 2] = (r() - 0.5) * 40; }
+  emG.setAttribute('position', new THREE.BufferAttribute(emA, 3));
+  root.add(new THREE.Points(emG, new THREE.PointsMaterial({ color: 0xff9a3c, size: 0.12, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })));
+
+  // ---- portal home ----
+  const obs = mat(0x1a0b2e, { roughness: 0.3, metalness: 0.2 });
+  box(0.8, 4.2, 0.8, obs, { ...P, x: -1.5, y: 2.1, z: -3.2 });
+  box(0.8, 4.2, 0.8, obs, { ...P, x: 1.5, y: 2.1, z: -3.2 });
+  box(3.8, 0.8, 0.8, obs, { ...P, y: 3.8, z: -3.2 });
+  const portal = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 3.4), new THREE.MeshBasicMaterial({ color: 0xb060ff, transparent: true, opacity: 0.75, side: THREE.DoubleSide, toneMapped: false }));
+  portal.position.set(0, 1.7, -3.2);
+  root.add(portal);
+  const pl = new THREE.PointLight(0xb060ff, 12, 10, 2);
+  pl.position.set(0, 2, -2.5);
+  root.add(pl);
+  // ---- anvil ----
+  const iron = mat(0x55545b, { metalness: 0.8, roughness: 0.35 });
+  box(0.88, 0.22, 0.72, mat(0x34343b, { metalness: 0.7, roughness: 0.5 }), { ...P, x: ANVIL.x, y: 0.11, z: ANVIL.z });
+  box(0.54, 0.42, 0.48, iron, { ...P, x: ANVIL.x, y: 0.42, z: ANVIL.z });
+  box(1.25, 0.22, 0.78, mat(0x777780, { metalness: 0.85, roughness: 0.3 }), { ...P, x: ANVIL.x, y: 0.74, z: ANVIL.z }, 0.03);
+  const anvilGlow = new THREE.PointLight(0xffa05a, 4, 5, 2);
+  anvilGlow.position.set(ANVIL.x, 1.1, ANVIL.z);
+  root.add(anvilGlow);
+
+  // ---- ghast ----
+  const ghast = new THREE.Group();
+  const gm = mat(0xf0e8ec, { roughness: 0.7 });
+  box(3.6, 3.6, 3.6, gm, { parent: ghast }, 0.3);
+  for (const s of [-1, 1]) box(0.5, 0.3, 0.1, mat(0x222222), { parent: ghast, x: s * 0.8, y: 0.5, z: 1.82, shadow: false });
+  box(0.9, 0.5, 0.1, mat(0x222222), { parent: ghast, y: -0.6, z: 1.82, shadow: false });
+  const tents: THREE.Mesh[] = [];
+  for (let i = 0; i < 9; i++) tents.push(box(0.35, 2.4, 0.35, gm, { parent: ghast, x: ((i % 3) - 1) * 1.1, y: -2.8, z: (((i / 3) | 0) - 1) * 1.1 }, 0.1));
+  root.add(ghast);
+  const fbs: { m: THREE.Mesh; dir: THREE.Vector3; close: number; back: boolean }[] = [];
+  let fbT = 5;
+  const fbM = glow(0xff8a1a, 4);
+
+  const col = new Collision();
+  col.bounds = { x0: -21, z0: -21, x1: 20, z1: 20 };
+  col.groundFn = (x, z) => Math.max(gh(x, z), -1);
+  col.add(-1.9, -3.6, -1.1, -2.8);
+  col.add(1.1, -3.6, 1.9, -2.8);
+  col.addC(ANVIL.x, ANVIL.z, 1.25, 0.78, 0.85);
+
+  const v = new THREE.Vector3();
+  const nearestFireball = () => {
+    const p = ctx.player.eye(v);
+    let best: (typeof fbs)[number] | null = null, bd = 3.8;
+    for (const f of fbs) { const d = f.m.position.distanceTo(p); if (d < bd && !f.back) { bd = d; best = f; } }
+    return best;
+  };
+  const ghastHits = { n: 0 };
+
+  const world: World = {
+    id: 'nether',
+    root,
+    collision: col,
+    spawn: { x: 0, z: -1.6, yaw: Math.PI },
+    env: { background: 0x3a0a0a, fog: { color: 0x3a0a0a, density: 0.045 }, envIntensity: 0.2 },
+    interactables: [
+      {
+        id: 'anvil', label: 'it.anvil', at: new THREE.Vector3(ANVIL.x, 0.9, ANVIL.z), radius: 2.6,
+        use: () => {
+          if (ctx.items.has('hammer')) return ctx.hud.toast(t('ne.hasHammer'));
+          if (ctx.player.avatar.outfitId !== 'smith') { ctx.sfx('bad'); return ctx.hud.toast(t('ne.needSmith')); }
+          if (!ctx.items.has('scrap')) { ctx.sfx('bad'); return ctx.hud.toast(t('ne.needScrap')); }
+          ctx.items.take('scrap');
+          ctx.items.give('hammer');
+          ctx.sfx('repair');
+        },
+      },
+      {
+        id: 'fireball', label: 'it.deflect', at: new THREE.Vector3(), radius: 99, noAim: true,
+        enabled: () => !!nearestFireball(),
+        use: () => {
+          const f = nearestFireball();
+          if (!f) return;
+          f.back = true;
+          f.dir.subVectors(ghast.position, f.m.position).normalize();
+          ctx.sfx('whoosh');
+        },
+      },
+    ],
+    update(dt, time) {
+      lavaU.uT.value = time;
+      const p = ctx.player.pos;
+      // ghast circles and stares
+      const ga = time * 0.12;
+      ghast.position.set(Math.cos(ga) * 12, 8 + Math.sin(time * 0.7) * 1.2, Math.sin(ga) * 12);
+      ghast.lookAt(p.x, p.y + 1.6, p.z);
+      tents.forEach((m, i) => (m.rotation.x = Math.sin(time * 2 + i) * 0.25));
+      fbT -= dt;
+      if (fbT <= 0) {
+        fbT = 6 + Math.random() * 4;
+        const m = new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 10), fbM);
+        m.position.copy(ghast.position);
+        root.add(m);
+        fbs.push({ m, dir: v.set(p.x, p.y + 1.15, p.z).sub(ghast.position).normalize().clone(), close: 0, back: false });
+        ctx.sfx('whoosh');
+      }
+      for (let i = fbs.length - 1; i >= 0; i--) {
+        const f = fbs[i];
+        f.m.position.addScaledVector(f.dir, (f.back ? 16 : 9) * dt);
+        f.m.scale.setScalar(1 + 0.15 * Math.sin(time * 14));
+        const dp = f.m.position.distanceTo(ctx.player.eye(v));
+        let gone = f.m.position.y < -0.5 || f.m.position.length() > 60;
+        if (f.back && f.m.position.distanceTo(ghast.position) < 2.5) {
+          gone = true;
+          ghastHits.n++;
+          ctx.sfx('thud');
+          ctx.hud.toast(t('ne.ghastHit', { n: ghastHits.n }));
+          if (ghastHits.n >= 3 && !ctx.flag('ach.ghast')) { ctx.flag('ach.ghast', true); ctx.hud.toast('🏆 ' + t('ne.ghastAch'), true); }
+        } else if (!f.back && dp < 1.1) {
+          gone = true;
+          ctx.sfx('thud');
+          const pl = ctx.player;
+          pl.vy = 5;
+          pl.onGround = false;
+        }
+        if (gone) { root.remove(f.m); f.m.geometry.dispose(); fbs.splice(i, 1); }
+      }
+      for (let i = 0; i < EM; i++) {
+        emA[i * 3 + 1] += dt * (0.6 + (i % 5) * 0.2);
+        if (emA[i * 3 + 1] > 12) emA[i * 3 + 1] = -1;
+      }
+      emG.attributes.position.needsUpdate = true;
+      (portal.material as THREE.MeshBasicMaterial).opacity = 0.6 + Math.sin(time * 3) * 0.15;
+      // portal home / lava
+      if (Math.abs(p.x) < 1 && Math.abs(p.z + 3.2) < 0.5) ctx.goTo('room', { x: 3.2, z: 1.4, yaw: Math.PI / 2 });
+      else if (p.y < -0.6) {
+        ctx.sfx('over');
+        if (!ctx.items.has('ring')) ctx.goTo('table');
+        else { p.set(0, 0, -1.6); ctx.player.vy = 0; }
+      }
+    },
+  };
+  return world;
+};
+export default factory;
