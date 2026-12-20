@@ -63,7 +63,7 @@ export class Input extends Emitter<Events> {
       if (this.locked) this.addLook(e.movementX, e.movementY);
     });
     canvas.addEventListener('mousedown', (e) => {
-      if (e.button !== 0 || this.blocked) return;
+      if (e.button !== 0 || this.blocked || this.noLock) return;
       if (this.locked) this.emit('action', 'use');
       else this.lock();
     });
@@ -88,6 +88,10 @@ export class Input extends Emitter<Events> {
 
   /** NG+ mirror cycle: the picture is flipped, so left/right input is flipped too. */
   mirror = false;
+  /** Keeper (top-down) view: clicks don't grab the mouse. */
+  noLock = false;
+  /** Autopilot / keeper movement, overrides the keys when set. */
+  auto: { x: number; y: number } | null = null;
   addLook(dx: number, dy: number): void {
     this.lookX += (this.mirror ? -dx : dx) * this.sens;
     this.lookY += dy * this.sens;
@@ -100,6 +104,7 @@ export class Input extends Emitter<Events> {
   /** Movement on the XZ plane in local space: x = strafe right, y = forward. */
   get move(): { x: number; y: number } {
     if (this.blocked) return { x: 0, y: 0 };
+    if (this.auto) return this.auto;
     const k = this.keys;
     let x = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
     let y = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
