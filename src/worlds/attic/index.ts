@@ -105,7 +105,7 @@ const factory: WorldFactory = (ctx) => {
 
   const col = new Collision();
   col.bounds = { x0: -3.8, z0: -2.0, x1: 3.8, z1: 2.0 };
-  col.addC(0, 0, 2.6, 2.6);
+  col.addC(0, 0, 2.3, 2.3);
   col.addC(-3, -1.9, 0.9, 0.9);
   col.addC(3, -1.8, 1, 1);
   col.addC(3.1, 1.8, 0.8, 0.8);
@@ -114,7 +114,7 @@ const factory: WorldFactory = (ctx) => {
     id: 'attic',
     root,
     collision: col,
-    spawn: { x: 0.8, z: 1.5, yaw: 0 },
+    spawn: { x: 0.8, z: 1.65, yaw: 0 },
     env: { background: 0x1a1426, fog: { color: 0x1a1426, density: 0.02 }, envIntensity: 0.3 },
     interactables: [
       {
