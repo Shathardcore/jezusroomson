@@ -118,6 +118,8 @@ export class Engine {
 
   private frame = (now: number) => {
     requestAnimationFrame(this.frame);
+    // cap at 60–72 fps: on 120/144 Hz screens rendering every vsync doubled the GPU load for no visible gain
+    if (now - this.last < 1000 / 75) return;
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     this.fps += (1 / Math.max(dt, 1e-3) - this.fps) * 0.05;

@@ -113,12 +113,12 @@ export function buildRoom() {
 
   // ---------- window + night outside ----------
   const frame = mat(0xd9cfa8, { roughness: 0.5 });
-  box(1.9, 0.1, 0.12, frame, { ...P, x: 1.4, y: 2.98, z: -2.97 });
-  box(1.9, 0.08, 0.22, frame, { ...P, x: 1.4, y: 1.65, z: -2.92 });
-  box(0.1, 1.4, 0.12, frame, { ...P, x: 0.55, y: 2.3, z: -2.97 });
-  box(0.1, 1.4, 0.12, frame, { ...P, x: 2.25, y: 2.3, z: -2.97 });
-  box(0.04, 1.3, 0.05, frame, { ...P, x: 1.4, y: 2.3, z: -2.95 });
-  box(1.7, 0.04, 0.05, frame, { ...P, x: 1.4, y: 2.3, z: -2.95 });
+  const frTop = box(1.9, 0.1, 0.12, frame, { ...P, x: 1.4, y: 2.98, z: -2.97 });
+  const frSill = box(1.9, 0.08, 0.22, frame, { ...P, x: 1.4, y: 1.65, z: -2.92 });
+  const frL = box(0.1, 1.4, 0.12, frame, { ...P, x: 0.55, y: 2.3, z: -2.97 });
+  const frR = box(0.1, 1.4, 0.12, frame, { ...P, x: 2.25, y: 2.3, z: -2.97 });
+  const frM1 = box(0.04, 1.3, 0.05, frame, { ...P, x: 1.4, y: 2.3, z: -2.95 });
+  const frM2 = box(1.7, 0.04, 0.05, frame, { ...P, x: 1.4, y: 2.3, z: -2.95 });
   const glass = new THREE.Mesh(
     new THREE.PlaneGeometry(1.7, 1.3),
     new THREE.MeshPhysicalMaterial({ color: 0xaaccff, roughness: 0.05, metalness: 0, transmission: 0, transparent: true, opacity: 0.12, depthWrite: false }),
@@ -236,12 +236,10 @@ export function buildRoom() {
   root.add(shade);
   const lampLight = new THREE.PointLight(0xffc266, 9, 12, 1.6);
   lampLight.position.set(-3.3, 1.55, -0.8);
-  lampLight.castShadow = true;
-  lampLight.shadow.mapSize.set(512, 512);
-  lampLight.shadow.bias = -0.002;
+  // no shadow: a point-light shadow re-renders every caster six times per frame (the main GPU cost here)
   root.add(lampLight);
 
-  // ---------- speaker console + floor pads (melody) ----------
+  // ---------- speaker console + 4 lane lights on its front (rhythm game) ----------
   box(3.2, 0.5, 0.7, mat(0x4a3a2c, { roughness: 0.6 }), { ...P, x: 0.2, y: 0.25, z: -2.6 }, 0.03);
   col.add(-1.4, -2.95, 1.8, -2.25, 0.5);
   box(2.2, 0.28, 0.3, darkPlastic, { ...P, x: 0.2, y: 0.64, z: -2.6 }, 0.03);
@@ -265,7 +263,7 @@ export function buildRoom() {
   const padColors = [0xff5a5a, 0x5b8fd9, 0xf2d14a, 0x5bd98f];
   const pads = padColors.map((c, i) => {
     const m = mat(c, { emissive: c, emissiveIntensity: 0.15, roughness: 0.3 }, false);
-    return box(0.62, 0.05, 0.62, m, { ...P, x: -1 + i * 0.7, y: 0.025, z: -1.2 }, 0.02);
+    return box(0.5, 0.06, 0.02, m, { ...P, x: -0.85 + i * 0.7, y: 0.36, z: -2.245, shadow: false }, 0.01);
   });
 
   // ---------- server rack ----------
@@ -414,8 +412,31 @@ export function buildRoom() {
 
   // shards for the window break
   const shardM = new THREE.MeshPhysicalMaterial({ color: 0xcfe6ff, roughness: 0.05, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
-  const shards: { m: THREE.Mesh; v: THREE.Vector3; r: THREE.Vector3; life: number }[] = [];
+  const shards: { m: THREE.Mesh; v: THREE.Vector3; r: THREE.Vector3; life: number; keep?: boolean }[] = [];
+  /** Broken frame (classic): crossbars gone, side posts cracked and sagging, top bar knocked askew. */
+  const brokenFrame = () => {
+    frM1.visible = frM2.visible = false;
+    frL.rotation.z = 0.2; frL.scale.y = 0.8; frL.position.y = 2.1;
+    frR.rotation.z = -0.25; frR.scale.y = 0.65; frR.position.y = 1.95;
+    frTop.rotation.z = 0.08; frTop.scale.x = 0.75; frTop.position.x = 1.25;
+    frSill.rotation.z = -0.04; frSill.scale.x = 0.85;
+  };
   const shatter = () => {
+    // the crossbars fly into the room, splinters everywhere, then the frame stays broken
+    for (const src of [frM1, frM2]) {
+      const m = src.clone();
+      root.add(m);
+      shards.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * 1.6, Math.random() * 1.4, 1 + Math.random() * 2), r: new THREE.Vector3((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, 0), life: 6, keep: true });
+    }
+    for (let i = 0; i < 18; i++) {
+      const w = 0.03 + Math.random() * 0.05;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12 + Math.random() * 0.3, w), frame);
+      m.position.set(0.5 + Math.random() * 1.8, 1.65 + Math.random() * 1.3, -2.95);
+      m.castShadow = true;
+      root.add(m);
+      shards.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 1.5, 0.8 + Math.random() * 2.4), r: new THREE.Vector3(Math.random() * 10, Math.random() * 10, 0), life: 6 });
+    }
+    brokenFrame();
     for (let i = 0; i < 46; i++) {
       const s = 0.05 + Math.random() * 0.12;
       const m = new THREE.Mesh(new THREE.TetrahedronGeometry(s), shardM);
@@ -433,7 +454,7 @@ export function buildRoom() {
       if (s.m.position.y < 0.03) { s.m.position.y = 0.03; s.v.set(0, 0, 0); s.r.set(0, 0, 0); }
       s.m.rotation.x += s.r.x * dt;
       s.m.rotation.y += s.r.y * dt;
-      if (s.life < 0) { root.remove(s.m); s.m.geometry.dispose(); shards.splice(i, 1); }
+      if (s.life < 0) { root.remove(s.m); if (!s.keep) s.m.geometry.dispose(); shards.splice(i, 1); }
     }
   };
 
@@ -441,7 +462,7 @@ export function buildRoom() {
   col.addC(decor.plant.x, decor.plant.z, 0.48, 0.48);
 
   return {
-    decor, glass, shatter, updateShards,
+    decor, glass, shatter, brokenFrame, updateShards,
     root, col, screen: { canvas: screenCanvas, tex: screenTex, mesh: screen }, screenGlow, strips, rgbLight, shadeM, lampLight, eq, sub, cone,
     bedBox: { x0: BX - 0.99, z0: BZ - 0.48, x1: BX + 0.98, z1: BZ + 0.45 }, pads, units, portal, portalTex, portalLight, doorPivot, doorCol, bible: bible as THREE.Vector3 | null, hangers, mattress, blanket, ceilLamp, fill, moon,
   };

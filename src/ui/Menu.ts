@@ -39,6 +39,10 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<
 export const btn = (key: Key, onclick: () => void, cls = '') =>
   h('button', { class: 'btn ' + cls, onclick: () => { Audio.unlock(); Audio.sfx('ui'); onclick(); } }, t(key));
 
+/** Story progress that «Новая игра» clears (unlocks like the web-slinger, NG+ and achievements stay). */
+const STORY_FLAGS = ['room.cat0', 'room.cat1', 'room.window', 'room.portalLit', 'city.catsDone', 'city.cleared', 'ne.chaseDone'];
+const hasStory = () => Save.get<unknown[]>('inv', []).length > 0 || STORY_FLAGS.some((k) => Save.get<Record<string, boolean>>('flags', {})[k]);
+
 export class Menu {
   private root = document.getElementById('ui')!;
   open = false;
@@ -71,6 +75,7 @@ export class Menu {
     const invite = new URLSearchParams(location.search).get('room');
     const col = h('div', { class: 'col' },
       btn('menu.play', () => this.on.play(), 'primary'),
+      ...(hasStory() ? [this.newGameBtn()] : []),
       btn('menu.multiplayer', () => this.lobby(invite ?? '')),
       btn('menu.character', () => this.wardrobe(() => this.main())),
       btn('menu.progress', () => this.progress(() => this.main())),
@@ -83,6 +88,23 @@ export class Menu {
     this.show(h('div', {}, logo, h('p', { class: 'tag' }, t('title.tag')), col));
     this.cur = 'main';
     if (invite) this.lobby(invite);
+  }
+
+  /** «Новая игра»: second press confirms; resets the story (items, quest flags), keeps outfits/records/achievements. */
+  private newGameBtn(): El {
+    let armed = false;
+    const b = h('button', { class: 'btn ghost small' }, t('menu.newGame'));
+    b.onclick = () => {
+      Audio.unlock(); Audio.sfx('ui');
+      if (!armed) { armed = true; b.textContent = t('menu.newGameSure'); return; }
+      const f = { ...Save.get<Record<string, boolean>>('flags', {}) };
+      for (const k of STORY_FLAGS) delete f[k];
+      Save.set('flags', f);
+      Save.set('inv', []);
+      Save.set('world', 'room');
+      location.reload();
+    };
+    return b;
   }
 
   /** «Аккаунт» / «👤 name» button; the label follows sign-in state. */

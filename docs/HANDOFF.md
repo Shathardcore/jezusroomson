@@ -126,3 +126,7 @@ Needs a real playtest: megalodon, korridor, mine and Snake Land balance (tuned w
 - Records: sort them, add a record for every activity, and clicking a record opens that activity's leaderboard.
 - Achievements: drop the trivial ones, keep only interesting ones; show them as a showcase of badges with names instead of a vertical list.
 - Keeper («симс») mode: parked. The Nether crystal only goes into the inventory (item `crystal`); the mode stays reachable from the dev panel. Decide later what the crystal does.
+- «Чаепитие»: clearer UI, understandable rules text, more animation. «Двадцать одно»: make it clearer what is happening. (user, 2026-12-20, later)
+
+## Icons instead of emoji
+`src/ui/icons.ts` (installed first thing in `main.ts`) swaps every known emoji for a drawn SVG icon, both in DOM text (MutationObserver) and in canvas `fillText`. Keep writing emoji in content; for a new one, add an SVG line to `SVG` there, otherwise it shows as the system emoji.

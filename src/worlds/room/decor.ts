@@ -36,6 +36,60 @@ float a=uOp*len*side*e*smoothstep(0.,.3,vW.y)*shade(vW);gl_FragColor=vec4(uC*a,1
   });
 }
 
+/**
+ * Moonlight through the window: a soft volume shaped exactly like the window (four panes, the cross
+ * of the frame in shadow), running along the moonlight direction from the glass to the floor.
+ * Ray-marched inside its bounding box; ends on the floor and in the shadow of the console/sub.
+ */
+function windowBeam(): THREE.Mesh {
+  const D = new THREE.Vector3(-2.1, -5.5, 8.5).normalize(); // same as the moon DirectionalLight
+  const B0 = new THREE.Vector3(-1.1, 0, -2.96), B1 = new THREE.Vector3(2.45, 3.0, 2.0);
+  const geo = new THREE.BoxGeometry(B1.x - B0.x, B1.y - B0.y, B1.z - B0.z);
+  geo.translate((B0.x + B1.x) / 2, (B0.y + B1.y) / 2, (B0.z + B1.z) / 2);
+  const m = new THREE.ShaderMaterial({
+    uniforms: {
+      uD: { value: D }, uB0: { value: B0 }, uB1: { value: B1 }, uT: { value: 0 }, uOp: { value: 0.34 },
+      uC: { value: new THREE.Color(0x9ec4ff) },
+      uOa: { value: OCC.map((o) => new THREE.Vector3(o[0], o[1], o[2])) },
+      uOb: { value: OCC.map((o) => new THREE.Vector3(o[3], o[4], o[5])) },
+    },
+    vertexShader: 'varying vec3 vW;void main(){vW=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.);}',
+    fragmentShader: `uniform vec3 uD,uB0,uB1,uC;uniform float uT,uOp;uniform vec3 uOa[3],uOb[3];varying vec3 vW;
+vec2 slab(vec3 o,vec3 d,vec3 a,vec3 b){vec3 i=1./d;vec3 t0=(a-o)*i,t1=(b-o)*i;vec3 mn=min(t0,t1),mx=max(t0,t1);return vec2(max(max(mn.x,mn.y),mn.z),min(min(mx.x,mx.y),mx.z));}
+float pane(float u,float v){
+  float e=smoothstep(0.,.035,u)*smoothstep(1.,.965,u)*smoothstep(0.,.045,v)*smoothstep(1.,.955,v);
+  float cx=smoothstep(.012,.026,abs(u-.5)),cy=smoothstep(.016,.034,abs(v-.5));
+  return e*cx*cy;}
+float dens(vec3 p){
+  float s=(p.z+2.97)/uD.z; if(s<0.)return 0.;
+  vec3 q=p-uD*s; float sp=1.+s*.035;
+  float u=(q.x-1.4)/(1.7*sp)+.5, v=(q.y-2.3)/(1.3*sp)+.5;
+  float d=pane(u,v)*smoothstep(0.,.7,s)*exp(-s*.12);
+  // blocked by the console / subwoofer on the way from the window
+  for(int i=0;i<3;i++){vec2 t=slab(p,-uD,uOa[i],uOb[i]);if(t.x<t.y&&t.y>0.&&t.x<s)return 0.;}
+  float n=sin(p.x*7.+uT*.35)*sin(p.y*5.-uT*.25)*sin(p.z*6.+uT*.3);
+  return d*(.82+.18*n)*smoothstep(0.,.25,p.y);}
+void main(){
+  vec3 ro=cameraPosition, rd=normalize(vW-ro);
+  vec2 tb=slab(ro,rd,uB0,uB1); float t0=max(tb.x,0.), t1=tb.y;
+  if(rd.y<0.){t1=min(t1,(0.-ro.y)/rd.y);}
+  for(int i=0;i<3;i++){vec2 t=slab(ro,rd,uOa[i],uOb[i]);if(t.x<t.y&&t.x>t0)t1=min(t1,t.x);}
+  if(t1<=t0)discard;
+  const int N=28; float dt=(t1-t0)/float(N);
+  float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  float acc=0.;
+  for(int i=0;i<N;i++){acc+=dens(ro+rd*(t0+(float(i)+j)*dt));}
+  acc*=dt;
+  gl_FragColor=vec4(uC*uOp*(1.-exp(-acc*1.6)),1.);}`,
+    transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.BackSide,
+  });
+  const mesh = new THREE.Mesh(geo, m);
+  mesh.renderOrder = 5;
+  mesh.frustumCulled = false;
+  mesh.onBeforeRender = () => { m.uniforms.uT.value = performance.now() / 1000; };
+  return mesh;
+}
+
 export function buildDecor(root: THREE.Object3D) {
   const deco = new THREE.Group();
   root.add(deco);
@@ -215,10 +269,7 @@ export function buildDecor(root: THREE.Object3D) {
   const lampShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 1.05, 1.55, 24, 1, true), shaftMat(0xffc878, 0.22));
   lampShaft.position.set(-3.5, 0.78, -0.8);
   deco.add(lampShaft);
-  const winShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.7, 3.4, 24, 1, true), shaftMat(0x9ec8ff, 0.1, true));
-  winShaft.position.set(1.4, 1.3, -1.45);
-  winShaft.rotation.set(-1.05, 0, 0);
-  winShaft.rotateY(Math.PI / 4);
+  const winShaft = windowBeam();
   deco.add(winShaft);
   const lampGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowT, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
   lampGlow.scale.set(1.6, 1.6, 1);
