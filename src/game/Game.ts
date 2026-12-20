@@ -7,6 +7,7 @@ import { Audio, type SfxName } from '@/engine/Audio';
 import { disposeTree } from '@/engine/build';
 import type { Engine } from '@/engine/Engine';
 import type { Action, Input } from '@/engine/Input';
+import { bindName } from '@/engine/Keys';
 import { Save } from '@/engine/Save';
 import { t } from '@/i18n';
 import { NetSession } from '@/net/NetSession';
@@ -186,7 +187,7 @@ export class Game {
     this.minigame?.update?.(dt);
     this.focus = this.findFocus();
     const f = this.focus;
-    this.hud.prompt(f ? t('it.press', { label: typeof f.label === 'function' ? f.label() : t(f.label) }) : null);
+    this.hud.prompt(f ? t('it.press', { key: bindName('use'), label: typeof f.label === 'function' ? f.label() : t(f.label) }) : null);
     const p = this.player;
     const pose: Pose = [this.world.id, p.pos.x, p.pos.y, p.pos.z, p.yaw, p.pitch, p.avatar.state.speed, p.onGround ? 0 : 1, p.flip, p.mount];
     this.net.update(dt, pose, this.engine.camera.position);

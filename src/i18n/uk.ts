@@ -43,4 +43,10 @@ export const uk: Partial<Dict> = {
   'g.score': 'Рахунок: {n}',
   'g.best': 'Рекорд: {n}',
   'g.newBest': 'Новий рекорд!',
+  'menu.progress': 'Рекорди й досягнення',
+  'pr.records': 'Рекорди',
+  'pr.ach': 'Досягнення',
+  'pr.play': 'Грати',
+  'ctl.wait': 'Натисни клавішу…',
+  'ctl.reset': 'Скинути',
 };

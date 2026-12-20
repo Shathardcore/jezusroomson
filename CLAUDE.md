@@ -18,6 +18,8 @@ The code is split so a task touches 1–3 files. Start from this map, not from a
 | Sounds | `src/engine/Audio.ts` (procedural, `SFX` table) |
 | Graphics quality / post FX | `src/engine/Engine.ts` |
 | Menus | `src/ui/Menu.ts`; HUD in `src/ui/Hud.ts`; CSS in `src/ui/style.css` |
+| Records / achievements shown in the menu | `src/game/progress.ts` (one line per entry) |
+| Key bindings | `src/engine/Keys.ts` |
 | Netcode | `src/net/NetSession.ts`, wire format `src/net/protocol.ts` |
 | Contracts between core and content | `src/game/types.ts` |
 
@@ -29,6 +31,8 @@ Porting status of the classic game and where each old module lives: `docs/PORTIN
 - Cutscenes: make `customControl` a getter that turns true during the scene and drive `ctx.engine.camera` yourself. React to emotes with `World.onEmote`.
 - Everything is procedural (no model/audio files). Use helpers in `src/engine/build.ts` (`box`, `cyl`, `mat`, `glow`, textures). They cache geometries/materials.
 - Persist player data via `Save` (`src/engine/Save.ts`, keys under `jr3.`). Per-player unlocks: `ctx.flag(name, true)`.
+- Keyboard: always read the DEFAULT codes (`KeyE`, `Space`, `KeyW`…). `engine/Keys.ts` translates rebound keys into them before any listener runs, so rebinding works everywhere for free. A new rebindable action = one line in `BINDS` + `ctl.b.<id>` text.
+- New mini-game record or achievement → add a line to `src/game/progress.ts` so it shows in the menu.
 - New user-facing text → add a key to `src/i18n/ru.ts` (RU is the source; EN/UK may lag, they fall back to RU).
 - `npm run build` must pass (it runs `tsc`). Visual check: `npm run build && npx vite preview`, screenshot with headless Chrome.
 
