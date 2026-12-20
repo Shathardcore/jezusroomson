@@ -17,10 +17,17 @@ export function drawTerminal(c: CanvasRenderingContext2D, lines = ['$ ssh root@m
   c.fillRect(14, 132, 130, 7);
 }
 
-export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture }, onScore?: (n: number) => void): Minigame {
+/**
+ * At 20 points the snake breaks out (classic): with the desk lamp ON a gate of squares opens on the
+ * right edge (crawl in → «Большая змейка»); in the DARK the screen glitches into «Змеиный край».
+ */
+export interface SnakeExits { lamp: () => boolean; onGate: () => void; onDark: () => void }
+const GX = W - 1, GO = [5, 6], GF = [[GX, 3], [GX, 4], [GX, 7], [GX, 8], [GX - 1, 3], [GX - 1, 8]];
+
+export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture }, onScore?: (n: number) => void, exits?: SnakeExits): Minigame {
   const c = screen.canvas.getContext('2d')!;
   let body: P[] = [], dir: P = { x: 1, y: 0 }, next: P = dir, food: P = { x: 0, y: 0 };
-  let score = 0, acc = 0, dead = false, running = false;
+  let score = 0, acc = 0, dead = false, running = false, gateOn = false, leaving = 0, leaveK: 'gate' | 'dark' | null = null, gt = 0;
 
   const place = () => {
     do food = { x: (Math.random() * W) | 0, y: (Math.random() * H) | 0 };
@@ -35,6 +42,10 @@ export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; te
     c.beginPath();
     c.arc(food.x * CELL + 8, food.y * CELL + 8, 6, 0, Math.PI * 2);
     c.fill();
+    if (gateOn) {
+      GF.forEach(([x, y], i) => { c.fillStyle = `hsl(${(gt * 90 + i * 40) % 360},80%,65%)`; c.fillRect(x * CELL + 1, y * CELL + 1, 14, 14); });
+      GO.forEach((y) => { c.fillStyle = `rgba(255,255,255,${0.25 + 0.2 * Math.sin(gt * 6 + y)})`; c.fillRect(GX * CELL + 2, y * CELL + 1, 12, 14); });
+    }
     body.forEach((s, i) => {
       c.fillStyle = dead ? '#8a8aa0' : i === 0 ? '#9cf5cf' : '#5be3a8';
       c.beginPath();
@@ -58,6 +69,8 @@ export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; te
     score = 0;
     dead = false;
     running = true;
+    gateOn = false;
+    leaving = 0; leaveK = null;
     place();
     ctx.hud.status(t('g.score', { n: 0 }));
     draw();
@@ -65,6 +78,8 @@ export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; te
   const step = () => {
     dir = next;
     const h = { x: body[0].x + dir.x, y: body[0].y + dir.y };
+    if (gateOn && h.x === GX && GO.includes(h.y)) { body[0] = h; leaving = 0.85; leaveK = 'gate'; ctx.sfx('whoosh'); return; }
+    if (gateOn && GF.some(([x, y]) => x === h.x && y === h.y)) { /* the gate frame is a wall */ h.x = -1; }
     if (h.x < 0 || h.y < 0 || h.x >= W || h.y >= H || body.some((s) => s.x === h.x && s.y === h.y)) {
       dead = true;
       running = false;
@@ -81,6 +96,10 @@ export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; te
       ctx.sfx('pickup');
       place();
       ctx.hud.status(t('g.score', { n: score }));
+      if (score >= 20 && exits && !gateOn && !leaveK) {
+        if (exits.lamp()) { gateOn = true; ctx.sfx('portal'); ctx.hud.toast(t('bs.gate')); }
+        else { leaving = 1.1; leaveK = 'dark'; ctx.sfx('roar'); }
+      }
     } else body.pop();
     draw();
   };
@@ -105,6 +124,24 @@ export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; te
       return false;
     },
     update(dt) {
+      gt += dt;
+      if (leaveK) {
+        leaving -= dt;
+        if (leaveK === 'gate') {
+          // the snake slides into the gate, the screen whitens
+          if (body.length > 1 && Math.random() < dt * 18) body.pop();
+          draw();
+          c.fillStyle = `rgba(255,255,255,${Math.min(0.9, (0.85 - leaving) * 1.2)})`; c.fillRect(0, 0, 320, 192); screen.tex.needsUpdate = true;
+        } else {
+          c.fillStyle = `rgb(${(Math.random() * 60) | 0},0,${(Math.random() * 80) | 0})`; c.fillRect(0, 0, 320, 192);
+          for (let i = 0; i < 14; i++) { c.fillStyle = ['#6ee7c0', '#ff6fd8', '#ffd04a', '#3fae5a'][i % 4]; c.fillRect(Math.random() * 320, Math.random() * 192, Math.random() * 120, 3 + Math.random() * 8); }
+          c.fillStyle = '#fff'; c.font = 'bold 20px monospace'; c.fillText(Math.floor(leaving * 10) % 2 ? t('sl.glitch1') : t('sl.glitch2'), 70, 104);
+          screen.tex.needsUpdate = true;
+        }
+        if (leaving <= 0) { const k = leaveK; leaveK = null; running = false; if (k === 'gate') exits!.onGate(); else exits!.onDark(); }
+        return;
+      }
+      if (gateOn && !dead) draw();
       if (!running) return;
       acc += dt;
       const period = Math.max(0.07, 0.14 - score * 0.003);

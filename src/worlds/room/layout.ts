@@ -442,7 +442,7 @@ export function buildRoom() {
 
   return {
     decor, glass, shatter, updateShards,
-    root, col, screen: { canvas: screenCanvas, tex: screenTex }, screenGlow, strips, rgbLight, shadeM, lampLight, eq, sub, cone,
+    root, col, screen: { canvas: screenCanvas, tex: screenTex, mesh: screen }, screenGlow, strips, rgbLight, shadeM, lampLight, eq, sub, cone,
     bedBox: { x0: BX - 0.99, z0: BZ - 0.48, x1: BX + 0.98, z1: BZ + 0.45 }, pads, units, portal, portalTex, portalLight, doorPivot, doorCol, bible: bible as THREE.Vector3 | null, hangers, mattress, blanket, ceilLamp, fill, moon,
   };
 }

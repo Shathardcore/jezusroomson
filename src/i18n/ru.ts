@@ -438,6 +438,14 @@ export const ru = {
   'mn.sec.adit': 'Штольня', 'mn.sec.grotto': 'Кристальный грот', 'mn.sec.lava': 'Лавовый разлом', 'mn.sec.flood': 'Затопленный штрек', 'mn.sec.cavein': 'Обвал', 'mn.sec.lair': 'Логово стража',
   'mn.w.rev': 'Револьвер', 'mn.w.shot': 'Дробовик', 'mn.w.mini': 'Шквал', 'mn.w.rail': 'Рельсотрон', 'mn.w.gl': 'Разрывные', 'mn.w.tesla': 'Тесла',
   'ne.mineHole': 'Лаз в шахту', 'ne.mineBack': 'Из шахты тянет теплом', 'ne.mineLeft': 'Шахта осталась внизу',
+  'bs.len': 'длина {n}', 'bs.score': 'счёт {n}', 'bs.jump': '⤴ пробел',
+  'bs.win': 'ПОБЕДА! {n}', 'bs.over': 'Конец: {n}', 'bs.newBest': 'рекорд!', 'bs.best': 'рекорд {n}', 'bs.again': 'пробел — ещё · Q — выйти',
+  'bs.raceOpen': '🐍 {p} ползёт в Большую змейку — у вас будет одна карта', 'bs.ach': 'Осьминог в кольце', 'bs.achTrap': 'Капкан: пойман кубоёж',
+  'bs.gate': 'Справа что-то открылось…',
+  'bs.m.start': 'Большая змейка', 'bs.m.start2': 'ешь яблоки, бери врагов в кольцо', 'bs.m.wide': '⬚ шире', 'bs.m.heart': '♥ +1',
+  'bs.m.cap1': 'Попался жук!', 'bs.m.cap2': 'Попался краб!', 'bs.m.cap3': 'Попался кубоёж!',
+  'bs.m.octWin': 'Осьминог пойман!', 'bs.m.octHit': 'Вырвался!', 'bs.m.octHit2': 'ещё раз — и он твой', 'bs.m.cursed': 'Подарочек от',
+  'sl.glitch1': 'ЗМЕЙ РАСТЁТ', 'sl.glitch2': 'ЗМЕИНЫЙ КРАЙ',
 };
 export type Dict = typeof ru;
 export type Key = keyof Dict;
