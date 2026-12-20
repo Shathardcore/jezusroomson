@@ -1,5 +1,6 @@
 /** Shell game: watch the ball, cups shuffle, pick the right cup (aim + E, or 1/2/3 / ← ↑ →). */
 import * as THREE from 'three';
+import { Cycle } from '@/game/cycle';
 import { mat, sphere } from '@/engine/build';
 import { t } from '@/i18n';
 import type { Minigame, WorldContext } from '@/game/types';
@@ -34,7 +35,7 @@ export function shells(ctx: WorldContext, S: ReturnType<typeof shellProps>, need
     place(ballCup, S.slots[order[ballCup]], 0.25);
     st = 'show';
     timer = 1.4;
-    swaps = 6 + wins * 3;
+    swaps = 6 + wins * 3 + Cycle.level() * 4;
     ctx.hud.status(t('sh.watch'));
   };
   const pick = (cup: number) => {
@@ -79,7 +80,7 @@ export function shells(ctx: WorldContext, S: ReturnType<typeof shellProps>, need
           const b = (a + 1 + ((Math.random() * 2) | 0)) % 3;
           anim = { a, b, t: 0 };
         }
-        const speed = 2.2 + wins * 0.8;
+        const speed = (2.2 + wins * 0.8) * (1 + Cycle.level() * 0.3);
         anim.t = Math.min(1, anim.t + dt * speed);
         const k = anim.t * anim.t * (3 - 2 * anim.t);
         const ia = cupAtSlot(anim.a), ib = cupAtSlot(anim.b);

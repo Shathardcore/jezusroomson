@@ -8,6 +8,8 @@ import type { Interactable, World, WorldFactory } from '@/game/types';
 import { drawTerminal, snake } from '@/minigames/snake';
 import { rhythm, LANE_COLORS } from '@/minigames/rhythm';
 import { tapeSpot } from '@/game/tapes';
+import { Cycle } from '@/game/cycle';
+import { buildRuin } from './ruin';
 import { rackCoop } from '@/minigames/rack';
 import { animateCat, makeCat } from '@/game/props/cat';
 import { buildRoom } from './layout';
@@ -75,6 +77,9 @@ const factory: WorldFactory = (ctx) => {
     fly: (l: number, small: boolean) => notes.fly(l, small),
   };
   const tape = tapeSpot(ctx, 'room', R.root, v3(1.55, 0.64, -2.45));
+  // NG+ cycles: the room is falling apart
+  const ruin = Cycle.level() ? buildRuin(Cycle.level()) : null;
+  if (ruin) R.root.add(ruin);
   const rack = rackCoop(ctx, R.units, (n) => n >= 25 && unlock('ach.rack25'));
   const unlock = (flag: string) => {
     if (ctx.flag(flag)) return;
@@ -211,6 +216,7 @@ const factory: WorldFactory = (ctx) => {
     const beat = rhBeat >= 0 ? rhBeat : Math.max(0, Math.sin(time * 7.5)) ** 4;
     R.pads.forEach((pd) => { const m = pd.material as THREE.MeshStandardMaterial; m.emissiveIntensity = Math.max(0.15, m.emissiveIntensity - dt * 6); });
     notes.update(dt);
+    ruin?.userData.tick(dt, time);
     tape.update(time);
     R.eq.forEach((b, i) => (b.scale.y = 0.25 + Math.abs(Math.sin(time * (2 + i * 0.37) + i)) * 0.9 + beat * 0.3));
     R.cone.scale.set(1 + beat * 0.14, 1 + beat * 0.6, 1 + beat * 0.14);

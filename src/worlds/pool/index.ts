@@ -4,6 +4,7 @@
  */
 import { korridor } from '@/minigames/korridor';
 import * as THREE from 'three';
+import { Cycle } from '@/game/cycle';
 import { tapeSpot } from '@/game/tapes';
 import { box, canvasTex, cyl, glow, mat, noiseTex, rng, sphere } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
@@ -276,7 +277,8 @@ const factory: WorldFactory = (ctx) => {
         ending = 100;
         ctx.player.frozen = false;
         if (!ctx.flag('story.dog')) { ctx.flag('story.dog', true); ctx.hud.toast(t('dog.unlock'), true, 4000); }
-        ctx.goTo('epilogue');
+        // every wake is one more NG+ cycle; the third leads to the padded cell
+        ctx.goTo(Cycle.wake() >= 3 ? 'pad' : 'epilogue');
       }
     },
   };

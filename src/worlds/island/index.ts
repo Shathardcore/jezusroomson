@@ -5,20 +5,18 @@
  */
 import { megalodon } from '@/minigames/megalodon';
 import * as THREE from 'three';
+import { Cycle } from '@/game/cycle';
 import { tapeSpot } from '@/game/tapes';
 import { box, cyl, mat, rng, sphere } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
 import { makeWater } from '@/engine/water';
 import { t, type Key } from '@/i18n';
 import { Avatar } from '@/game/Avatar';
-import { ITEMS, type ItemId } from '@/game/items';
 import type { World, WorldFactory } from '@/game/types';
 import { MOUTH_LOCAL, SHARK_SCALE, leapHeight, makeShark } from './shark';
 
 const MAN = new THREE.Vector3(2.2, 0, -1.2);
 const PLANE = { x: -6, z: -3 };
-/** Quest flags cleared by "Play again" (outfits and achievements stay). */
-const QUEST_FLAGS = ['room.cat0', 'room.cat1', 'room.window', 'city.catsDone'];
 
 const factory: WorldFactory = (ctx) => {
   const root = new THREE.Group();
@@ -163,8 +161,7 @@ const factory: WorldFactory = (ctx) => {
   again.textContent = t('end.again');
   again.style.cssText = 'font:inherit;font-size:17px;font-weight:700;padding:12px 26px;border-radius:14px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.08);color:#fff;cursor:pointer';
   again.addEventListener('click', () => {
-    (Object.keys(ITEMS) as ItemId[]).forEach((id) => ctx.items.take(id));
-    QUEST_FLAGS.forEach((f) => ctx.flag(f, false));
+    Cycle.begin(ctx);
     endEl.style.opacity = '0';
     endEl.style.pointerEvents = 'none';
     ctx.player.frozen = false;

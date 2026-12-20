@@ -17,6 +17,7 @@ import type { Emote } from './Avatar';
 import { Player } from './Player';
 import { ITEMS, Items } from './items';
 import type { Interactable, Minigame, World, WorldContext } from './types';
+import { applyCycle } from './cycle';
 
 export class Game {
   readonly player: Player;
@@ -84,6 +85,7 @@ export class Game {
     sc.fog = next.env.fog ? new THREE.FogExp2(next.env.fog.color, next.env.fog.density) : null;
     sc.environmentIntensity = next.env.envIntensity ?? 0.35;
     this.engine.grade.set(next.env.grade ?? id, first);
+    applyCycle(this.engine, this.input, id);
     this.player.setWorld(next);
     Save.set('world', id);
     this.hud.fade(false);

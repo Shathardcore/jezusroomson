@@ -5,6 +5,7 @@
  * reward: smith outfit + lighter (lights the home portal).
  */
 import * as THREE from 'three';
+import { Cycle } from '@/game/cycle';
 import { t } from '@/i18n';
 import { Avatar, type Outfit } from '@/game/Avatar';
 import type { WorldContext } from '@/game/types';
@@ -70,7 +71,7 @@ export class CityMissions {
     this.clear();
     this.stage = 'cats';
     this.got = 0;
-    this.timeLeft = 100;
+    this.timeLeft = Math.round(100 * (1 - 0.13 * Cycle.level()));
     const p = this.ctx.player.pos;
     this.spawn('cat', 5, p.x, p.z, 45, 120);
     this.ctx.hud.toast(t('ci.cats'), true, 4000);
