@@ -11,12 +11,16 @@ import { rackCoop } from '@/minigames/rack';
 import { animateCat, makeCat } from '@/game/props/cat';
 import { buildRoom } from './layout';
 import { windowVista } from './vista';
+import { kidWorld } from './kidworld';
 
 const RGB_SETS = [[0x5be3a8, 0x6aa3ff, 0xd98cff], [0xff5a5a, 0xff9a3c, 0xffd23c], [0x3cffd2, 0x3c8cff, 0x7a3cff], [0xffffff, 0xffffff, 0xffffff]];
 
 const factory: WorldFactory = (ctx) => {
   const R = buildRoom();
   const vista = windowVista(ctx.engine.renderer, R.root);
+  const kids = kidWorld(ctx.engine.renderer, R.root);
+  // until the portal is lit, the open door shows the crayon world behind a barrier
+  const barrier = R.col.add(3.98, 0.8, 4.4, 2.0, Infinity, 'barrier');
   const { shared, net } = ctx;
   const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   drawTerminal(R.screen.canvas.getContext('2d')!);
@@ -37,15 +41,22 @@ const factory: WorldFactory = (ctx) => {
     });
     R.rgbLight.color.setHex(set[1]);
   };
+  let doorOpen = false;
+  const portalLit = () => shared.get('room.portal', false) || ctx.flag('room.portalLit');
   const applyDoor = (open: boolean) => {
+    doorOpen = open;
+    const lit = portalLit();
     R.doorCol.off = open;
-    R.portal.visible = open;
-    R.portalLight.intensity = open ? 3 : 0;
+    barrier.off = lit;
+    R.portal.visible = open && lit;
+    R.portalLight.intensity = open && lit ? 3 : 0;
+    kids.group.visible = !lit;
   };
   const offs = [
     shared.watch('room.lamp', (v) => applyLamp(v as boolean)),
     shared.watch('room.rgb', (v) => applyRgb(v as number)),
     shared.watch('room.door', (v) => { applyDoor(v as boolean); ctx.sfx('door'); }),
+    shared.watch('room.portal', (v) => { if (v) { applyDoor(doorOpen); ctx.sfx('portal'); } }),
     net.onEvent('room.bounce', () => ctx.sfx('jump')),
   ];
   applyLamp(shared.get('room.lamp', true));
@@ -105,9 +116,15 @@ const factory: WorldFactory = (ctx) => {
     { id: 'lamp', label: 'it.lamp', at: v3(-3.5, 1.4, -0.8), radius: 1.5, use: () => { ctx.sfx('click'); shared.set('room.lamp', !shared.get('room.lamp', true)); } },
     { id: 'rgb', label: 'it.rgb', at: v3(-2.89, 0.6, -2.2), radius: 1.5, use: () => { ctx.sfx('click'); shared.set('room.rgb', (shared.get('room.rgb', 0) + 1) % RGB_SETS.length); } },
     {
-      id: 'door', label: () => (ctx.items.has('lighter') ? t('it.door') : t('it.door') + ' 🔒'), at: v3(3.9, 1.1, 1.4), radius: 1.7,
+      id: 'door', label: () => (doorOpen && !portalLit() && ctx.items.has('lighter') ? t('it.lightPortal') : t('it.door')), at: v3(3.9, 1.1, 1.4), radius: 1.7,
       use: () => {
-        if (!ctx.items.has('lighter')) { ctx.sfx('bad'); ctx.hud.toast(t('q.doorLocked')); return; }
+        if (doorOpen && !portalLit()) {
+          if (!ctx.items.has('lighter')) { ctx.sfx('bad'); ctx.hud.toast(t('q.doorLocked')); return; }
+          ctx.flag('room.portalLit', true);
+          shared.set('room.portal', true);
+          ctx.hud.toast(t('q.portalLit'));
+          return;
+        }
         shared.set('room.door', !shared.get('room.door', false));
       },
     },
@@ -178,6 +195,7 @@ const factory: WorldFactory = (ctx) => {
     rack.update(dt);
     R.decor.update(dt, time);
     vista.update(time);
+    kids.update(time, ctx.player.pos, ctx.engine.camera.position);
     cats.forEach((c, i) => c.o.visible && animateCat(c.o, time, i * 2));
     R.updateShards(dt);
     if ((meow.t -= dt) <= 0) {
@@ -207,7 +225,7 @@ const factory: WorldFactory = (ctx) => {
     R.mattress.scale.y = 1 - bedVy;
     R.blanket.position.y = 0.54 - bedVy * 0.2;
     // walking through the open door → portal
-    if (R.doorCol.off && p.pos.x > 4.0) {
+    if (R.doorCol.off && barrier.off && p.pos.x > 4.0) {
       p.pos.x = 3.6;
       ctx.goTo('nether');
     }
@@ -224,6 +242,7 @@ const factory: WorldFactory = (ctx) => {
     update,
     dispose() {
       vista.dispose();
+      kids.dispose();
       offs.forEach((f) => f());
       pads.dispose();
       rack.dispose();
