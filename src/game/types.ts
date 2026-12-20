@@ -92,6 +92,8 @@ export interface NetApi {
   setLook(l: string): void;
   /** Broadcast my pet ('' = none). */
   setPet(p: string): void;
+  /** Account id a player declared ('' = guest): wagers pay winners by it. */
+  uidOf(id: string): string;
 }
 
 export interface Minigame {

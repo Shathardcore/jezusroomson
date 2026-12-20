@@ -125,11 +125,15 @@ Needs a real playtest: megalodon, korridor, mine and Snake Land balance (tuned w
    - `shops.ts`: contract for the economy block. `shopSpots()` is deterministic (4 buildings nearest the plaza, door on the road face, entrances kept clear of props) → `{id, door, n, b}` for weapons/cars/pets/clothes; signs + door with «скоро» toast now. Replace the toast with the real shop UI.
    - Dev panel shortcuts: web, solve church, hero, sport car/bus nearby, airfield, race starts, night.
    - Not done: EN/UK strings for the new keys (fall back to RU), engine sound is synth (`Audio.hum`), bus/van look is simple. Needs the user's playtest: web feel, plane controls, race medals in MP.
-8. **Economy:**
-   - Server-side currency.
-   - Shops for weapons, cars plus tuning, pets and clothes.
-   - MP weapon modes: arena, shrinking zone, 2×2/3×3 capture.
-   - Wagers in all MP modes.
+8. **Economy + shops + weapon modes:** DONE (2026-12-20).
+   - Currency «жетоны» ◈. Rules and every price live in `src/game/economy.ts` (sources with amount/daily cap/min gap/plausible max score, family caps, prices, stakes, daily tasks). The client wallet is `src/game/wallet.ts` (`ctx.wallet`): guests keep a local wallet (Save `wallet`, no wagers), signed-in players go through Supabase RPCs.
+   - Supabase (project keatnvvybupiauqysouj, created by Claude in the SQL editor with the user's OK): `supabase/economy.sql` = tables `jr_wallet, jr_owned, jr_ledger, jr_earn_log, jr_best, jr_rules, jr_prices, jr_matches, jr_stakes` (RLS: own rows read-only) + SECURITY DEFINER functions `jr_state, jr_earn(src,score), jr_buy(item), jr_open(match,stake,mode), jr_stake(match), jr_settle(match,winners uuid[])`, only for `authenticated`. Unsettled pots older than 30 min are refunded. **To change a price or reward:** edit `economy.ts`, run `npm run econ:sql`, paste `supabase/economy_seed.sql` into the SQL editor.
+   - Earned from: mini-game records (more for a new personal best), 21/tea wins, city races by medal, city missions/church, daily tasks (3 per UTC day), arena placement (`mp.*` with people, `bot.*` vs bots).
+   - City shops (`worlds/city/store.ts`, UI `ui/shop.ts` with a live 3D preview): clothes (new hats/accessories in `outfits.ts`/`wear.ts`), pets (`game/pet.ts`: follow the owner in every world, ride in the car's pet seat, synced by kind only), weapons, cars (dealer delivers to the lot; garage: engine/handling/nitro levels, paint, rims; Save `garage`).
+   - Guns: `game/weapons.ts` (stats + meshes, each gun has a role) and `game/gunplay.ts` (shooter-side hits, batched `gun.hit`, victim announces `gun.ko`, rockets `gun.rk`). City: PvP only between players who both have a gun out.
+   - Arena `worlds/arena/` (door «Арена на крыше» next to the gun shop; dev panel «Арена (крыша)» + match shortcuts): roof map in `layout.ts`, bots in `bots.ts` (host-simulated, `ar.b` 5 Hz snapshots, `ar.bh` damage to players), modes in `index.ts`: «Арена на время» (4 min, respawns, first to 15), «Последний на районе» (pistol + pickups, 12 s truce, shrinking zone, no respawns), «Захват точки» 2×2/3×3 (bots fill teams). Arena host = smallest player id in the arena (not the session host); shared keys `ar.m` (match), `ar.s` (score/clock/pot), `ar.pk` (pickups). A hidden host tab keeps the match going from a timer.
+   - Wagers: lobby kiosk picks a stake; the arena host opens the match (`jr_open`), each signed-in player stakes (`jr_stake`), the host settles to winners' account ids (`net.uidOf`). Bots/guests never get the pot; no staked winner = refunds. Trust note: the host decides winners (no server-side match simulation).
+   - Not done / needs the user: real two-person playtest (bots tuned with headless sims only), EN/UK strings, a daily-tasks panel in the menu (data is in `Wallet.daily()`), records/leaderboards for the arena (local `rec.arWins`, `rec.arKills` only).
 
 ## Deferred until the main game is done (user, 2026-12-20)
 - Records: sort them, add a record for every activity, and clicking a record opens that activity's leaderboard.
