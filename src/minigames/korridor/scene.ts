@@ -13,6 +13,7 @@ const THEMES = [
   { bg: 0x03121a, he: 0x5ad0ff, fl: 0x6affd8, li: 0x40ffc8 },
   { bg: 0x170405, he: 0xff6a5a, fl: 0xff4a20, li: 0xff4a2a },
 ];
+const v0 = (playing: boolean, dt: number, s: Sim) => (playing ? dt * SCR * (s.dropping ? 1.5 : 1) : 0);
 const O = new THREE.Object3D(), C = new THREE.Color(), ZM = new THREE.Matrix4().makeScale(0, 0, 0);
 
 function stones(base: string, rx: number, ry: number, seed: number): THREE.CanvasTexture {
@@ -38,23 +39,60 @@ function inst(geo: THREE.BufferGeometry, m: THREE.Material, n: number, root: THR
   root.add(im);
   return im;
 }
-function mkCat(col: number, s: number): THREE.Group {
+/**
+ * A cat of the squad. It faces the camera (the dogs come from behind it) and fights with its tail:
+ * the tail swings out and up beside its shoulder and holds the weapon, so every shot visibly starts there.
+ * side = which shoulder (+1 right, -1 left), so kittens on the left keep their tails outside.
+ */
+interface CatRig { root: THREE.Group; tail: THREE.Group; tip: THREE.Object3D; claw: THREE.Object3D; yarn: THREE.Object3D; laser: THREE.Object3D; glow: THREE.Mesh; glowM: THREE.MeshBasicMaterial }
+function mkCat(col: number, s: number, belly: number, side = 1): CatRig {
   const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.7 });
-  const eye = new THREE.MeshBasicMaterial({ color: 0x7affd0 });
-  const b = (w: number, h: number, d: number, x: number, y: number, z: number, mm: THREE.Material = m) => {
-    const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mm); o.position.set(x, y, z); g.add(o); return o;
+  const wm = new THREE.MeshStandardMaterial({ color: belly, roughness: 0.75 });
+  const dark = new THREE.MeshBasicMaterial({ color: 0x14101c }), white = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const iris = new THREE.MeshBasicMaterial({ color: 0x7affb0 }), pink = new THREE.MeshStandardMaterial({ color: 0xff8aa8, roughness: 0.5 });
+  const b = (w: number, h: number, d: number, x: number, y: number, z: number, mm: THREE.Material = m, p: THREE.Object3D = g) => {
+    const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mm); o.position.set(x, y, z); p.add(o); return o;
   };
-  b(0.5, 0.36, 0.7, 0, 0.36, 0); b(0.42, 0.38, 0.36, 0, 0.68, -0.36);
+  b(0.5, 0.36, 0.6, 0, 0.36, -0.02); b(0.36, 0.2, 0.04, 0, 0.36, 0.29, wm); // body + chest fluff
+  b(0.5, 0.42, 0.4, 0, 0.74, 0.16); // head (front = +z)
   for (const k of [-1, 1]) {
-    const e = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.18, 4), m); e.position.set(k * 0.13, 0.94, -0.36); g.add(e);
-    b(0.07, 0.07, 0.02, k * 0.1, 0.72, -0.55, eye);
+    const e = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.2, 4), m); e.position.set(k * 0.15, 1.02, 0.14); e.rotation.y = Math.PI / 4; g.add(e);
+    const ei = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.12, 4), pink); ei.position.set(k * 0.15, 1.0, 0.18); ei.rotation.y = Math.PI / 4; g.add(ei);
+    b(0.12, 0.13, 0.02, k * 0.12, 0.78, 0.365, white); b(0.08, 0.1, 0.02, k * 0.12, 0.775, 0.372, iris); b(0.035, 0.08, 0.02, k * 0.12, 0.775, 0.378, dark);
+    b(0.02, 0.02, 0.01, k * 0.1, 0.81, 0.385, white); // eye sparkle
+    b(0.14, 0.012, 0.012, k * 0.2, 0.66, 0.37, white).rotation.z = k * 0.15; // whiskers
   }
-  b(0.08, 0.08, 0.5, 0, 0.55, 0.4).rotation.x = -0.8;
-  for (const [x, z] of [[-0.16, -0.2], [0.16, -0.2], [-0.16, 0.2], [0.16, 0.2]]) b(0.1, 0.22, 0.1, x, 0.11, z);
+  b(0.24, 0.12, 0.05, 0, 0.66, 0.37, wm); b(0.07, 0.045, 0.02, 0, 0.705, 0.4, pink); // muzzle, nose
+  for (const [x, z] of [[-0.15, 0.18], [0.15, 0.18], [-0.15, -0.2], [0.15, -0.2]]) { b(0.12, 0.22, 0.12, x, 0.11, z); b(0.13, 0.05, 0.14, x, 0.02, z + 0.01, wm); }
+  // tail: segments from the rump up over the back, ending in the weapon socket
+  const tail = new THREE.Group(); tail.position.set(0, 0.42, -0.3); g.add(tail);
+  const pts = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(side * 0.24, 0.08, -0.1), new THREE.Vector3(side * 0.44, 0.36, -0.02), new THREE.Vector3(side * 0.5, 0.72, 0.12)];
+  for (let i = 0; i < 3; i++) {
+    const a = pts[i], c = pts[i + 1], len = a.distanceTo(c);
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(0.12 - i * 0.015, 0.12 - i * 0.015, len + 0.06), i === 2 ? wm : m);
+    seg.position.copy(a).add(c).multiplyScalar(0.5);
+    seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), c.clone().sub(a).normalize()); tail.add(seg);
+  }
+  const tip = new THREE.Group(); tip.position.copy(pts[3]); tail.add(tip);
+  // weapons held by the tail
+  const claw = new THREE.Group();
+  const clawM = new THREE.MeshStandardMaterial({ color: 0xd8fff0, emissive: 0x4affc0, emissiveIntensity: 1.2, roughness: 0.3 });
+  for (const k of [-1, 0, 1]) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.2, 4), clawM); c.position.set(k * 0.06, 0.05, -0.04); c.rotation.set(-0.9, 0, k * 0.35); claw.add(c); }
+  const yarn = new THREE.Group();
+  const yb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.11, 1), new THREE.MeshStandardMaterial({ color: 0xff6ab0, roughness: 0.9, emissive: 0xff2a80, emissiveIntensity: 0.4, flatShading: true }));
+  yb.position.set(0, 0.04, -0.06); yarn.add(yb);
+  const laser = new THREE.Group();
+  const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.22, 8), new THREE.MeshStandardMaterial({ color: 0x40404c, metalness: 0.7, roughness: 0.3 }));
+  pen.rotation.x = Math.PI / 2; pen.position.z = -0.06; laser.add(pen);
+  const lens = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff4a5a, toneMapped: false })); lens.position.z = -0.18; laser.add(lens);
+  tip.add(claw, yarn, laser);
+  const glowM = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), glowM); glow.position.z = -0.1; tip.add(glow);
   g.scale.setScalar(s);
   const w = new THREE.Group(); w.add(g);
-  return w;
+  return { root: w, tail, tip, claw, yarn, laser, glow, glowM };
 }
+const WCOL = { claw: 0x7affd0, yarn: 0xff6ab0, laser: 0xff3a4a } as const;
 
 export class KScene {
   readonly scene = new THREE.Scene();
@@ -68,12 +106,15 @@ export class KScene {
   private dogIM: THREE.InstancedMesh[] = [];
   private shIM: THREE.InstancedMesh; private boltIM: THREE.InstancedMesh; private yarnIM: THREE.InstancedMesh;
   private boneIM: THREE.InstancedMesh; private coinIM: THREE.InstancedMesh; private pIM: THREE.InstancedMesh;
-  private P: { x: number; y: number; z: number; vx: number; vy: number; vz: number; l: number; c: number }[] = [];
-  private cat: THREE.Group; private kits: THREE.Group[] = [];
+  private P: { x: number; y: number; z: number; vx: number; vy: number; vz: number; l: number; c: number; k: number; sx: number; sy: number; sz: number; r: number }[] = [];
+  private cat: CatRig; private kits: CatRig[] = []; private weapon = '';
+  private rings: THREE.Mesh[] = []; private ringT: number[] = [];
+  private flashL: THREE.PointLight;
+  private tipV = new THREE.Vector3(); private tgtV = new THREE.Vector3();
   private beams: THREE.Mesh[] = []; private beamM: THREE.MeshBasicMaterial; private beamCore: THREE.MeshBasicMaterial;
   private zapL: THREE.LineSegments; private zapPos = new Float32Array(64 * 6 * 3);
   private haz = new Map<number, { st: THREE.Mesh; m: THREE.Mesh }>();
-  private chestM: THREE.Mesh[] = [];
+  private chestM: THREE.Group[] = []; private plankT: THREE.CanvasTexture;
   private boss: THREE.Group | null = null; private bossEye: THREE.MeshBasicMaterial | null = null;
   private purr: THREE.Mesh;
   private stage = 0;
@@ -138,13 +179,24 @@ export class KScene {
     this.boneIM = inst(new THREE.BoxGeometry(0.46, 0.11, 0.11), new THREE.MeshBasicMaterial({ color: 0xffe2c0 }), BONECAP, S);
     this.coinIM = inst(new THREE.CylinderGeometry(0.13, 0.13, 0.04, 12), new THREE.MeshStandardMaterial({ color: 0xffd24a, metalness: 0.8, roughness: 0.3, emissive: 0x8a5a00, emissiveIntensity: 0.6 }), COINCAP, S);
     this.pIM = inst(new THREE.BoxGeometry(0.08, 0.08, 0.08), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), PCAP, S, true);
-    this.cat = mkCat(0xff9a3a, 1); S.add(this.cat);
-    for (const c of [0xf0f0f0, 0x6a6a78, 0x2a2a30]) { const k = mkCat(c, 0.6); k.visible = false; S.add(k); this.kits.push(k); }
+    this.cat = mkCat(0xff9a3a, 1, 0xffe2c0); S.add(this.cat.root);
+    for (const [i, [c, w]] of [[0xf0f0f0, 0xffffff], [0x6a6a78, 0xd0d0dc], [0x2a2a30, 0xe8e8f0]].entries()) { const k = mkCat(c, 0.6, w, i % 2 ? 1 : -1); k.root.visible = false; S.add(k.root); this.kits.push(k); }
+    // loot: shockwave rings, a light that pops when a crate bursts
+    for (let i = 0; i < 4; i++) {
+      const r = new THREE.Mesh(new THREE.RingGeometry(0.7, 1, 32), new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+      r.rotation.x = -Math.PI / 2; r.visible = false; S.add(r); this.rings.push(r); this.ringT.push(0);
+    }
+    this.flashL = new THREE.PointLight(0xffc040, 0, 9, 1.3); S.add(this.flashL);
+    this.plankT = canvasTex(128, 128, (x, w, h) => {
+      const r = rng(11);
+      for (let i = 0; i < 4; i++) { x.fillStyle = `hsl(28,${45 + r() * 15}%,${26 + r() * 10}%)`; x.fillRect(0, i * h / 4, w, h / 4 - 3); x.fillStyle = 'rgba(20,8,0,.6)'; x.fillRect(0, i * h / 4 + h / 4 - 3, w, 3); }
+      for (let i = 0; i < 40; i++) { x.strokeStyle = `rgba(60,30,10,${0.2 + r() * 0.3})`; x.beginPath(); const y = r() * h; x.moveTo(0, y); x.bezierCurveTo(w * 0.3, y + r() * 4 - 2, w * 0.6, y + r() * 4 - 2, w, y); x.stroke(); }
+    });
     this.purr = new THREE.Mesh(new THREE.SphereGeometry(0.75, 20, 14), new THREE.MeshBasicMaterial({ color: 0x9ad0ff, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.purr.position.y = 0.45; S.add(this.purr);
     this.beamM = new THREE.MeshBasicMaterial({ color: 0xff2a3a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     this.beamCore = new THREE.MeshBasicMaterial({ color: 0xffd0d0, toneMapped: false });
-    const bg = new THREE.BoxGeometry(1, 1, 1); bg.translate(0, 0, -0.5);
+    const bg = new THREE.BoxGeometry(1, 1, 1); bg.translate(0, 0, 0.5); // +z towards lookAt target
     for (let i = 0; i < 8; i++) {
       const m = new THREE.Mesh(bg, this.beamM);
       const core = new THREE.Mesh(bg, this.beamCore); core.scale.set(0.3, 0.3, 1); m.add(core);
@@ -171,15 +223,45 @@ export class KScene {
     for (const t of this.torches) t.l?.color.setHex(T.li);
   }
 
-  burst(x: number, y: number, z: number, n: number, c: number): void {
-    for (let i = 0; i < n && this.P.length < PCAP; i++) this.P.push({ x, y, z, vx: (Math.random() - 0.5) * 6, vy: 1 + Math.random() * 4, vz: (Math.random() - 0.5) * 6, l: 0.3 + Math.random() * 0.4, c });
+  burst(x: number, y: number, z: number, n: number, c: number, k?: 'wood' | 'gold' | 'ring'): void {
+    if (k === 'ring') {
+      const i = this.ringT.indexOf(Math.min(...this.ringT));
+      this.ringT[i] = 0.45; this.rings[i].position.set(x, y, z); this.rings[i].visible = true;
+      (this.rings[i].material as THREE.MeshBasicMaterial).color.setHex(c);
+      return;
+    }
+    const R = Math.random;
+    for (let i = 0; i < n && this.P.length < PCAP; i++) {
+      if (k === 'wood') {
+        const sz = 0.6 + R() * 1.4;
+        this.P.push({ x, y, z, vx: (R() - 0.5) * 7, vy: 2 + R() * 4, vz: (R() - 0.5) * 5 + 1.5, l: 0.6 + R() * 0.5, c: R() < 0.3 ? 0x6a4020 : c, k: 1, sx: 0.6 * sz, sy: 0.35 * sz, sz: 1.8 * sz, r: R() * 6 });
+      } else if (k === 'gold') {
+        const a = R() * Math.PI * 2, sp = 1 + R() * 3;
+        this.P.push({ x, y, z, vx: Math.cos(a) * sp, vy: 4 + R() * 5, vz: Math.sin(a) * sp + 1, l: 0.8 + R() * 0.6, c: R() < 0.25 ? 0xfff2b0 : c, k: 2, sx: 1.2, sy: 0.3, sz: 1.2, r: R() * 6 });
+      } else this.P.push({ x, y, z, vx: (R() - 0.5) * 6, vy: 1 + R() * 4, vz: (R() - 0.5) * 6, l: 0.3 + R() * 0.4, c, k: 0, sx: 1, sy: 1, sz: 1, r: 0 });
+    }
   }
+  /** Screen position (px) of a point on the corridor floor, for floating texts. */
+  project(x: number, y: number, z: number, w: number, h: number): [number, number] {
+    const v = this.tgtV.set(x, y, z).project(this.camera);
+    return [(v.x * 0.5 + 0.5) * w, (-v.y * 0.5 + 0.5) * h];
+  }
+  private tipOf(r: CatRig): THREE.Vector3 { r.root.updateMatrixWorld(); return r.tip.getWorldPosition(this.tipV); }
 
   render(s: Sim, dt: number, playing: boolean): void {
     this.time += dt;
     const tt = this.time;
     if (s.stage !== this.stage) { this.stage = s.stage; this.theme(s.endless ? 1 + Math.floor(s.eT / 60) % 3 : s.stage); }
-    for (const b of s.bursts) this.burst(b.x, b.y, b.z, b.n, b.c);
+    for (const b of s.bursts) this.burst(b.x, b.y, b.z, b.n, b.c, b.k);
+    for (const f of s.flashes) { this.flashL.position.set(f.x, 1, f.z); this.flashL.color.setHex(f.c); this.flashL.intensity = 16; }
+    s.flashes.length = 0;
+    this.flashL.intensity = Math.max(0, this.flashL.intensity - dt * 50);
+    this.ringT.forEach((t, i) => {
+      const r = this.rings[i];
+      if (t <= 0) { r.visible = false; return; }
+      this.ringT[i] = t - dt; const k = 1 - t / 0.45;
+      r.scale.setScalar(0.3 + k * 2.4); r.position.z += v0(playing, dt, s); (r.material as THREE.MeshBasicMaterial).opacity = (1 - k) * 0.85;
+    });
     s.bursts.length = 0;
     const v = playing ? dt * SCR * (s.dropping ? 1.5 : 1) : 0;
     this.floorT.offset.y += v / 5; this.wallT.offset.x += v / 5; this.wallT2.offset.x -= v / 5;
@@ -190,13 +272,26 @@ export class KScene {
     this.dropL.intensity = s.dropping ? 2 + kick * 14 : s.sec === 'build' ? s.secK * 3 * (0.5 + 0.5 * Math.sin(tt * 20)) : 0;
     this.hemi.intensity = 2.4 + (s.dropping ? kick * 0.8 : 0);
     // cat squad
-    const c = this.cat;
+    if (s.weapon !== this.weapon) {
+      this.weapon = s.weapon;
+      for (const r of [this.cat, ...this.kits]) { r.claw.visible = s.weapon === 'claw'; r.yarn.visible = s.weapon === 'yarn'; r.laser.visible = s.weapon === 'laser'; r.glowM.color.setHex(WCOL[s.weapon]); }
+    }
+    const c = this.cat.root;
     c.position.set(s.x, Math.abs(Math.sin(tt * 12)) * 0.05, 0);
-    c.rotation.y = Math.sin(tt * 10) * 0.05 + (s.dashT > 0 ? s.dashV * 0.02 : 0);
+    c.rotation.y = Math.sin(tt * 10) * 0.05 - (s.dashT > 0 ? s.dashV * 0.02 : 0);
     c.scale.set(s.dashT > 0 ? 1.35 : 1, 1, s.dashT > 0 ? 0.8 : 1);
     c.visible = !(s.inv > 0 && s.dashT <= 0 && Math.floor(tt * 20) % 2);
     const nk = s.stats().kittens;
-    this.kits.forEach((k, i) => { k.visible = i < nk; if (i < nk) k.position.set(s.kittenX(i), Math.abs(Math.sin(tt * 12 + i)) * 0.04, 0.4); });
+    this.kits.forEach((k, i) => { k.root.visible = i < nk; if (i < nk) k.root.position.set(s.kittenX(i), Math.abs(Math.sin(tt * 12 + i)) * 0.04, 0.4); });
+    // tails sway, recoil and glow on every shot
+    [this.cat, ...this.kits].forEach((r, i) => {
+      const f = s.fl[i] ?? 0;
+      r.tail.rotation.z = Math.sin(tt * 3 + i) * 0.12;
+      r.tail.rotation.x = f * 2.2;
+      r.glowM.opacity = s.weapon === 'laser' ? 0.35 + f * 8 : f * 10;
+      r.glow.scale.setScalar(s.weapon === 'laser' ? 0.8 + Math.sin(tt * 40) * 0.1 : 0.6 + f * 9);
+      r.yarn.rotation.y += dt * 3;
+    });
     this.purr.visible = s.purrOn;
     if (s.purrOn) { this.purr.position.x = s.x; this.purr.scale.setScalar(1 + Math.sin(tt * 4) * 0.04); }
     // dogs
@@ -224,8 +319,9 @@ export class KScene {
     // shots
     let nb = 0, ny = 0;
     for (const b of s.B) {
-      if (b.k === 'yarn' && ny < 120) { O.position.set(b.x, 0.35 + b.r * 0.5, b.z); O.rotation.set(b.z * 3, 0, b.x * 3); O.scale.setScalar(b.r); O.updateMatrix(); this.yarnIM.setMatrixAt(ny++, O.matrix); }
-      else if (b.k === 'claw' && nb < BOLTCAP) { O.position.set(b.x, 0.7, b.z); O.rotation.set(0, Math.atan2(b.vx, b.vz), 0); O.scale.set(1, 1, 2.4); O.updateMatrix(); this.boltIM.setMatrixAt(nb++, O.matrix); }
+      const lift = Math.exp(-Math.abs(b.z - b.z0) * 1.3), tipY = b.z0 > 0 ? 0.68 : 1.14;
+      if (b.k === 'yarn' && ny < 120) { const gy = 0.35 + b.r * 0.5; O.position.set(b.x, gy + (tipY - gy) * lift, b.z); O.rotation.set(b.z * 3, 0, b.x * 3); O.scale.setScalar(b.r); O.updateMatrix(); this.yarnIM.setMatrixAt(ny++, O.matrix); }
+      else if (b.k === 'claw' && nb < BOLTCAP) { O.position.set(b.x, 0.75 + (tipY - 0.75) * lift, b.z); O.rotation.set(0, Math.atan2(b.vx, b.vz), 0); O.scale.set(1, 1, 2.4); O.updateMatrix(); this.boltIM.setMatrixAt(nb++, O.matrix); }
     }
     for (let i = nb; i < this.boltIM.count; i++) this.boltIM.setMatrixAt(i, ZM);
     for (let i = ny; i < this.yarnIM.count; i++) this.yarnIM.setMatrixAt(i, ZM);
@@ -234,9 +330,13 @@ export class KScene {
       const b = s.beams[i];
       m.visible = !!b && !s.stageClear;
       if (!b) return;
-      const len = Math.max(0.1, -0.3 - b.z);
-      m.position.set(b.x, 0.55, -0.3);
-      m.scale.set(b.w * (0.8 + 0.2 * Math.sin(tt * 60 + i)), b.w * 0.7, len);
+      const o = this.tipOf(b.src ? this.kits[b.src - 1] : this.cat);
+      o.z -= 0.18 * (b.src ? 0.6 : 1);
+      if (!b.src) o.x += (b.x - s.x) * 0.3;
+      m.position.copy(o);
+      this.tgtV.set(b.x, 0.85, Math.min(b.z, o.z - 0.1));
+      m.lookAt(this.tgtV);
+      m.scale.set(b.w * (0.8 + 0.2 * Math.sin(tt * 60 + i)), b.w * 0.7, Math.max(0.1, o.distanceTo(this.tgtV)));
     });
     // lightning
     let zi = 0;
@@ -266,14 +366,17 @@ export class KScene {
     for (let i = 0; i < PCAP; i++) {
       const p = this.P[i];
       if (!p) { if (i < this.pIM.count) this.pIM.setMatrixAt(i, ZM); continue; }
-      p.vy -= 12 * dt; p.x += p.vx * dt; p.y = Math.max(0.04, p.y + p.vy * dt); p.z += p.vz * dt + v;
-      O.position.set(p.x, p.y, p.z); O.rotation.set(0, 0, 0); O.scale.setScalar(Math.min(1, p.l * 3)); O.updateMatrix();
+      p.vy -= (p.k === 2 ? 9 : 12) * dt; p.x += p.vx * dt; p.z += p.vz * dt + v; p.r += dt * (p.k ? 9 : 0);
+      p.y += p.vy * dt;
+      if (p.y < 0.03) { p.y = 0.03; p.vy *= -0.35; p.vx *= 0.6; p.vz *= 0.6; }
+      const fs = Math.min(1, p.l * 3) * (p.k === 2 ? 0.8 + 0.4 * Math.sin(tt * 30 + p.r) : 1);
+      O.position.set(p.x, p.y, p.z); O.rotation.set(p.r, p.r * 0.7, 0); O.scale.set(p.sx * fs, p.sy * fs, p.sz * fs); O.updateMatrix();
       this.pIM.setMatrixAt(i, O.matrix); this.pIM.setColorAt(i, C.setHex(p.c));
     }
     this.pIM.instanceMatrix.needsUpdate = true;
     if (this.pIM.instanceColor) this.pIM.instanceColor.needsUpdate = true;
     this.hazards(s, tt);
-    this.chests(s);
+    this.chests(s, tt);
     this.bossDraw(s, tt);
     const sh = s.shake;
     this.camera.position.set(s.x * 0.35 + (Math.random() - 0.5) * sh * 0.4, 3.4 + (Math.random() - 0.5) * sh * 0.4, 5.2);
@@ -307,15 +410,34 @@ export class KScene {
     }
     for (const [id, e] of this.haz) if (!seen.has(id)) { this.free(e.st); this.free(e.m); this.haz.delete(id); }
   }
-  private chests(s: Sim): void {
+  /** Coin crate: plank box with iron bands and a gold lock; gold light leaks through the seams as it cracks. */
+  private chests(s: Sim, tt: number): void {
     while (this.chestM.length < s.chests.length) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.4), new THREE.MeshStandardMaterial({ color: 0x8a5a2a, emissive: 0x5a3400, emissiveIntensity: 0.8 }));
-      const lid = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.08, 0.44), new THREE.MeshStandardMaterial({ color: 0xffd24a, metalness: 0.8, roughness: 0.3 }));
-      lid.position.y = 0.22; m.add(lid);
-      this.scene.add(m); this.chestM.push(m);
+      const g = new THREE.Group();
+      const wood = new THREE.MeshStandardMaterial({ map: this.plankT, roughness: 0.85, emissive: 0xffffff, emissiveIntensity: 0 });
+      const iron = new THREE.MeshStandardMaterial({ color: 0x3a3440, metalness: 0.8, roughness: 0.4 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xffd24a, metalness: 0.9, roughness: 0.25, emissive: 0x8a5a00, emissiveIntensity: 0.6 });
+      const seam = new THREE.MeshBasicMaterial({ color: 0xffc040, toneMapped: false, transparent: true, opacity: 0.2 });
+      const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
+      box(0.62, 0.4, 0.48, 0, 0.2, 0, wood);
+      box(0.66, 0.14, 0.52, 0, 0.47, 0, wood); // lid
+      box(0.64, 0.03, 0.5, 0, 0.405, 0, seam); // glowing gap under the lid
+      for (const x of [-0.22, 0.22]) box(0.06, 0.56, 0.54, x, 0.27, 0, iron);
+      box(0.12, 0.14, 0.04, 0, 0.36, 0.26, gold);
+      for (let i = 0; i < 5; i++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 10), gold); c.position.set(-0.18 + i * 0.09, 0.56 + (i % 2) * 0.02, -0.05 + (i % 3) * 0.04); c.rotation.set(0.3 * (i - 2), 0, 0.2); g.add(c); }
+      g.userData = { wood, seam };
+      this.scene.add(g); this.chestM.push(g);
     }
     while (this.chestM.length > s.chests.length) this.free(this.chestM.pop()!);
-    s.chests.forEach((c, i) => this.chestM[i].position.set(c.x, 0.25, c.z));
+    s.chests.forEach((c, i) => {
+      const g = this.chestM[i], dmg = 1 - Math.max(0, c.hp) / c.hp0;
+      const wb = c.wob * Math.sin(tt * 60);
+      g.position.set(c.x + wb * 0.04, 0, c.z);
+      g.rotation.set(wb * 0.08, Math.sign(c.x) * -0.35, wb * 0.1);
+      g.scale.set(1 + c.wob * 0.08, 1 - c.wob * 0.06 + Math.sin(tt * 3) * 0.02, 1 + c.wob * 0.08);
+      (g.userData.wood as THREE.MeshStandardMaterial).emissiveIntensity = c.flash > 0 ? 0.9 : 0;
+      (g.userData.seam as THREE.MeshBasicMaterial).opacity = 0.25 + dmg * 0.75 + (dmg > 0.5 ? Math.sin(tt * 18) * 0.15 : 0);
+    });
   }
   private bossDraw(s: Sim, tt: number): void {
     const B = s.boss;
