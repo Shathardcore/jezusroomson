@@ -20,6 +20,7 @@ Remaster: https://shathardcore.github.io/jezusroomson/ (`main` → GitHub Pages 
 - Card-table pattern (21, tea): the master is the smallest player id. It runs the pure rules and commits state to one shared key; the others send events.
 - `World.ambient(dt,t)` keeps a world animating behind the menu.
 - Debug handle in the browser: `window.jr = {engine, game, net}`. `game.ctx` is the `WorldContext`.
+- Tester panel: `?dev` (remembered until `?dev=0`), F2 or the DEV button. `src/ui/dev.ts`: any world, teleport to / use any interactable, give items, reset.
 
 ## Conventions
 - Russian is the source language: every new string goes into `i18n/ru.ts` (EN/UK may lag).
