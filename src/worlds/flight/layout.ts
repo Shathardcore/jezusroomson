@@ -71,7 +71,8 @@ function mountain(r: number, h: number, seed: number): THREE.BufferGeometry {
   return ng;
 }
 
-export function buildFlight() {
+/** `vista`: scenery only (no home house, rings or snow) — used to bake the room's window view. */
+export function buildFlight(opts: { vista?: boolean } = {}) {
   const root = new THREE.Group();
   root.add(skyDome());
   // terrain
@@ -143,7 +144,7 @@ export function buildFlight() {
   // home house with the broken lit window
   const house = new THREE.Group();
   house.position.set(0, -6, 0);
-  root.add(house);
+  if (!opts.vista) root.add(house);
   box(8.4, 9.6, 6.4, mat(0x5a4a6a, { roughness: 0.9 }), { parent: house, y: 4.8 });
   const roof = new THREE.Mesh(new THREE.ConeGeometry(6.4, 3, 4), mat(0x3a2a3a, { roughness: 0.8 }));
   roof.position.y = 11.1;
@@ -164,7 +165,7 @@ export function buildFlight() {
     const tor = new THREE.Mesh(new THREE.TorusGeometry(6, 0.55, 14, 56), m);
     const halo = new THREE.Mesh(new THREE.TorusGeometry(6, 1.6, 12, 48), new THREE.MeshBasicMaterial({ color: 0x66e0ff, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false }));
     grp.add(tor, halo);
-    root.add(grp);
+    if (!opts.vista) root.add(grp);
     const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(grp.quaternion);
     return { grp, m, halo, pos: grp.position.clone(), n: normal };
   });
@@ -205,7 +206,7 @@ export function buildFlight() {
     root.add(p);
     return { p, a, box: span, n };
   };
-  const snow = [mkSnow(220, 1.5, 0.7, 60), mkSnow(900, 0.35, 0.8, 160)];
+  const snow = opts.vista ? [] : [mkSnow(220, 1.5, 0.7, 60), mkSnow(900, 0.35, 0.8, 160)];
 
   // village: ring of houses with lit windows around a lighthouse (classic), plus a hilltop manor
   const wallM = mat(0x6e5a46, { roughness: 0.9 }), roofM = mat(0x3e3a46, { roughness: 0.8 });

@@ -10,11 +10,13 @@ import { padFlasher, simon } from '@/minigames/simon';
 import { rackCoop } from '@/minigames/rack';
 import { animateCat, makeCat } from '@/game/props/cat';
 import { buildRoom } from './layout';
+import { windowVista } from './vista';
 
 const RGB_SETS = [[0x5be3a8, 0x6aa3ff, 0xd98cff], [0xff5a5a, 0xff9a3c, 0xffd23c], [0x3cffd2, 0x3c8cff, 0x7a3cff], [0xffffff, 0xffffff, 0xffffff]];
 
 const factory: WorldFactory = (ctx) => {
   const R = buildRoom();
+  const vista = windowVista(ctx.engine.renderer, R.root);
   const { shared, net } = ctx;
   const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   drawTerminal(R.screen.canvas.getContext('2d')!);
@@ -175,6 +177,7 @@ const factory: WorldFactory = (ctx) => {
   const update = (dt: number, time: number) => {
     rack.update(dt);
     R.decor.update(dt, time);
+    vista.update(time);
     cats.forEach((c, i) => c.o.visible && animateCat(c.o, time, i * 2));
     R.updateShards(dt);
     if ((meow.t -= dt) <= 0) {
@@ -220,6 +223,7 @@ const factory: WorldFactory = (ctx) => {
     ceiling: 1.75,
     update,
     dispose() {
+      vista.dispose();
       offs.forEach((f) => f());
       pads.dispose();
       rack.dispose();
