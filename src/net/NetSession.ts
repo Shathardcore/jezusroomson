@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { NET_HZ } from '@/config';
 import { Emitter } from '@/engine/events';
-import { Avatar, type Emote } from '@/game/Avatar';
+import { Avatar, isEmote, type Emote } from '@/game/Avatar';
 import type { NetApi, SharedState } from '@/game/types';
 import { r2, type Incoming, type Msg, type PeerInfo, type Pose, type Transport } from './protocol';
 
@@ -165,7 +165,7 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
         break;
       }
       case 'emote':
-        this.remote(from)?.avatar.emote(msg.e as Emote);
+        if (isEmote(msg.e)) this.remote(from)?.avatar.emote(msg.e);
         break;
       case 'outfit': {
         const r = this.remote(from);

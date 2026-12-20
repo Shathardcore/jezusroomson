@@ -1,10 +1,9 @@
 /** In-game overlay: prompt, status line, toasts, roster, chat, emote wheel, fade. */
 import { t } from '@/i18n';
 import type { PeerInfo } from '@/net/protocol';
-import { EMOTES, type Emote } from '@/game/Avatar';
+import { EmoteWheel } from './EmoteWheel';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const EMOJI: Record<Emote, string> = { wave: '👋', dance: '💃', laugh: '😂', heart: '❤️', angry: '😠', sit: '🪑' };
 
 export class Hud {
   private root = $('hud');
@@ -15,7 +14,7 @@ export class Hud {
   private chatEl = $('chat');
   private chatLog = $('chatLog');
   readonly chatIn = $<HTMLInputElement>('chatIn');
-  private wheel = $('wheel');
+  readonly wheel = new EmoteWheel($('wheel'));
   private fadeEl = $('fade');
 
   show(v: boolean): void {
@@ -131,31 +130,5 @@ export class Hud {
     inp.addEventListener('keydown', kd);
     inp.addEventListener('blur', bl);
   }
-  openWheel(onPick: (e: Emote) => void, onClose: () => void): void {
-    const w = this.wheel;
-    w.hidden = false;
-    w.replaceChildren(
-      ...EMOTES.map((e, i) => {
-        const b = document.createElement('button');
-        const a = (i / EMOTES.length) * Math.PI * 2 - Math.PI / 2;
-        b.style.left = 150 + Math.cos(a) * 105 + 'px';
-        b.style.top = 150 + Math.sin(a) * 105 + 'px';
-        b.innerHTML = `${EMOJI[e]}<small></small>`;
-        b.querySelector('small')!.textContent = t(`emote.${e}` as never);
-        b.onclick = () => { close(); onPick(e); };
-        return b;
-      }),
-    );
-    const close = () => {
-      w.hidden = true;
-      removeEventListener('keydown', kd, true);
-      onClose();
-    };
-    const kd = (e: KeyboardEvent) => {
-      const n = parseInt(e.key, 10);
-      if (n >= 1 && n <= EMOTES.length) { e.stopPropagation(); close(); onPick(EMOTES[n - 1]); }
-      else if (e.code === 'KeyG' || e.code === 'Escape') { e.stopPropagation(); close(); }
-    };
-    addEventListener('keydown', kd, true);
-  }
+
 }

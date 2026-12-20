@@ -168,6 +168,11 @@ export class Game {
   }
 
   private onAction(a: Action): void {
+    if (this.running && this.hud.wheel.isOpen) { // gamepad / touch buttons while the wheel is up
+      if (a === 'emote' || a === 'use' || a === 'jump') this.hud.wheel.confirm();
+      else if (a === 'quit' || a === 'menu') this.hud.wheel.close();
+      return;
+    }
     if (!this.running || this.overlay) return;
     Audio.unlock();
     if (this.minigame?.action(a)) return;
@@ -177,9 +182,16 @@ export class Game {
       case 'quit': this.stopMinigame(); break;
       case 'view': this.player.toggleView(); break;
       case 'emote':
+        // the wheel keeps the pointer lock and steers with mouse deltas (see ui/EmoteWheel.ts)
         this.overlay = true;
-        this.input.unlock();
-        this.hud.openWheel((e) => this.doEmote(e), () => { this.overlay = false; this.input.lock(); });
+        this.input.lookSink = (dx, dy) => this.hud.wheel.aim(dx, dy);
+        this.hud.wheel.open((e) => {
+          this.overlay = false;
+          this.input.lookSink = null;
+          if (e) this.doEmote(e);
+          // Esc while open drops the lock in the browser: hand over to the pause menu as usual
+          if (!this.input.touch && !this.input.locked) this.input.emit('lock', false);
+        });
         break;
       case 'chat':
         if (!this.net.online) return;
@@ -191,10 +203,10 @@ export class Game {
   }
   doEmote(e: Emote): void {
     this.player.avatar.emote(e);
-    if (e === 'wave' || e === 'heart' || e === 'dance') this.pets.cheer(this.net.myId);
+    if (e === 'wave' || e === 'heart' || e === 'dance' || e === 'clap' || e === 'cheer') this.pets.cheer(this.net.myId);
     this.net.emote(e);
     this.world?.onEmote?.(e);
-    if (!this.player.thirdPerson) this.hud.toast(t(`emote.${e}` as never));
+    this.player.emoteCam();
   }
 
   private use(): void {

@@ -39,10 +39,25 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; border: 1px s
 #chatLog li b { color: var(--accent); margin-right: 6px; }
 #chatLog li.fade { opacity: 0; transition: opacity 1s; }
 #chatIn { pointer-events: auto; width: 100%; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--accent); background: var(--bg-strong); color: var(--text); font: inherit; outline: none; }
-#wheel { position: absolute; left: 50%; top: 50%; width: 300px; height: 300px; margin: -150px 0 0 -150px; pointer-events: auto; }
-#wheel button { position: absolute; width: 84px; height: 84px; margin: -42px 0 0 -42px; border-radius: 50%; border: 1px solid var(--stroke); background: var(--bg-strong); font-size: 30px; cursor: pointer; display: grid; place-items: center; transition: transform .12s, border-color .12s; }
-#wheel button small { font-size: 11px; color: var(--muted); margin-top: -18px; }
-#wheel button:hover { transform: scale(1.12); border-color: var(--accent); }
+#wheel { position: absolute; left: 50%; top: 50%; width: min(400px, 92vw); aspect-ratio: 1; transform: translate(-50%, -50%); pointer-events: auto; touch-action: none; }
+#wheel.on { animation: wheelIn .18s cubic-bezier(.2,.9,.3,1.2); }
+@keyframes wheelIn { from { opacity: 0; transform: translate(-50%, -50%) scale(.82) rotate(-8deg); } }
+#wheel svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 14px 40px rgba(0,0,0,.45)); }
+#wheel .ring { fill: rgba(14,11,22,.55); stroke: rgba(180,107,255,.4); stroke-width: 1.5; backdrop-filter: blur(6px); }
+#wheel .hub { fill: rgba(14,11,22,.9); stroke: rgba(255,255,255,.12); }
+#wheel .it { cursor: pointer; color: var(--c); }
+#wheel .w { fill: rgba(18,14,30,.62); stroke: rgba(255,255,255,.08); transition: fill .12s, stroke .12s; }
+#wheel .ic { transition: transform .14s cubic-bezier(.2,.9,.3,1.4); opacity: .78; }
+#wheel .ic svg { filter: none; overflow: visible; }
+#wheel .k { font: 700 11px ui-monospace, monospace; fill: rgba(238,232,247,.38); text-anchor: middle; }
+#wheel .it.sel .w { fill: color-mix(in srgb, var(--c) 22%, transparent); stroke: var(--c); }
+#wheel .it.sel .ic { opacity: 1; filter: drop-shadow(0 0 8px var(--c)); }
+#wheel .it.sel .ic > g { transform: translate(-21px, -21px) scale(1.25); }
+#wheel .it.sel .k { fill: var(--text); }
+#wheel .needle { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; filter: drop-shadow(0 0 6px var(--accent)); }
+#wheel .mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 30%; text-align: center; pointer-events: none; display: grid; gap: 4px; }
+#wheel .mid b { font-size: clamp(15px, 2vw, 19px); text-shadow: 0 0 14px currentColor; min-height: 1.2em; }
+#wheel .mid small { font-size: 10px; line-height: 1.25; color: var(--muted); }
 #fade { position: fixed; inset: 0; background: #0b0910; opacity: 0; pointer-events: none; transition: opacity .55s; z-index: 50; }
 #fade.on { opacity: 1; }
 

@@ -99,7 +99,10 @@ export class Input extends Emitter<Events> {
   noLock = false;
   /** Autopilot / keeper movement, overrides the keys when set. */
   auto: { x: number; y: number } | null = null;
+  /** While set (emote wheel), look input goes here instead of turning the camera. */
+  lookSink: ((dx: number, dy: number) => void) | null = null;
   addLook(dx: number, dy: number): void {
+    if (this.lookSink) { this.lookSink(dx, dy); return; }
     this.lookX += (this.mirror ? -dx : dx) * this.sens;
     this.lookY += dy * this.sens;
   }
