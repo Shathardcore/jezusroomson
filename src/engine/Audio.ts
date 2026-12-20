@@ -90,9 +90,52 @@ const SFX = {
   card: () => nz(0.08, 'bandpass', 2600, 0.8, 0.12, 1200),
   shuffle: () => { for (let i = 0; i < 6; i++) nz(0.05, 'bandpass', 2400, 0.8, 0.08, 1400, i * 0.06); },
   chips: () => { osc('sine', 3200, 3000, 0.05, 0.04); osc('sine', 2700, 2600, 0.06, 0.035, 0.05); },
+  web: () => { nz(0.13, 'bandpass', 2600, 3, 0.26, 7000); osc('triangle', 1500, 380, 0.09, 0.06); },
+  webHit: () => { osc('sine', 150, 80, 0.1, 0.1); nz(0.06, 'lowpass', 900, 0.8, 0.08); },
+  noGrip: () => osc('square', 220, 140, 0.08, 0.04),
   coin: () => { osc('sine', 2093, 2093, 0.18, 0.06); osc('sine', 2637, 2637, 0.3, 0.05, 0.07); },
 } satisfies Record<string, () => void>;
 export type SfxName = keyof typeof SFX;
+
+/** Continuous sounds (engine hum, wind, tyre squeal): created on first use, faded with `set`. */
+interface Loop { g: GainNode; f: BiquadFilterNode; o: OscillatorNode[]; s?: AudioBufferSourceNode }
+const loops = new Map<string, Loop>();
+function loopOf(name: string, kind: 'hum' | 'noise'): Loop | null {
+  if (!ctx) return null;
+  let l = loops.get(name);
+  if (l) return l;
+  const g = ctx.createGain();
+  g.gain.value = 0;
+  const f = ctx.createBiquadFilter();
+  f.connect(g).connect(sfxBus);
+  l = { g, f, o: [] };
+  if (kind === 'hum') {
+    f.type = 'lowpass';
+    f.Q.value = 2.5;
+    for (const [type, mul, gain] of [['sawtooth', 1, 0.5], ['square', 0.5, 0.35], ['sawtooth', 2.01, 0.15]] as const) {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = 40 * mul;
+      const og = ctx.createGain();
+      og.gain.value = gain;
+      o.connect(og).connect(f);
+      o.start();
+      (o as OscillatorNode & { mul: number }).mul = mul;
+      l.o.push(o);
+    }
+  } else {
+    f.type = 'bandpass';
+    f.Q.value = 0.9;
+    const s = ctx.createBufferSource();
+    s.buffer = noise;
+    s.loop = true;
+    s.connect(f);
+    s.start(0, Math.random());
+    l.s = s;
+  }
+  loops.set(name, l);
+  return l;
+}
 
 const lastPlayed: Partial<Record<string, number>> = {};
 let surface: Surface = 'wood';
@@ -155,6 +198,32 @@ export const Audio = {
   },
   get ctx() {
     return ctx;
+  },
+  /** Engine-like hum: gain 0 fades it out. `freq` = base pitch in Hz (≈ 35 idle … 160 redline). */
+  hum(name: string, gain: number, freq: number): void {
+    const l = gain > 0.001 || loops.has(name) ? loopOf(name, 'hum') : null;
+    if (!l || !ctx) return;
+    const t = ctx.currentTime;
+    l.g.gain.setTargetAtTime(gain, t, 0.08);
+    for (const o of l.o) o.frequency.setTargetAtTime(freq * (o as OscillatorNode & { mul: number }).mul, t, 0.06);
+    l.f.frequency.setTargetAtTime(freq * 5 + 200, t, 0.08);
+  },
+  /** Filtered noise loop (wind, tyre squeal). `freq` = band centre. */
+  hiss(name: string, gain: number, freq: number, q = 0.9): void {
+    const l = gain > 0.001 || loops.has(name) ? loopOf(name, 'noise') : null;
+    if (!l || !ctx) return;
+    const t = ctx.currentTime;
+    l.g.gain.setTargetAtTime(gain, t, 0.1);
+    l.f.frequency.setTargetAtTime(freq, t, 0.12);
+    l.f.Q.value = q;
+  },
+  /** Stop every continuous sound (world change). */
+  stopLoops(): void {
+    for (const l of loops.values()) {
+      try { l.o.forEach((o) => o.stop()); l.s?.stop(); } catch { /* already stopped */ }
+      l.g.disconnect();
+    }
+    loops.clear();
   },
   get musicBus() {
     return musicBus;

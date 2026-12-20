@@ -74,6 +74,7 @@ Done:
 - «Глубинный тир» (mine, pit beside the Nether spawn), «Большая змейка» and «Змеиный край» (both from the PC snake at 20 points: lamp on → gate → Big Snake; lamp off → glitch → Snake Land). All three: pure seeded sim (`sim.ts`) + shell (`index.ts`), versus by shared seed with "curses" sent to rivals (mine: bats every 8-combo; Big Snake: caught cube-hedgehog sends a foe; Snake Land: nest → 2 shades, boss → 4). Records/achievements in `game/progress.ts`; tester panel shows them as `World.dev` shortcuts.
 - Balance bots live in `.bot/` (gitignored; build with `npx esbuild .bot/x.ts --bundle --platform=node --alias:@=./src`). Mine: skilled bot wins ~90%, average ~70%, weak ~0%; deaths mostly at the boss. Snake Land: a dumb dodging bot clears 2–3 lands of 5 with most weapons (egg best, thorns need a human — melee).
 - Accounts: Steam / Google / email login (block 5).
+- City block (7): vehicles, theft, passengers, destruction, web-swing, plane, church puzzle, races, shop hooks.
 
 Needs a real playtest: megalodon, korridor, mine and Snake Land balance (tuned with bots), and MP for 21, tea and the versus modes.
 
@@ -103,13 +104,18 @@ Needs a real playtest: megalodon, korridor, mine and Snake Land balance (tuned w
    - `ui/Wardrobe.ts`: «Персонаж» screen (menu, pause, room closet via `ctx.openWardrobe()`), own small preview renderer.
    - Saves: `look` = "soft:25:crop", `outfit` = fit string "f1|…" (or an old preset id). Net: `PeerInfo.look` + `look` msg; `outfit` msg carries the fit string.
    - Smith check in the Nether is now `avatar.fit.top === 'apron'`.
-7. **City:**
-   - Distinct vehicles with collisions and theft.
-   - Passenger seats by button; pets in the car.
-   - Thrilling web-swing: the glide felt great, the attach/impact felt bad.
-   - Races by car, plane and web.
-   - Church laser puzzle.
-   - Breakable props and cars (not buildings).
+7. ~~**City:**~~ done 2026-12-20 (all in `worlds/city/`, `index.ts` wires the modules):
+   - `gen.ts`: buildings + church are real solids with tops (`cityHitY`, `cityGround`): roofs are walkable, walls block by height. Layout sets `col.test`/`col.groundFn` (Collision got an optional `y`).
+   - `vehicles.ts`: 7 kinds (`VDEFS`: sedan, hatch, taxi, sport, van, pickup, bus) with mass, grip, hp, seats (driver + passengers + one `pet` seat for the pet shop) and `Vehicle.power` (multiplier, the tuning hook for the car dealer). `traffic.ts`: `Fleet` (AI lanes, kerb-parked cars, mass/spin collisions, damage → smoke → fire → explosion → wreck). Any car can be taken; an NPC driver is thrown out and runs away.
+   - Passengers: walk up to a friend's car or plane and press E («Сесть пассажиром»), never automatic. Wire format is the pose `mount`: driver `v:<kind>:<hex>`, plane `v:plane:<hex>:<roll>`, passenger `p:<driverId>:<seat>`, web `web:x,y,z`, `glide`, `fall`. `NetSession.others()` + `setPlacer()` let the city place riders on the remote car.
+   - `destruct.ts`: lamps, trees, bushes, benches, hydrants (geyser), bins, shop windows break (net event `city.brk`), regrow after 120 s when you are 75 m away. Buildings never break.
+   - `web.ts`: hold F / right mouse / RT. Anchors are aim-assisted and always high; the catch is a 0.2 s pull plus a soft rope (outward speed bleeds off over ~0.1 s, energy goes back into the swing), rope shortens so arcs never scrape the street, wall slide, roof-edge vault, release boost, classic glide. Tested by per-frame acceleration: no spikes except take-off.
+   - `laser.ts`: church mirror puzzle (classic port; E pick/drop, R rotate, layout shared `city.mir`); solving lowers the Web-slinger hero who gives the web (flag `city.web`, achievement `city.church`).
+   - `plane.ts`: airfield = roof pad + lift door; catapult picks the most open heading; W that launched you is ignored as «dive» until released; E in the air bails out into the glide; crash → explosion → glide; respawn 4 s.
+   - `races.ts`: «Квартал», «Большое кольцо» (cars), air rings, web «Косточка» (classic bone course, gives the lighter). Countdown 6 s when others are online, MP events `race.go`/`race.cp`, medals in `game/progress.ts` (car thresholds come from a bot: sedan 26/57 s, sport 23/52 s).
+   - `shops.ts`: contract for the economy block. `shopSpots()` is deterministic (4 buildings nearest the plaza, door on the road face, entrances kept clear of props) → `{id, door, n, b}` for weapons/cars/pets/clothes; signs + door with «скоро» toast now. Replace the toast with the real shop UI.
+   - Dev panel shortcuts: web, solve church, hero, sport car/bus nearby, airfield, race starts, night.
+   - Not done: EN/UK strings for the new keys (fall back to RU), engine sound is synth (`Audio.hum`), bus/van look is simple. Needs the user's playtest: web feel, plane controls, race medals in MP.
 8. **Economy:**
    - Server-side currency.
    - Shops for weapons, cars plus tuning, pets and clothes.

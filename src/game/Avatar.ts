@@ -20,6 +20,8 @@ export interface AvatarState {
   air: boolean;
   flip: number; // 0..2PI
   emote: Emote | null;
+  /** Special body pose: hanging on a web line, gliding with arms spread. */
+  pose?: 'swing' | 'glide' | null;
 }
 export interface Look { style: BodyStyle; body: number; hair?: HairStyle }
 export const DEFAULT_LOOK: Look = { style: 'soft', body: 0.25 };
@@ -230,6 +232,18 @@ export class Avatar {
       tg[B.armL].x = -0.4; tg[B.armR].x = -0.4; tg[B.armL].z = -0.85; tg[B.armR].z = 0.85;
       tg[B.foreL].x = tg[B.foreR].x = 0.5;
       tg[B.spine].x = -0.12;
+    }
+    if (s.pose === 'swing') {
+      tg[B.armR].set(-0.35, 0, 2.8); tg[B.foreR].set(0.05, 0, 0.1);
+      tg[B.armL].set(0.5, 0, -1.05); tg[B.foreL].x = 0.9;
+      tg[B.thighL].set(1.0, 0, 0); tg[B.shinL].x = -1.4; tg[B.thighR].set(0.25, 0, 0); tg[B.shinR].x = -0.55;
+      tg[B.spine].x = -0.08; tg[B.head].x = -0.25;
+    } else if (s.pose === 'glide') {
+      tg[B.armL].set(-0.25, 0, -1.45); tg[B.armR].set(-0.25, 0, 1.45);
+      tg[B.foreL].x = tg[B.foreR].x = 0.12;
+      tg[B.thighL].set(-0.2, 0, -0.28); tg[B.thighR].set(-0.2, 0, 0.28);
+      tg[B.shinL].x = tg[B.shinR].x = -0.2;
+      tg[B.spine].x = -0.25; tg[B.head].x = -0.45;
     }
     // ---- emotes
     if (s.emote) {

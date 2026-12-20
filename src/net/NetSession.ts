@@ -18,6 +18,7 @@ interface Remote {
   world: string;
   buf: { t: number; p: Pose }[];
   mount: string;
+  pitch: number;
 }
 
 type Events = {
@@ -113,7 +114,7 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
     const avatar = new Avatar(info.outfit, info.name, info.look);
     avatar.root.visible = false;
     this.scene.add(avatar.root);
-    r = { info, avatar, world: '', buf: [], mount: '' };
+    r = { info, avatar, world: '', buf: [], mount: '', pitch: 0 };
     this.remotes.set(id, r);
     return r;
   }
@@ -129,7 +130,7 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
         const r = this.remote(from);
         if (!r) return;
         r.world = msg.p[0];
-        if ((msg.p[9] ?? '') !== r.mount) { r.mount = msg.p[9] ?? ''; r.avatar.sit(!!r.mount); }
+        if ((msg.p[9] ?? '') !== r.mount) { r.mount = msg.p[9] ?? ''; r.avatar.sit(!!r.mount && !/^(web|glide|fall)/.test(r.mount)); r.avatar.state.pose = r.mount.startsWith('web') ? 'swing' : r.mount === 'glide' ? 'glide' : null; }
         r.buf.push({ t: performance.now(), p: msg.p });
         if (r.buf.length > 20) r.buf.shift();
         break;
@@ -213,6 +214,14 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
     return this.myWorld === world ? [this.myId, ...ids] : ids;
   }
 
+  others(world: string): { id: string; root: THREE.Object3D; mount: string; pitch: number }[] {
+    return [...this.remotes.values()].filter((r) => r.world === world && r.buf.length).map((r) => ({ id: r.info.id, root: r.avatar.root, mount: r.mount, pitch: r.pitch }));
+  }
+  /** World hook that places remote avatars after interpolation (passenger seats, vehicle tilt). */
+  placer: ((id: string, mount: string, root: THREE.Object3D, pitch: number) => void) | null = null;
+  setPlacer(fn: ((id: string, mount: string, root: THREE.Object3D, pitch: number) => void) | null): void {
+    this.placer = fn;
+  }
   remoteRoots(world: string, mount?: string): THREE.Object3D[] {
     return [...this.remotes.values()].filter((r) => r.world === world && (mount === undefined || r.mount === mount)).map((r) => r.avatar.root);
   }
@@ -268,10 +277,12 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
       let dy = b.p[4] - a.p[4];
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       root.rotation.y = a.p[4] + dy * k;
+      r.pitch = L(a.p[5], b.p[5], k);
       const st = r.avatar.state;
       st.speed = L(a.p[6], b.p[6], k);
       st.air = !!b.p[7];
       st.flip = b.p[8];
+      this.placer?.(r.info.id, r.mount, root, r.pitch);
       r.avatar.update(dt);
       // don't render a head right inside the camera
       if (camPos && Math.hypot(root.position.x - camPos.x, root.position.z - camPos.z) < 0.7 && Math.abs(root.position.y + 1.6 - camPos.y) < 0.6) root.visible = false;

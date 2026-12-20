@@ -9,7 +9,8 @@ import { box, canvasTex, cyl, mat, rng } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
 import { buildChurch } from './church';
 import { facadeMaterial, STYLES } from './facades';
-import { CELL, bld, cityHit } from './gen';
+import { CELL, bld, cityGround, cityHitY } from './gen';
+import { shopSpots } from './shops';
 
 const R = 4; // cells streamed around the player in each direction
 
@@ -71,6 +72,10 @@ function worldUV(m: THREE.MeshStandardMaterial, k: number) {
   return m;
 }
 
+export type BrkType = 't' | 'l' | 'u' | 'n' | 'h' | 'b';
+/** A breakable prop: tree, lamp post, bush, bench, hydrant, bin. `parts` are its instances. */
+export interface Brk { key: string; type: BrkType; x: number; z: number; s: number; dir: number; color?: number; parts: [THREE.InstancedMesh, number][] }
+const BINC = [0x3a6a4a, 0x2a4a7a, 0x5a5a62];
 const LEAF = [0x4f9a3a, 0x3f8a44, 0x6aaa3a, 0x2f7a4a, 0x8ab040, 0xc87a2a];
 const FLW = [0xff5a7a, 0xffd23a, 0xffffff, 0xb05aff, 0xff8a3a];
 
@@ -119,7 +124,10 @@ export function buildCity() {
   const ant = IM(new THREE.CylinderGeometry(0.05, 0.08, 6, 6), M(0x9aa0aa, { metalness: 0.7, roughness: 0.3 }), 90);
   const antM = new THREE.MeshBasicMaterial({ color: 0xff3030 });
   const antL = IM(new THREE.SphereGeometry(0.16, 8, 6), antM, 90);
-  const ALL = [lawn, curb, trunk, leafA, leafB, cone1, cone2, bush, pole, arm, lamp, benchS, benchL, pond, rim, fount, jet, flower, para, ac, tank, tankR, ant, antL, ...BM];
+  const hyd = IM(new THREE.CylinderGeometry(0.16, 0.2, 0.84, 10), M(0xc8302a, { roughness: 0.5, metalness: 0.3 }), 300, true);
+  const hydCap = IM(new THREE.SphereGeometry(0.17, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), M(0xd8d0c0, { roughness: 0.4, metalness: 0.5 }), 300);
+  const bin = IM(new THREE.CylinderGeometry(0.3, 0.26, 0.9, 12), M(0xffffff, { roughness: 0.6, metalness: 0.3 }), 300, true, true);
+  const ALL = [hyd, hydCap, bin, lawn, curb, trunk, leafA, leafB, cone1, cone2, bush, pole, arm, lamp, benchS, benchL, pond, rim, fount, jet, flower, para, ac, tank, tankR, ant, antL, ...BM];
 
   const groundTex = groundTexture();
   groundTex.repeat.set(16, 16);
@@ -158,31 +166,55 @@ export function buildCity() {
   root.add(sun, sun.target);
 
   const col = new Collision();
-  col.test = (x, z, r) => cityHit(x, z, r);
+  col.test = (x, z, r, y) => cityHitY(x, z, r, y);
+  col.groundFn = (x, z, y) => cityGround(x, z, y);
 
   const O = new THREE.Object3D();
   const C = new THREE.Color();
-  const put = (m: THREE.InstancedMesh, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry = 0, colr?: number) => {
-    if (m.count >= m.instanceMatrix.count) return;
+  const put = (m: THREE.InstancedMesh, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry = 0, colr?: number): number => {
+    if (m.count >= m.instanceMatrix.count) return -1;
     O.position.set(x, y, z);
     O.rotation.set(0, ry, 0);
     O.scale.set(sx, sy, sz);
     O.updateMatrix();
     m.setMatrixAt(m.count, O.matrix);
     if (colr !== undefined) m.setColorAt(m.count, C.setHex(colr));
-    m.count++;
+    return m.count++;
+  };
+  // ---- breakables: registered while streaming, skipped while broken (see destruct.ts) ----
+  const breakables: Brk[] = [];
+  const broken = new Map<string, number>();
+  let skip = false;
+  // keep shop entrances clear of trees, hydrants and benches
+  const doors = shopSpots().map((sp) => sp.door);
+  /** Start a breakable; returns false if it is broken (then nothing is placed). */
+  const brk = (type: BrkType, x: number, z: number, s: number, dir = 0): Brk | null => {
+    const key = `${type}${Math.round(x * 10)},${Math.round(z * 10)}`;
+    skip = broken.has(key) || doors.some((d) => Math.hypot(d.x - x, d.z - z) < 3.6);
+    if (skip) return null;
+    const b: Brk = { key, type, x, z, s, dir, parts: [] };
+    breakables.push(b);
+    return b;
+  };
+  const putB = (b: Brk | null, m: THREE.InstancedMesh, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry = 0, colr?: number) => {
+    if (skip || !b) return;
+    const i = put(m, x, y, z, sx, sy, sz, ry, colr);
+    if (i >= 0) b.parts.push([m, i]);
   };
   const tree = (x: number, z: number, r: number, k: number) => {
     const s = 0.8 + r * 0.6;
-    put(trunk, x, 0.85 * s, z, s, s, s, r * 6);
+    const b = brk('t', x, z, s);
+    putB(b, trunk, x, 0.85 * s, z, s, s, s, r * 6);
     if (hs(x | 0, z | 0, 7) < 0.28) {
-      put(cone1, x, 2.6 * s, z, s, s, s, r * 6, 0x2f6a3a);
-      put(cone2, x, 3.7 * s, z, s, s, s, r * 3, 0x3a7a44);
+      putB(b, cone1, x, 2.6 * s, z, s, s, s, r * 6, 0x2f6a3a);
+      putB(b, cone2, x, 3.7 * s, z, s, s, s, r * 3, 0x3a7a44);
+      if (b) b.color = 0x2f6a3a;
       return;
     }
     const lc = LEAF[Math.floor(r * 5.99)] ?? LEAF[k % 4];
-    put(leafA, x, 2.6 * s, z, s, s * 0.9, s, r * 6, lc);
-    put(leafB, x + 0.55 * s, 3.3 * s, z - 0.3 * s, s, s, s, r * 3, lc);
+    putB(b, leafA, x, 2.6 * s, z, s, s * 0.9, s, r * 6, lc);
+    putB(b, leafB, x + 0.55 * s, 3.3 * s, z - 0.3 * s, s, s, s, r * 3, lc);
+    if (b) b.color = lc;
   };
   const lawnR = (x0: number, z0: number, x1: number, z1: number) => {
     if (x1 - x0 < 0.8 || z1 - z0 < 0.8) return;
@@ -203,6 +235,7 @@ export function buildCity() {
     lcx = cx0; lcz = cz0;
     ground.position.set(cx0 * CELL, 0, cz0 * CELL);
     for (const m of ALL) m.count = 0;
+    breakables.length = 0;
     for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) {
       const cx = cx0 + dx, cz = cz0 + dz, ox = cx * CELL, oz = cz * CELL;
       const b = bld(cx, cz), isChurch = cx === 0 && cz === 0, plaza = cx === 0 && cz === -1;
@@ -215,9 +248,14 @@ export function buildCity() {
       }
       for (let side = 0; side < 2; side++) {
         const lz = oz + (isChurch && !side ? 7.5 : side ? 18.1 : 11.9), lx = ox + (side ? 25.6 : 4.4), s = side ? -1 : 1;
-        put(pole, lx, 2.3, lz, 1, 1, 1);
-        put(arm, lx + s * 0.55, 4.55, lz, 1, 1, 1, Math.PI / 2);
-        put(lamp, lx + s * 1.1, 4.48, lz, 1, 1, 1, Math.PI / 2);
+        const b = brk('l', lx, lz, 1, s);
+        putB(b, pole, lx, 2.3, lz, 1, 1, 1);
+        putB(b, arm, lx + s * 0.55, 4.55, lz, 1, 1, 1, Math.PI / 2);
+        putB(b, lamp, lx + s * 1.1, 4.48, lz, 1, 1, 1, Math.PI / 2);
+        // a fire hydrant or a bin next to every other lamp
+        const hz = lz + 3.2, hr = hs(cx * 7 + side, cz, 61);
+        if (hr < 0.35) { const h = brk('h', lx + s * 0.2, hz, 1); putB(h, hyd, lx + s * 0.2, 0.42, hz, 1, 1, 1); putB(h, hydCap, lx + s * 0.2, 0.86, hz, 1, 1, 1); }
+        else if (hr < 0.7) { const h = brk('b', lx + s * 0.25, hz, 1); putB(h, bin, lx + s * 0.25, 0.45, hz, 1, 1, 1, 0, BINC[(hr * 30) % 3 | 0]); if (h) h.color = 0x3a6a4a; }
       }
       if (isChurch || plaza) continue;
       if (b) {
@@ -241,8 +279,8 @@ export function buildCity() {
         lawnR(Math.max(L0 + 0.3, x0 - g), z1 + g, Math.min(L1 - 0.3, x1 + g), M1 - 0.3);
         for (let k = 0; k < Math.floor(b.w / 2.2); k++) {
           const bx = x0 + 1 + k * 2.2;
-          if (z0 - M0 > 2.2) put(bush, bx, 0.35, z0 - 1.15, 1, 0.8, 1, k, LEAF[k % 4]);
-          if (M1 - z1 > 2.2) put(bush, bx, 0.35, z1 + 1.15, 1, 0.8, 1, k, LEAF[(k + 1) % 4]);
+          if (z0 - M0 > 2.2) { const q = brk('u', bx, z0 - 1.15, 1); putB(q, bush, bx, 0.35, z0 - 1.15, 1, 0.8, 1, k, LEAF[k % 4]); if (q) q.color = LEAF[k % 4]; }
+          if (M1 - z1 > 2.2) { const q = brk('u', bx, z1 + 1.15, 1); putB(q, bush, bx, 0.35, z1 + 1.15, 1, 0.8, 1, k, LEAF[(k + 1) % 4]); if (q) q.color = LEAF[(k + 1) % 4]; }
         }
         if (x0 - L0 > 4.5) for (let k = 0; k < 3; k++) tree((L0 + x0) / 2, M0 + 3 + k * 6.5, hs(cx, cz, 20 + k), k);
         if (L1 - x1 > 4.5) for (let k = 0; k < 3; k++) tree((x1 + L1) / 2, M0 + 3 + k * 6.5, hs(cx, cz, 30 + k), k);
@@ -258,12 +296,15 @@ export function buildCity() {
           for (let f = 0; f < 14; f++) put(flower, ox + qx + (i % 2 ? -1.5 : 1.5) + Math.cos(f) * 0.9, 0.14, oz + qz + (i < 2 ? 1.5 : -1.5) + Math.sin(f * 1.7) * 0.9, 1, 1, 1, 0, FLW[(f + i) % 5]);
         });
         for (const [qx, qz, ry] of [[15, 10.6, 0], [15, 19.4, Math.PI], [10.6, 15, Math.PI / 2], [19.4, 15, -Math.PI / 2]]) {
-          put(benchS, ox + qx, 0.45, oz + qz, 1, 1, 1, ry);
-          put(benchL, ox + qx, 0.2, oz + qz, 1, 1, 1, ry);
+          const q = brk('n', ox + qx, oz + qz, 1);
+          putB(q, benchS, ox + qx, 0.45, oz + qz, 1, 1, 1, ry);
+          putB(q, benchL, ox + qx, 0.2, oz + qz, 1, 1, 1, ry);
         }
       }
     }
+    skip = false;
     for (const m of ALL) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    for (const m of ALL) m.computeBoundingSphere();
   };
   stream(0, 0, true);
 
@@ -283,5 +324,5 @@ export function buildCity() {
     return night;
   };
 
-  return { root, col, stream, portal, portalPlane, hemi, sun, setNight, tick };
+  return { root, col, stream, portal, portalPlane, hemi, sun, setNight, tick, breakables, broken, lampM, church };
 }

@@ -96,6 +96,7 @@ export class Game {
     this.engine.grade.set(next.env.grade ?? id, first);
     applyCycle(this.engine, this.input, id);
     this.player.setWorld(next);
+    Audio.stopLoops();
     Audio.enterWorld(id);
     Save.set('world', id);
     this.hud.fade(false);

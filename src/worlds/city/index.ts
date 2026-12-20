@@ -1,29 +1,73 @@
-/** Foggy daytime city (turns dark during the dog ambush): on foot or by car, ambient traffic, story missions, portal home. */
+/**
+ * Foggy daytime city (turns dark during the dog ambush). On foot, by car (any car: steal it), as a
+ * passenger in a friend's car, on a web line, or in the little plane from the airfield.
+ * Modules: vehicles/traffic (cars, collisions, damage), destruct (breakable props), laser (church puzzle
+ * + Web-slinger), web (swinging), plane, races, shops (placeholders for the economy block), missions.
+ */
 import * as THREE from 'three';
-import { t } from '@/i18n';
+import { Audio } from '@/engine/Audio';
+import { Avatar } from '@/game/Avatar';
+import { OUTFITS } from '@/game/outfits';
 import { tapeSpot } from '@/game/tapes';
-import { makeCar, Vehicle } from '@/game/props/car';
-import type { World, WorldFactory } from '@/game/types';
+import type { Interactable, World, WorldFactory } from '@/game/types';
+import { t } from '@/i18n';
+import { Destruct } from './destruct';
+import { CityFx } from './fx';
 import { cityHit } from './gen';
+import { ChurchPuzzle } from './laser';
 import { buildCity } from './layout';
 import { CityMissions } from './missions';
-import { Traffic } from './traffic';
+import { PlaneCtl } from './plane';
+import { Races } from './races';
+import { Shops } from './shops';
+import { Fleet, type Car, type Proxy } from './traffic';
+import { buildVehicle, VDEFS, type VKind, type VMesh } from './vehicles';
+import { WebSwing } from './web';
 
 const DAY = { fog: 0xa6b4c6, bg: 0xa6b4c6, hemi: 0xe4ecf6, ground: 0x5e5c58 };
 const DARK = { fog: 0x52123a, bg: 0x52123a, hemi: 0xc0508e, ground: 0x2a0a18 };
+const UP = new THREE.Vector3(0, 1, 0);
+
+interface Thrown { a: Avatar; vx: number; vz: number; vy: number; st: 'fly' | 'lie' | 'up' | 'run'; t: number; spin: number; hd: number }
+interface RemoteCar { mesh: VMesh; kind: VKind; color: number; lx: number; lz: number; vx: number; vz: number; seat: THREE.Vector3 }
 
 const factory: WorldFactory = (ctx) => {
   const C = buildCity();
-  const { player, input, engine, hud } = ctx;
-  const car = new Vehicle(makeCar(0xb03030, { lights: true }));
-  car.x = 3; car.z = 1.1; car.heading = -Math.PI / 2;
-  C.root.add(car.mesh.root);
-  car.step(0, 0, 0, false, () => false);
-  const traffic = new Traffic(C.root);
-  // golden cassette on a far crossroads, marked by a beam over the roofs
+  const { player, input, engine, hud, net } = ctx;
+  const fx = new CityFx();
+  C.root.add(fx.root);
+  let shakeK = 0;
+  const fleet = new Fleet(C.root, fx, {
+    sfx: (n) => ctx.sfx(n),
+    bumpRemote: (id, ix, iz) => net.event('city.bump', { to: id, ix: Math.round(ix * 10) / 10, iz: Math.round(iz * 10) / 10 }),
+    blast: (x, z) => {
+      const d = Math.hypot(player.pos.x - x, player.pos.z - z);
+      if (d < 7 && !drive) knock((player.pos.x - x) / (d || 1) * (7 - d) * 1.4, 6, (player.pos.z - z) / (d || 1) * (7 - d) * 1.4);
+      if (d < 25) shakeK = Math.max(shakeK, (25 - d) / 25);
+    },
+    shake: (k) => { shakeK = Math.max(shakeK, k); },
+  });
+  const destruct = new Destruct(ctx, C.root, fx, C);
+  // the old red car waits at the arrival plaza
+  const red = fleet.add('sedan', 0xb03030, 3, 1.1, -Math.PI / 2, 'parked');
+  red.keep = true;
+  // one shared headlight pair follows whatever I drive (light count stays constant: no shader recompiles)
+  const headL = new THREE.SpotLight(0xfff2d0, 0, 45, 0.5, 0.5, 1.6);
+  headL.position.set(0, 0.8, -2.1);
+  headL.target.position.set(0, 0, -14);
+
+  let drive: Car | null = null; // the car I'm driving
+  let ride: { id: string; seat: number } | null = null; // passenger in someone's car
+  let nitro = 3;
+  const camPos = new THREE.Vector3(0, 6, 10);
+  let camYaw = 0; // passenger orbit
+  const remoteCars = new Map<string, RemoteCar>();
+  const remoteRopes = new Map<string, THREE.Mesh>();
+  const thrown: Thrown[] = [];
+  const knockV = new THREE.Vector3();
+
   const tapeAt = new THREE.Vector3();
-  const tape = tapeSpot(ctx, 'city', C.root, new THREE.Vector3(-60, 1.1, -120), { scale: 3, beam: true, from: () => (inCar ? tapeAt.set(car.x, 1, car.z) : tapeAt.set(player.pos.x, player.pos.y + 0.9, player.pos.z)) });
-  let inCar = false;
+  const tape = tapeSpot(ctx, 'city', C.root, new THREE.Vector3(-60, 1.1, -120), { scale: 3, beam: true, from: () => (drive ? tapeAt.set(drive.v.x, 1, drive.v.z) : tapeAt.set(player.pos.x, player.pos.y + 0.9, player.pos.z)) });
   // a glitching sidewalk tile: step on it and you fall into the backrooms (classic secret)
   const glitch = (() => {
     let gx = 9, gz = 8;
@@ -34,9 +78,6 @@ const factory: WorldFactory = (ctx) => {
     C.root.add(m);
     return m;
   })();
-  let nitro = 3; // seconds of boost available
-  const camPos = new THREE.Vector3(0, 6, 10);
-  const remoteCars = new Map<THREE.Object3D, THREE.Group>();
 
   let night = false;
   const setMood = (dark: boolean) => {
@@ -49,96 +90,409 @@ const factory: WorldFactory = (ctx) => {
     C.hemi.color.setHex(m.hemi);
     C.hemi.groundColor.setHex(m.ground);
     C.setNight(dark);
+    headL.intensity = dark ? 60 : 0;
     engine.grade.set(dark ? 'cityNight' : 'city', false);
   };
   const missions = new CityMissions(ctx, C.root, setMood);
 
-  const enter = () => {
-    inCar = true;
-    player.mount = 'car';
+  // ---- web, church, plane, races, shops ----
+  const giveWeb = () => {
+    ctx.flag('city.web', true);
+    ctx.sfx('pickup');
+    hud.toast(t('wb.gloves'), true, 6000);
+  };
+  const web = new WebSwing(ctx, C.root, () => ctx.flag('city.web') && !drive && !ride && !plane.active);
+  const church = new ChurchPuzzle(ctx, C.root, giveWeb);
+  const plane = new PlaneCtl(ctx, C.root, fx);
+  plane.bindWeb(web);
+  const races = new Races(ctx, C.root, { web, plane, car: () => drive?.v ?? null, fleet });
+  const shops = new Shops(ctx, C.root);
+  plane.blockExit = () => races.wantsUse();
+
+  // ---- getting in and out ----
+  const takeWheel = (c: Car) => {
+    if (c.driver && c.role !== 'mine') throwDriver(c);
+    if (drive && drive !== c) { drive.role = 'parked'; drive.v.mesh.root.remove(headL, headL.target); }
+    drive = c;
+    c.role = 'mine';
+    c.driver = false;
+    c.keep = true;
+    fleet.mine = c;
+    c.v.mesh.root.add(headL, headL.target);
+    player.mount = `v:${c.v.kind}:${c.v.color.toString(16)}`;
     player.avatar.sit(true);
     ctx.sfx('door');
     hud.toast(t('ci.drive'), false, 5000);
     missions.begin();
+    web.stop();
   };
-  const exit = () => {
-    const s = Math.sin(car.heading), c = Math.cos(car.heading);
-    for (const side of [1, -1, 0]) {
-      const x = car.x + c * 2.2 * side + (side === 0 ? s * 3 : 0), z = car.z - s * 2.2 * side + (side === 0 ? c * 3 : 0);
-      if (!cityHit(x, z, 0.4)) { player.pos.set(x, 0, z); break; }
+  const exitSpot = (x: number, z: number, h: number, wid: number) => {
+    const s = Math.sin(h), c = Math.cos(h);
+    for (const side of [-1, 1]) for (const along of [0, 1.5, -1.5]) {
+      const ex = x + c * (wid / 2 + 0.9) * side + s * along, ez = z - s * (wid / 2 + 0.9) * side + c * along;
+      if (!cityHit(ex, ez, 0.4)) return [ex, ez];
     }
-    player.yaw = car.heading;
-    inCar = false;
+    return [x + s * 4, z + c * 4];
+  };
+  const leaveWheel = () => {
+    if (!drive) return;
+    const v = drive.v;
+    const [ex, ez] = exitSpot(v.x, v.z, v.heading, v.def.wid);
+    player.pos.set(ex, 0, ez);
+    player.yaw = v.heading;
+    drive.role = 'parked';
+    drive.keep = true;
+    drive.v.mesh.root.remove(headL, headL.target);
+    fleet.mine = null;
+    drive = null;
     player.mount = '';
     player.avatar.sit(false);
-    car.speed = 0;
+    player.avatar.root.quaternion.identity();
     ctx.sfx('door');
+    Audio.hum('engine', 0, 40);
+    Audio.hiss('skid', 0, 1800);
+  };
+  const throwDriver = (c: Car) => {
+    if (thrown.length >= 3) { const o = thrown.shift()!; C.root.remove(o.a.root); o.a.dispose(); }
+    const pre = OUTFITS[(Math.random() * OUTFITS.length) | 0];
+    const a = new Avatar(pre ?? 'default');
+    const s = Math.sin(c.v.heading), co = Math.cos(c.v.heading);
+    a.root.position.set(c.v.x - co * 1.1, 0.9, c.v.z + s * 1.1);
+    a.root.rotation.y = c.v.heading;
+    C.root.add(a.root);
+    thrown.push({ a, vx: -co * 5.5, vz: s * 5.5, vy: 4.2, st: 'fly', t: 0, spin: Math.random() < 0.5 ? -9 : 9, hd: 0 });
+    ctx.sfx('hurt');
+  };
+  const stepThrown = (dt: number) => {
+    for (let i = thrown.length - 1; i >= 0; i--) {
+      const p = thrown[i], g = p.a.root;
+      p.t += dt;
+      if (p.st === 'fly') {
+        p.vy -= 13 * dt;
+        g.position.x += p.vx * dt; g.position.z += p.vz * dt; g.position.y += p.vy * dt;
+        g.rotation.z += p.spin * dt;
+        if (g.position.y <= 0.15 && p.vy < 0) { p.st = 'lie'; p.t = 0; g.position.y = 0.15; g.rotation.z = (Math.PI / 2) * Math.sign(p.spin); ctx.sfx('land'); }
+      } else if (p.st === 'lie') { if (p.t > 0.9) { p.st = 'up'; p.t = 0; } }
+      else if (p.st === 'up') {
+        g.rotation.z *= Math.max(0, 1 - dt * 6);
+        g.position.y = Math.max(0, g.position.y - dt);
+        if (p.t > 0.5) { p.st = 'run'; p.t = 0; g.rotation.z = 0; p.hd = Math.atan2(g.position.x - player.pos.x, g.position.z - player.pos.z); p.a.say(['😡', '🚨', '😱', '🤬'][(Math.random() * 4) | 0], 2); }
+      } else {
+        const nx = g.position.x + Math.sin(p.hd) * 5.2 * dt, nz = g.position.z + Math.cos(p.hd) * 5.2 * dt;
+        if (cityHit(nx, nz, 0.4)) p.hd += 1.2; else { g.position.x = nx; g.position.z = nz; }
+        g.rotation.y = p.hd + Math.PI;
+        p.a.state.speed = 2;
+        if (p.t > 7) { C.root.remove(g); p.a.dispose(); thrown.splice(i, 1); continue; }
+      }
+      p.a.update(dt);
+    }
+  };
+
+  // ---- on foot: cars are solid, and fast ones knock you over ----
+  const knock = (vx: number, vy: number, vz: number) => {
+    knockV.set(vx, 0, vz);
+    player.vy = vy;
+    player.onGround = false;
+    ctx.sfx('hurt');
+    shakeK = Math.max(shakeK, 0.5);
+  };
+  const footVsCars = (dt: number, proxies: Proxy[]) => {
+    const p = player.pos;
+    if (knockV.lengthSq() > 0.01) {
+      const nx = p.x + knockV.x * dt, nz = p.z + knockV.z * dt;
+      if (!C.col.blocked(nx, nz, p.y)) { p.x = nx; p.z = nz; } else knockV.set(0, 0, 0);
+      knockV.multiplyScalar(Math.exp(-dt * (player.onGround ? 6 : 0.8)));
+    }
+    if (p.y > 2.6) return;
+    const solid = (x: number, z: number, h: number, len: number, wid: number, vx: number, vz: number) => {
+      const s = Math.sin(h), c = Math.cos(h);
+      const dx = p.x - x, dz = p.z - z;
+      const lx = dx * c - dz * s, lz = dx * s + dz * c;
+      const ox = wid / 2 + 0.3 - Math.abs(lx), oz = len / 2 + 0.3 - Math.abs(lz);
+      if (ox <= 0 || oz <= 0) return;
+      const sp = Math.hypot(vx, vz);
+      if (sp > 4.5 && knockV.lengthSq() < 4) knock(vx * 0.7 + (dx / (Math.hypot(dx, dz) || 1)) * 3, 5 + sp * 0.12, vz * 0.7 + (dz / (Math.hypot(dx, dz) || 1)) * 3);
+      if (ox < oz) { const k = Math.sign(lx) * ox; p.x += c * k; p.z -= s * k; }
+      else { const k = Math.sign(lz) * oz; p.x += s * k; p.z += c * k; }
+    };
+    for (const c of fleet.cars) if (Math.abs(c.v.x - p.x) < 6 && Math.abs(c.v.z - p.z) < 6) solid(c.v.x, c.v.z, c.v.heading, c.v.def.len, c.v.def.wid, c.v.vx, c.v.vz);
+    for (const q of proxies) if (Math.abs(q.x - p.x) < 6 && Math.abs(q.z - p.z) < 6) solid(q.x, q.z, q.h, VDEFS[q.kind].len, VDEFS[q.kind].wid, q.vx, q.vz);
+  };
+
+  // ---- other players' cars, passengers, web lines ----
+  const parseV = (m: string): { kind: VKind; color: number } | null => {
+    if (!m.startsWith('v:')) return null;
+    const [, k, c] = m.split(':');
+    return k in VDEFS ? { kind: k as VKind, color: parseInt(c, 16) || 0x3a6ad0 } : null;
+  };
+  /** Car origin of a remote driver from their (seat) avatar root. */
+  const carOf = (root: THREE.Object3D, kind: VKind, out: THREE.Vector3) => {
+    const st = VDEFS[kind].seats[0], h = root.rotation.y, s = Math.sin(h), c = Math.cos(h);
+    return out.set(root.position.x - (st.x * c + st.z * s), 0, root.position.z - (-st.x * s + st.z * c));
+  };
+  const tmpV = new THREE.Vector3();
+  const proxies: Proxy[] = [];
+  const syncRemotes = (dt: number) => {
+    proxies.length = 0;
+    const seen = new Set<string>();
+    for (const r of net.others('city')) {
+      const pv = parseV(r.mount);
+      if (pv) {
+        seen.add(r.id);
+        let rc = remoteCars.get(r.id);
+        if (rc && (rc.kind !== pv.kind || rc.color !== pv.color)) { r.root.remove(rc.mesh.root); remoteCars.delete(r.id); rc = undefined; }
+        if (!rc) {
+          const mesh = buildVehicle(pv.kind, pv.color);
+          const st = VDEFS[pv.kind].seats[0];
+          mesh.root.position.set(-st.x, -st.y, -st.z);
+          r.root.add(mesh.root);
+          rc = { mesh, kind: pv.kind, color: pv.color, lx: r.root.position.x, lz: r.root.position.z, vx: 0, vz: 0, seat: new THREE.Vector3(st.x, st.y, st.z) };
+          remoteCars.set(r.id, rc);
+        }
+        const o = carOf(r.root, rc.kind, tmpV);
+        const k = Math.min(1, dt * 8);
+        rc.vx += ((o.x - rc.lx) / Math.max(dt, 1e-3) - rc.vx) * k;
+        rc.vz += ((o.z - rc.lz) / Math.max(dt, 1e-3) - rc.vz) * k;
+        rc.lx = o.x; rc.lz = o.z;
+        const sp = Math.hypot(rc.vx, rc.vz);
+        for (const w of rc.mesh.wheels) w.rotation.x -= (sp * dt) / rc.mesh.wr;
+        proxies.push({ id: r.id, x: o.x, z: o.z, h: r.root.rotation.y, kind: rc.kind, vx: rc.vx, vz: rc.vz });
+      }
+      // web line of a swinging friend
+      if (r.mount.startsWith('web:')) {
+        const [ax, ay, az] = r.mount.slice(4).split(',').map(Number);
+        let rope = remoteRopes.get(r.id);
+        if (!rope) {
+          rope = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 5, 1, true).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0xf4f8ff }));
+          rope.frustumCulled = false;
+          C.root.add(rope);
+          remoteRopes.set(r.id, rope);
+        }
+        const hand = tmpV.copy(r.root.position).add(new THREE.Vector3(0, 1.95, 0));
+        const tip = new THREE.Vector3(ax, ay, az);
+        rope.position.copy(hand);
+        rope.scale.set(1, Math.max(0.01, hand.distanceTo(tip)), 1);
+        rope.quaternion.setFromUnitVectors(UP, tip.sub(hand).normalize());
+        rope.visible = true;
+      } else { const rope = remoteRopes.get(r.id); if (rope) rope.visible = false; }
+    }
+    for (const [id, rc] of remoteCars) if (!seen.has(id)) { rc.mesh.root.parent?.remove(rc.mesh.root); remoteCars.delete(id); }
+  };
+  /** Runs after interpolation: passengers sit on their driver's seat, gliders lean forward. */
+  const seatOf = (driverId: string, seat: number, out: THREE.Vector3): { pos: THREE.Vector3; yaw: number } | null => {
+    if (driverId === net.myId) {
+      if (plane.active) return { pos: plane.seatWorld(seat, out), yaw: plane.yaw };
+      if (!drive) return null;
+      return { pos: drive.v.seatWorld(seat, out), yaw: drive.v.heading };
+    }
+    const pl = plane.remoteSeat(driverId, seat, out);
+    if (pl) return pl;
+    const r = net.others('city').find((q) => q.id === driverId);
+    const rc = remoteCars.get(driverId);
+    if (!r || !rc) return null;
+    const o = carOf(r.root, rc.kind, out);
+    const st = VDEFS[rc.kind].seats[Math.min(seat, VDEFS[rc.kind].seats.length - 1)], h = r.root.rotation.y, s = Math.sin(h), c = Math.cos(h);
+    return { pos: out.set(o.x + st.x * c + st.z * s, st.y, o.z - st.x * s + st.z * c), yaw: h };
+  };
+  net.setPlacer((_id, mount, root, pitch) => {
+    if (mount.startsWith('p:')) {
+      const [, d, s] = mount.split(':');
+      const at = seatOf(d, +s || 1, new THREE.Vector3());
+      if (at) { root.position.copy(at.pos); root.rotation.y = at.yaw; }
+    } else if (mount === 'glide') root.rotation.set(-1.15, root.rotation.y, 0, 'YXZ');
+    else if (mount.startsWith('v:plane')) {
+      const roll = +(mount.split(':')[3] ?? 0);
+      root.rotation.set(pitch, root.rotation.y, roll, 'YXZ');
+    } else if (root.rotation.x !== 0 || root.rotation.z !== 0) root.rotation.set(0, root.rotation.y, 0, 'XYZ');
+  });
+  const offBump = net.onEvent('city.bump', (d) => {
+    const e = d as { to: string; ix: number; iz: number };
+    if (e.to !== net.myId || !drive) return;
+    drive.v.vx += e.ix; drive.v.vz += e.iz;
+    drive.v.stun = Math.max(drive.v.stun, 0.4);
+    ctx.sfx('thud');
+    shakeK = Math.max(shakeK, 0.5);
+  });
+
+  /** Seats taken in someone's car (by any player in this world). */
+  const takenSeats = (driverId: string) => {
+    const s = new Set<number>();
+    for (const r of net.others('city')) if (r.mount.startsWith(`p:${driverId}:`)) s.add(+r.mount.split(':')[2]);
+    return s;
+  };
+  const sitIn = (driverId: string, kind: VKind | 'plane') => {
+    const taken = takenSeats(driverId);
+    const seats = kind === 'plane' ? [{ pet: false }, { pet: false }] : VDEFS[kind].seats;
+    const free = seats.map((q, i) => (i > 0 && !q.pet && !taken.has(i) ? i : -1)).filter((i) => i > 0);
+    if (!free.length) { hud.toast(t('ci.full')); ctx.sfx('bad'); return; }
+    ride = { id: driverId, seat: free[0] };
+    player.mount = `p:${driverId}:${free[0]}`;
+    player.avatar.sit(true);
+    camYaw = 0;
+    ctx.sfx('door');
+    hud.toast(t('ci.ride', { name: net.nameOf(driverId) }), false, 3500);
+    web.stop();
+  };
+  const leaveRide = () => {
+    if (!ride) return;
+    const at = seatOf(ride.id, ride.seat, new THREE.Vector3());
+    const p = at?.pos ?? player.pos;
+    const [ex, ez] = exitSpot(p.x, p.z, at?.yaw ?? 0, 2.2);
+    player.pos.set(ex, 0, ez);
+    ride = null;
+    player.mount = '';
+    player.avatar.sit(false);
+    ctx.sfx('door');
+  };
+
+  // the one "vehicle" prompt: drive / steal / ride with a friend / get out
+  const vehAt = new THREE.Vector3();
+  let vehTarget: { kind: 'car'; c: Car } | { kind: 'remote'; id: string; vk: VKind | 'plane' } | null = null;
+  const findVehicle = () => {
+    vehTarget = null;
+    if (drive || ride || web.active || plane.active || player.pos.y > 2.5) return;
+    const p = player.pos;
+    let bd = 1.6;
+    const c = fleet.nearest(p.x, p.z, 1.6, (q) => q.role !== 'wreck' && !q.v.wrecked);
+    if (c) { bd = fleet.edgeDist(c.v, p.x, p.z); vehTarget = { kind: 'car', c }; vehAt.set(c.v.x, 1, c.v.z); }
+    for (const q of proxies) {
+      const d = Math.max(0, Math.hypot(q.x - p.x, q.z - p.z) - VDEFS[q.kind].len / 2);
+      if (d < bd) { bd = d; vehTarget = { kind: 'remote', id: q.id, vk: q.kind }; vehAt.set(q.x, 1, q.z); }
+    }
+    for (const r of net.others('city')) {
+      if (!r.mount.startsWith('v:plane')) continue;
+      const d = r.root.position.distanceTo(p) - 1.5;
+      if (d < bd) { bd = d; vehTarget = { kind: 'remote', id: r.id, vk: 'plane' }; vehAt.copy(r.root.position); }
+    }
+  };
+  const vehicleIt: Interactable = {
+    id: 'car', noAim: true, radius: 99, at: vehAt,
+    enabled: () => !!(drive || ride || vehTarget) && !races.wantsUse(),
+    label: () => {
+      if (drive || ride) return t('ci.exit');
+      if (vehTarget?.kind === 'remote') return t('ci.passenger', { name: net.nameOf(vehTarget.id) });
+      if (vehTarget?.kind === 'car') return vehTarget.c.driver ? t('ci.steal') : t('ci.car');
+      return '';
+    },
+    use: () => {
+      if (drive) return leaveWheel();
+      if (ride) return leaveRide();
+      if (vehTarget?.kind === 'car') takeWheel(vehTarget.c);
+      else if (vehTarget?.kind === 'remote') sitIn(vehTarget.id, vehTarget.vk);
+    },
   };
 
   const offKeys = (() => {
     const kd = (e: KeyboardEvent) => {
-      if (!inCar || input.blocked) return;
-      if (e.code === 'KeyH' && !e.repeat) { ctx.sfx('horn'); ctx.net.event('city.horn'); }
+      if (!drive || input.blocked) return;
+      if (e.code === 'KeyH' && !e.repeat) { ctx.sfx('horn'); net.event('city.horn'); }
     };
     addEventListener('keydown', kd);
     return () => removeEventListener('keydown', kd);
   })();
+  const offHorn = net.onEvent('city.horn', (_d, from) => from !== net.myId && ctx.sfx('horn'));
+
+  // ---- camera helpers ----
+  const chase = (dt: number, x: number, z: number, h: number, sp: number, dist: number, yOff: number, orbit = 0, y0 = 0) => {
+    const back = new THREE.Vector3(0, 3.2 + yOff, dist + Math.abs(sp) * 0.08).applyAxisAngle(UP, h + orbit);
+    camPos.lerp(back.add(new THREE.Vector3(x, y0, z)), Math.min(1, dt * 5));
+    // keep the camera out of buildings
+    if (cityHit(camPos.x, camPos.z, 0.3)) camPos.lerp(new THREE.Vector3(x, camPos.y + 2, z), 0.35);
+    engine.camera.position.copy(camPos);
+    if (shakeK > 0) engine.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shakeK * 0.4, (Math.random() - 0.5) * shakeK * 0.4, 0));
+    engine.camera.lookAt(x, y0 + 1.2 + yOff * 0.3, z);
+    engine.camera.fov += (player.fovTarget + Math.abs(sp) * 0.5 + (drive && drive.v.nitro > 0 ? 8 : 0) - engine.camera.fov) * Math.min(1, dt * 3);
+    engine.camera.updateProjectionMatrix();
+  };
+  const GEARS = [0, 7, 13, 19, 26, 34, 60];
+  const engineSound = (v: { speed: number; slip: number; wrecked: boolean }, throttle: number) => {
+    const sp = Math.abs(v.speed);
+    let g = 0;
+    while (g < GEARS.length - 2 && sp > GEARS[g + 1]) g++;
+    const r = (sp - GEARS[g]) / (GEARS[g + 1] - GEARS[g]);
+    Audio.hum('engine', v.wrecked ? 0 : 0.05 + Math.abs(throttle) * 0.035, 34 + r * 62 + g * 7);
+    Audio.hiss('skid', Math.min(0.12, Math.max(0, v.slip - 3.5) * 0.02), 1700, 3);
+  };
 
   const update = (dt: number, time: number) => {
+    syncRemotes(dt);
+    if (ride && !seatOf(ride.id, ride.seat, tmpV)) { leaveRide(); hud.toast(t('ci.rideEnd')); }
+    shakeK = Math.max(0, shakeK - dt * 2.5);
     let px = player.pos.x, pz = player.pos.z;
-    if (inCar) {
+    const webKey = input.held('KeyF') || input.held('Mouse2') || input.held('Pad7');
+    const webOn = web.update(dt, webKey, !!(drive || ride || plane.active || input.blocked));
+    if (drive) {
+      const v = drive.v;
       const mv = input.move;
-      if (input.run && nitro > 0) { car.nitro = 0.1; nitro -= dt; } else nitro = Math.min(3, nitro + dt * 0.25);
-      const crashed = car.step(dt, mv.y, -mv.x, input.held('Space'), (x, z) => cityHit(x, z, 0.1));
-      if (crashed) { ctx.sfx('thud'); }
-      const hitCar = traffic.hit(car.x, car.z, 3);
-      if (hitCar && Math.abs(car.speed) > 3) { car.speed *= -0.4; ctx.sfx('thud'); }
-      px = car.x; pz = car.z;
-      // seat the avatar
-      const seat = new THREE.Vector3(-0.4, 0.42, 0.1).applyAxisAngle(new THREE.Vector3(0, 1, 0), car.heading);
-      player.pos.set(car.x + seat.x, seat.y, car.z + seat.z);
-      player.yaw = car.heading;
+      if (input.run && nitro > 0 && !v.wrecked) { v.nitro = 0.1; nitro -= dt; } else nitro = Math.min(3, nitro + dt * (races.boost() ? 0.6 : 0.25));
+      const impact = v.drive(dt, mv.y, -mv.x, input.held('Space'), (x, z) => cityHit(x, z, 0.05));
+      if (impact > 4) {
+        fleet.damage(drive, (impact - 5) * 4, v.speed > 0);
+        destruct.wallHit(v, impact);
+        ctx.sfx('thud');
+        shakeK = Math.max(shakeK, Math.min(1, impact / 18));
+        if (impact > 6) fx.spark(v.x - Math.sin(v.heading) * v.def.len * 0.5, 0.6, v.z - Math.cos(v.heading) * v.def.len * 0.5, 12);
+      }
+      destruct.scan(v, true);
+      engineSound(v, mv.y);
+      px = v.x; pz = v.z;
+      player.pos.copy(v.seatWorld(0, tmpV));
+      player.yaw = v.heading;
       player.avatar.root.position.copy(player.pos);
-      player.avatar.root.rotation.y = car.heading;
+      player.avatar.root.rotation.set(0, v.heading, 0);
       player.avatar.root.visible = true;
       player.avatar.update(dt);
-      // chase camera (mouse orbits a bit)
       input.consumeLook();
-      const back = new THREE.Vector3(0, 3.2, 8.5 + Math.abs(car.speed) * 0.08).applyAxisAngle(new THREE.Vector3(0, 1, 0), car.heading);
-      camPos.lerp(back.add(new THREE.Vector3(car.x, 0, car.z)), Math.min(1, dt * 5));
-      engine.camera.position.copy(camPos);
-      engine.camera.lookAt(car.x, 1.2, car.z);
-      engine.camera.fov += (72 + Math.abs(car.speed) * 0.5 + (car.nitro > 0 ? 8 : 0) - engine.camera.fov) * Math.min(1, dt * 3);
-      engine.camera.updateProjectionMatrix();
-      hud.prompt(null);
-    } else if (Math.hypot(px, pz + 4.5) < 1.1) {
-      ctx.goTo('room', { x: -1.6, z: 1.0, yaw: 0 });
+      chase(dt, v.x, v.z, v.heading, v.speed, v.def.cam, v.kind === 'bus' ? 1.5 : 0);
+      if (v.wrecked && drive.burn < 0) { hud.toast(t('ci.wrecked')); leaveWheel(); }
+    } else if (ride) {
+      const at = seatOf(ride.id, ride.seat, tmpV)!;
+      player.pos.copy(at.pos);
+      player.yaw = at.yaw;
+      player.avatar.root.position.copy(at.pos);
+      player.avatar.root.rotation.set(0, at.yaw, 0);
+      player.avatar.root.visible = true;
+      player.avatar.update(dt);
+      const [lx] = input.consumeLook();
+      camYaw -= lx * 0.003;
+      px = at.pos.x; pz = at.pos.z;
+      const rc = remoteCars.get(ride.id);
+      player.avatar.root.position.y = at.pos.y;
+      chase(dt, at.pos.x, at.pos.z, at.yaw, 0, rc ? VDEFS[rc.kind].cam : 11, 0, camYaw, rc ? 0 : at.pos.y - 0.6);
+    } else if (plane.active) {
+      px = plane.pos.x; pz = plane.pos.z;
+    } else {
+      if (!webOn) footVsCars(dt, proxies);
+      if (Math.hypot(px, pz + 4.5) < 1.1 && player.pos.y < 1) ctx.goTo('room', { x: -1.6, z: 1.0, yaw: 0 });
     }
+    if (!drive) { Audio.hum('engine', 0, 40); Audio.hiss('skid', 0, 1800); }
+    plane.update(dt, time);
     C.stream(px, pz);
     C.tick(time);
+    fx.step(dt);
+    destruct.update(dt, time, px, pz);
     tape.update(time);
+    church.update(dt, time);
+    shops.update(dt, time);
+    stepThrown(dt);
     (glitch.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.25 * Math.sin(time * 13) * Math.sin(time * 3.1);
-    if (!inCar && Math.hypot(player.pos.x - glitch.position.x, player.pos.z - glitch.position.z) < 0.5) { glitch.position.y = -99; ctx.sfx('whoosh'); ctx.goTo('backrooms'); }
-    traffic.update(dt, px, pz, [{ x: car.x, z: car.z }, { x: player.pos.x, z: player.pos.z }]);
+    if (!drive && !ride && !webOn && player.pos.y < 0.5 && Math.hypot(player.pos.x - glitch.position.x, player.pos.z - glitch.position.z) < 0.5) { glitch.position.y = -99; ctx.sfx('whoosh'); ctx.goTo('backrooms'); }
+    const obstacles = drive || ride ? [] : [{ x: player.pos.x, z: player.pos.z }];
+    fleet.update(dt, px, pz, obstacles, proxies);
+    for (const c of fleet.cars) if (c !== drive && c.v.stun > 0) destruct.scan(c.v, false);
     (C.portalPlane.material as THREE.MeshBasicMaterial).opacity = 0.4 + Math.sin(time * 3) * 0.12;
-    const target = missions.update(dt, time, car, inCar);
+    findVehicle();
+    const mCar = drive ? { x: drive.v.x, z: drive.v.z, speed: drive.v.speed } : { x: px, z: pz, speed: 0 };
+    const mTarget = missions.update(dt, time, mCar, !!drive);
+    races.update(dt, time);
+    const target = races.target() ?? mTarget;
     if (target) {
-      const yaw = inCar ? car.heading : player.yaw;
+      const yaw = drive ? drive.v.heading : player.yaw;
       const ang = Math.atan2(-(target.x - px), -(target.z - pz)) - yaw;
       hud.compass(-Math.atan2(Math.sin(ang), Math.cos(ang)), `${target.label} · ${Math.round(Math.hypot(target.x - px, target.z - pz))} m`);
     } else hud.compass(null);
-    // remote players driving get a car under them
-    const roots = new Set(ctx.net.remoteRoots('city', 'car'));
-    for (const [rt, m] of remoteCars) if (!roots.has(rt)) { rt.remove(m); remoteCars.delete(rt); }
-    for (const rt of roots) if (!remoteCars.has(rt)) {
-      const m = makeCar(0x3a6ad0).root;
-      m.position.set(0.4, -0.42, -0.1);
-      rt.add(m);
-      remoteCars.set(rt, m);
-    }
   };
 
-  const offHorn = ctx.net.onEvent('city.horn', (_d, from) => from !== ctx.net.myId && ctx.sfx('horn'));
   setMood(missions.stage === 'dogs');
 
   const world: World = {
@@ -147,29 +501,52 @@ const factory: WorldFactory = (ctx) => {
     collision: C.col,
     spawn: { x: 0, z: -1.5, yaw: Math.PI },
     env: { background: DAY.bg, fog: { color: DAY.fog, density: 0.012 }, envIntensity: 0.6, grade: missions.stage === 'dogs' ? 'cityNight' : 'city' },
-    interactables: [
-      {
-        id: 'car', label: () => (inCar ? t('ci.exit') : t('ci.car')), at: car.mesh.root.position, radius: 3.6, noAim: true,
-        use: () => (inCar ? exit() : enter()),
-      },
-    ],
+    interactables: [vehicleIt, ...church.interactables, ...plane.interactables, ...races.interactables, ...shops.interactables],
     get customControl() {
-      return inCar;
+      return !!drive || !!ride || web.active || plane.active;
     },
     get music() {
       return night ? 'night' as const : 'city' as const;
     },
     update,
+    dev: {
+      'Паутина 🧤': () => giveWeb(),
+      'Решить храм': () => { player.pos.set(16, 0, 15); church.devSolve(); },
+      'К Паутинщику': () => { player.pos.set(15.8, 0, 13.6); player.yaw = -Math.PI / 2 - 0.25; },
+      'Спорткар рядом': () => { const s = Math.sin(player.yaw), c = Math.cos(player.yaw); fleet.add('sport', 0x2a9a9a, player.pos.x - s * 4, player.pos.z - c * 4, player.yaw, 'parked').keep = true; },
+      'Автобус рядом': () => { const s = Math.sin(player.yaw), c = Math.cos(player.yaw); fleet.add('bus', 0x2878bc, player.pos.x - s * 7, player.pos.z - c * 7, player.yaw, 'parked').keep = true; },
+      'На аэродром': () => { const F = plane.field; player.pos.set(F.pad.x + 4, F.b.h, F.pad.z + 4); },
+      'К старту «Квартал»': () => { if (drive) leaveWheel(); const c = fleet.add('sport', 0x2a9a9a, 1.2, -20, 0, 'parked'); c.keep = true; takeWheel(c); },
+      'К косточке': () => { const tr = races.tracks.find((q) => q.kind === 'web')!; player.pos.set(tr.start.x + 1.5, tr.start.y, tr.start.z); },
+      'Ночь / день': () => setMood(!night),
+    },
+    ambient() {
+      Audio.hum('engine', 0, 40);
+      Audio.hiss('skid', 0, 1800);
+      Audio.hiss('wind', 0, 500);
+    },
     dispose() {
-      offKeys();
-      offHorn();
+      net.setPlacer(null);
+      offKeys(); offHorn(); offBump();
+      web.stop();
       missions.dispose();
-      traffic.dispose();
-      for (const [rt, m] of remoteCars) rt.remove(m);
+      church.dispose();
+      plane.dispose();
+      races.dispose();
+      shops.dispose();
+      destruct.dispose();
+      fleet.dispose();
+      for (const rc of remoteCars.values()) rc.mesh.root.parent?.remove(rc.mesh.root);
+      for (const r of net.others('city')) r.root.rotation.set(0, r.root.rotation.y, 0, 'XYZ');
+      for (const p of thrown) p.a.dispose();
       hud.compass(null);
       player.avatar.sit(false);
+      player.avatar.state.pose = null;
+      player.avatar.root.quaternion.identity();
     },
   };
+  // handle for headless tests and the browser console (jr.game.world.dbg)
+  Object.assign(world, { dbg: { fleet, races, web, plane, church, destruct, C, get drive() { return drive; } } });
   return world;
 };
 export default factory;

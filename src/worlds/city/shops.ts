@@ -1,0 +1,91 @@
+/**
+ * Shop fronts near the plaza, ready for the economy block: weapons, car dealer + tuning garage,
+ * pet shop, clothes. For now each has a neon sign and a closed door ("opening soon").
+ * `SHOP_SPOTS` is the contract for the economy block: door position, outward normal, the building.
+ */
+import * as THREE from 'three';
+import { box, mat } from '@/engine/build';
+import type { Interactable, WorldContext } from '@/game/types';
+import { t, type Key } from '@/i18n';
+import { CELL, bld, type Bld } from './gen';
+import { airfield } from './plane';
+
+export type ShopId = 'weapons' | 'cars' | 'pets' | 'clothes';
+export interface ShopSpot { id: ShopId; name: Key; icon: string; color: string; door: THREE.Vector3; n: THREE.Vector3; b: Bld }
+
+const DEFS: { id: ShopId; name: Key; icon: string; color: string }[] = [
+  { id: 'clothes', name: 'sh.clothes', icon: '👕', color: '#ff5ad0' },
+  { id: 'pets', name: 'sh.pets', icon: '🐾', color: '#5affc0' },
+  { id: 'weapons', name: 'sh.weapons', icon: '🔫', color: '#ff5a3a' },
+  { id: 'cars', name: 'sh.cars', icon: '🚗', color: '#ffd24a' },
+];
+
+/** Deterministic: the four buildings closest to the plaza (not the airfield one), door on the face nearest a road. */
+export function shopSpots(): ShopSpot[] {
+  const air = airfield().b;
+  const cand: Bld[] = [];
+  for (let cx = -3; cx <= 3; cx++) for (let cz = -3; cz <= 2; cz++) {
+    const b = bld(cx, cz);
+    if (b && !(b.x0 === air.x0 && b.z0 === air.z0)) cand.push(b);
+  }
+  cand.sort((a, b) => Math.hypot(a.x0 + a.w / 2, a.z0 + a.d / 2 + 10) - Math.hypot(b.x0 + b.w / 2, b.z0 + b.d / 2 + 10));
+  return DEFS.map((d, i) => {
+    const b = cand[i];
+    const cx = Math.floor(b.x0 / CELL) * CELL, cz = Math.floor(b.z0 / CELL) * CELL;
+    const faces: [number, number, number, number, number][] = [
+      [b.x0 - cx, b.x0, b.z0 + b.d / 2, -1, 0], [cx + CELL - (b.x0 + b.w), b.x0 + b.w, b.z0 + b.d / 2, 1, 0],
+      [b.z0 - cz, b.x0 + b.w / 2, b.z0, 0, -1], [cz + CELL - (b.z0 + b.d), b.x0 + b.w / 2, b.z0 + b.d, 0, 1],
+    ];
+    faces.sort((p, q) => p[0] - q[0]);
+    const f = faces[0];
+    return { ...d, b, door: new THREE.Vector3(f[1], 0, f[2]), n: new THREE.Vector3(f[3], 0, f[4]) };
+  });
+}
+
+function neon(text: string, color: string): THREE.Mesh {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 112;
+  const x = c.getContext('2d')!;
+  x.fillStyle = '#100c18';
+  x.fillRect(0, 0, 512, 112);
+  x.strokeStyle = color; x.lineWidth = 4; x.strokeRect(8, 8, 496, 96);
+  x.font = '800 58px "Bricolage Grotesque", system-ui, sans-serif';
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.shadowColor = color; x.shadowBlur = 18;
+  x.fillStyle = color;
+  x.fillText(text, 256, 60);
+  x.shadowBlur = 0; x.fillStyle = '#fff8'; x.fillText(text, 256, 60);
+  const tx = new THREE.CanvasTexture(c);
+  tx.colorSpace = THREE.SRGBColorSpace;
+  tx.anisotropy = 8;
+  return new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.22), new THREE.MeshBasicMaterial({ map: tx, toneMapped: false }));
+}
+
+export class Shops {
+  readonly spots = shopSpots();
+  readonly interactables: Interactable[] = [];
+  constructor(ctx: WorldContext, root: THREE.Object3D) {
+    for (const s of this.spots) {
+      const g = new THREE.Group();
+      g.position.copy(s.door);
+      g.rotation.y = Math.atan2(s.n.x, s.n.z);
+      root.add(g);
+      const sign = neon(t(s.name), s.color);
+      sign.position.set(0, 4.25, 0.12);
+      g.add(sign);
+      const light = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 0.06), new THREE.MeshBasicMaterial({ color: new THREE.Color(s.color), toneMapped: false }));
+      light.position.set(0, 3.55, 0.13);
+      g.add(light);
+      box(1.7, 2.5, 0.14, mat(0x2a2430, { roughness: 0.5, metalness: 0.4 }), { parent: g, y: 1.25, z: 0.07 });
+      box(1.2, 0.3, 0.05, new THREE.MeshBasicMaterial({ color: 0xffd24a, toneMapped: false }), { parent: g, y: 1.9, z: 0.16, shadow: false });
+      box(3.2, 0.12, 1.4, mat(0x3a3440, { roughness: 0.6 }), { parent: g, y: 3.0, z: 0.7 });
+      this.interactables.push({
+        id: 'shop.' + s.id, radius: 2.4, at: s.door.clone().addScaledVector(s.n, 0.2).setY(1.3),
+        label: () => `${s.icon} ${t(s.name)} · ${t('sh.soon')}`,
+        use: () => { ctx.sfx('click'); ctx.hud.toast(t('sh.soonLong', { name: t(s.name) }), false, 3500); },
+      });
+    }
+  }
+  update(dt: number, time: number): void { void dt; void time; }
+  dispose(): void { /* nothing */ }
+}

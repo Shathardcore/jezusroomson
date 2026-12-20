@@ -176,7 +176,7 @@ export class Menu {
       if (!played.length) list.append(h('p', { class: 'hint' }, t('pr.none')));
       for (const r of played) {
         const v = r.value(), extra = r.extra?.();
-        const val = h('div', { class: 'pval' }, h('b', {}, v ? String(v) : '—'), r.unit && v ? h('small', {}, t(r.unit)) : '');
+        const val = h('div', { class: 'pval' }, h('b', {}, v ? (r.fmt ? r.fmt(v) : String(v)) : '—'), r.unit && v ? h('small', {}, t(r.unit)) : '');
         if (extra) val.append(h('small', { class: 'pext' }, '⏱ ' + extra));
         const row = h('div', { class: 'prow' }, h('span', { class: 'pico' }, r.icon), h('div', { class: 'pname' }, t(r.name)), val);
         if (r.quick?.unlocked()) row.append(h('button', { class: 'btn small pgo', onclick: () => { Audio.unlock(); Audio.sfx('ui'); this.on.quick(r.id); } }, '▶ ' + t('pr.play')));

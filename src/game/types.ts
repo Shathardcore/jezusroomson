@@ -79,6 +79,10 @@ export interface NetApi {
   playersIn(world: string): string[];
   /** Avatar roots of other players currently in `world` (to attach mounts etc). */
   remoteRoots(world: string, mount?: string): THREE.Object3D[];
+  /** Other players in `world` with their mount string and look pitch. */
+  others(world: string): { id: string; root: THREE.Object3D; mount: string; pitch: number }[];
+  /** Hook that places remote avatars every frame after interpolation (seats, tilt); null to clear. */
+  setPlacer(fn: ((id: string, mount: string, root: THREE.Object3D, pitch: number) => void) | null): void;
   /** Broadcast my outfit change. */
   setOutfit(o: string): void;
   /** Broadcast my body look ("style:body%"). */
