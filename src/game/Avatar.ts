@@ -1,11 +1,15 @@
 /**
- * Stylised procedural character used for the local player (third person) and remote players.
- * Pose is driven by `state` (speed, airborne, emote) and interpolated each frame.
+ * Procedural rigged character used for the local player (third person), remote players and NPCs.
+ * Skinned mesh from `body.ts`; pose is driven by `state` (speed, airborne, emote) and blended per bone.
+ * Look = style (mesh variant) + body (0 masculine … 1 feminine build), synced over the network.
  */
 import * as THREE from 'three';
-import { mat, sphere } from '@/engine/build';
-import { outfitById, type Outfit } from './outfits';
-export type { Outfit };
+import { mat } from '@/engine/build';
+import { fitFromOutfit, fitFromStr, outfitById, type Fit, type Outfit } from './outfits';
+import { buildAcc, buildHat, disposeGroup } from './wear';
+import { HAIRSTYLES, defaultHair, type HairStyle } from './hair';
+import { B, SLOT, SLOTS, bodyGeometry, headCenterY, headRadius, makeSkeleton, styleFlat, styleNeon, type BodyStyle, BODY_STYLES } from './body';
+export type { Outfit, Fit, BodyStyle };
 
 export const EMOTES = ['wave', 'dance', 'laugh', 'heart', 'angry', 'sit'] as const;
 export type Emote = (typeof EMOTES)[number];
@@ -17,168 +21,151 @@ export interface AvatarState {
   flip: number; // 0..2PI
   emote: Emote | null;
 }
+export interface Look { style: BodyStyle; body: number; hair?: HairStyle }
+export const DEFAULT_LOOK: Look = { style: 'soft', body: 0.25 };
+/** Compact wire form: "soft:25:crop". */
+export const lookToStr = (l: Look): string => `${l.style}:${Math.round(l.body * 100)}${l.hair ? ':' + l.hair : ''}`;
+export function lookFromStr(s: string | undefined | null): Look {
+  const [st, b, h] = String(s ?? '').split(':');
+  const style = (BODY_STYLES as string[]).includes(st) ? (st as BodyStyle) : DEFAULT_LOOK.style;
+  const n = Number(b);
+  const hair = (HAIRSTYLES as readonly string[]).includes(h) ? (h as HairStyle) : undefined;
+  return { style, body: s && Number.isFinite(n) ? Math.min(1, Math.max(0, n / 100)) : DEFAULT_LOOK.body, hair };
+}
 
-function capsule(r: number, len: number, m: THREE.Material): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 14), m);
-  mesh.castShadow = true;
-  return mesh;
-}
-/** A limb that pivots from its top end. */
-function limb(r: number, len: number, m: THREE.Material, x: number, y: number): THREE.Group {
-  const g = new THREE.Group();
-  g.position.set(x, y, 0);
-  const c = capsule(r, len, m);
-  c.position.y = -(len / 2 + r * 0.6);
-  g.add(c);
-  return g;
-}
+const NB = 19;
+const L = THREE.MathUtils.lerp;
 
 export class Avatar {
   readonly root = new THREE.Group();
   private body = new THREE.Group();
-  private legL!: THREE.Group; private legR!: THREE.Group;
-  private armL!: THREE.Group; private armR!: THREE.Group;
-  private head = new THREE.Group();
+  private mesh: THREE.SkinnedMesh | null = null;
+  private bones: THREE.Bone[] = [];
+  private tgt = Array.from({ length: NB }, () => new THREE.Vector3());
+  private cur = Array.from({ length: NB }, () => new THREE.Vector3());
+  private hipY = 0;
   private hat = new THREE.Group();
-  private mats: Record<'shirt' | 'pants' | 'skin' | 'hair' | 'shoes', THREE.MeshStandardMaterial>;
+  private accHead = new THREE.Group();
+  private accNeck = new THREE.Group();
+  private kinds = '';
+  private wearKey = '';
+  fit: Fit = fitFromOutfit(outfitById('default'));
+  private mats: THREE.MeshStandardMaterial[];
   private phase = 0;
+  private time = 0;
   private emoteT = 0;
   private bubble: THREE.Sprite | null = null;
   private bubbleT = 0;
   private nameTag: THREE.Sprite | null = null;
   state: AvatarState = { speed: 0, air: false, flip: 0, emote: null };
   outfitId = 'default';
+  look: Look = { ...DEFAULT_LOOK };
 
-  constructor(outfit: string | Outfit = 'default', name?: string) {
-    this.mats = {
-      shirt: mat(0xffffff, { roughness: 0.75 }, false),
-      pants: mat(0xffffff, { roughness: 0.85 }, false),
-      skin: mat(0xffffff, { roughness: 0.55 }, false),
-      hair: mat(0xffffff, { roughness: 0.9 }, false),
-      shoes: mat(0xffffff, { roughness: 0.6 }, false),
-    };
-    const M = this.mats;
+  constructor(outfit: string | Outfit | Fit = 'default', name?: string, look?: Look | string) {
+    this.mats = Array.from({ length: SLOTS }, (_, i) =>
+      mat(0xffffff, { roughness: [0.55, 0.8, 0.85, 0.6, 0.85, 0.4, 0.15, 0.2, 0.2, 0.6, 0.7, 0.75][i], side: i === SLOT.hair ? THREE.DoubleSide : THREE.FrontSide }, false));
+    this.mats[SLOT.eye].color.setHex(0x17131f);
+    this.mats[SLOT.eye].emissive.setHex(0x2a2238);
+    this.mats[SLOT.white].color.setHex(0xf4f1ee);
+    this.mats[SLOT.iris].color.setHex(0x6b4a2e);
+    this.mats[SLOT.lip].color.setHex(0x7a3a3a);
     this.root.add(this.body);
-    // torso + hips
-    const torso = capsule(0.19, 0.32, M.shirt);
-    torso.position.y = 1.15;
-    torso.scale.set(1.08, 1, 0.72);
-    this.body.add(torso);
-    const hips = capsule(0.17, 0.08, M.pants);
-    hips.position.y = 0.9;
-    hips.scale.set(1.1, 1, 0.75);
-    this.body.add(hips);
-    // limbs
-    this.legL = limb(0.075, 0.6, M.pants, -0.1, 0.86);
-    this.legR = limb(0.075, 0.6, M.pants, 0.1, 0.86);
-    for (const l of [this.legL, this.legR]) {
-      const shoe = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.1, 4, 8), M.shoes);
-      shoe.rotation.x = Math.PI / 2;
-      shoe.position.set(0, -0.82, -0.04);
-      shoe.castShadow = true;
-      l.add(shoe);
-    }
-    this.armL = limb(0.058, 0.46, M.shirt, -0.27, 1.4);
-    this.armR = limb(0.058, 0.46, M.shirt, 0.27, 1.4);
-    for (const a of [this.armL, this.armR]) sphere(0.062, M.skin, { y: -0.62, parent: a }, 10);
-    this.body.add(this.legL, this.legR, this.armL, this.armR);
-    // head
-    this.head.position.y = 1.6;
-    this.body.add(this.head);
-    sphere(0.17, M.skin, { parent: this.head }, 24);
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.178, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), M.hair);
-    hair.rotation.x = 0.25;
-    hair.castShadow = true;
-    this.head.add(hair);
-    const eyeM = mat(0x1a1626, { roughness: 0.2 });
-    for (const s of [-1, 1]) {
-      sphere(0.024, eyeM, { x: s * 0.06, y: 0.01, z: -0.155, parent: this.head, shadow: false }, 10);
-      sphere(0.008, mat(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.6 }), { x: s * 0.06 + 0.008, y: 0.02, z: -0.175, parent: this.head, shadow: false }, 6);
-    }
-    this.head.add(this.hat);
+    if (look) this.look = typeof look === 'string' ? lookFromStr(look) : { ...look };
     this.setOutfit(outfit);
+    this.rebuild();
     if (name) this.setName(name);
   }
 
-  setOutfit(id: string | Outfit): void {
-    const o: Outfit = typeof id === 'string' ? outfitById(id) : id;
-    this.outfitId = o.id;
-    this.mats.shirt.color.setHex(o.shirt);
-    this.mats.pants.color.setHex(o.pants);
-    this.mats.skin.color.setHex(o.skin);
-    this.mats.hair.color.setHex(o.hair);
-    this.mats.shoes.color.setHex(o.shoes);
-    this.mats.shirt.emissive.setHex(o.glow ? o.hair : 0);
-    this.mats.shirt.emissiveIntensity = o.glow ? 0.25 : 0;
-    this.hat.clear();
-    const hc = mat(o.hatColor ?? 0xffffff, { roughness: 0.5, metalness: o.hat === 'crown' ? 0.9 : 0.1 });
-    switch (o.hat) {
-      case 'cap': {
-        const c = new THREE.Mesh(new THREE.SphereGeometry(0.185, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), hc);
-        c.position.y = 0.03;
-        const v = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.02, 20, 1, false, -Math.PI / 2, Math.PI), hc);
-        v.position.set(0, 0.04, -0.12);
-        this.hat.add(c, v);
-        break;
-      }
-      case 'beanie': {
-        const c = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), hc);
-        c.scale.y = 1.15;
-        this.hat.add(c);
-        sphere(0.05, hc, { y: 0.22, parent: this.hat }, 10);
-        break;
-      }
-      case 'crown': {
-        const c = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.13, 0.12, 8, 1, true), hc);
-        c.position.y = 0.2;
-        this.hat.add(c);
-        for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * Math.PI * 2;
-          const sp = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.08, 4), hc);
-          sp.position.set(Math.sin(a) * 0.14, 0.3, Math.cos(a) * 0.14);
-          this.hat.add(sp);
-        }
-        break;
-      }
-      case 'halo': {
-        const h = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.018, 8, 32), mat(o.hatColor ?? 0xffe58a, { emissive: o.hatColor ?? 0xffe58a, emissiveIntensity: 2 }, false));
-        h.rotation.x = Math.PI / 2;
-        h.position.y = 0.3;
-        this.hat.add(h);
-        break;
-      }
-      case 'catEars':
-      case 'dogEars':
-        for (const s of [-1, 1]) {
-          const cat = o.hat === 'catEars';
-          const e = new THREE.Mesh(cat ? new THREE.ConeGeometry(0.06, 0.14, 4) : new THREE.CapsuleGeometry(0.045, 0.12, 4, 8), hc);
-          e.position.set(s * (cat ? 0.1 : 0.17), cat ? 0.17 : 0.02, 0);
-          e.rotation.z = cat ? -s * 0.25 : -s * 0.3;
-          this.hat.add(e);
-        }
-        break;
-      case 'horns':
-        for (const s of [-1, 1]) {
-          const h = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.14, 10), hc);
-          h.position.set(s * 0.09, 0.17, -0.02);
-          h.rotation.z = -s * 0.35;
-          this.hat.add(h);
-        }
-        break;
-    }
+  /** Change build / hairstyle. Cheap: geometry is cached per (style, 5%-step, hair, garment kinds). */
+  setLook(look: Look | string): void {
+    const l = typeof look === 'string' ? lookFromStr(look) : look;
+    if (l.style === this.look.style && Math.abs(l.body - this.look.body) < 0.01 && l.hair === this.look.hair && this.mesh) return;
+    this.look = { ...l };
+    this.rebuild();
+  }
+
+  private hairFor(): HairStyle {
+    const h = this.look.hair ?? defaultHair(this.look.body);
+    const hat = this.fit.hat;
+    if ((hat === 'cap' || hat === 'beanie') && (h === 'spiky' || h === 'bun')) return 'crop';
+    return h;
+  }
+
+  private rebuild(): void {
+    if (this.mesh) { this.body.remove(this.mesh); this.mesh.skeleton.dispose(); }
+    const { style, body } = this.look;
+    const f = this.fit;
+    const bg = bodyGeometry(style, body, this.hairFor(), { top: f.top, bottom: f.bottom, shoe: f.shoe });
+    const { bones, skeleton } = makeSkeleton(bg.t, style);
+    const flat = styleFlat(style);
+    this.mats.forEach((m, i) => { m.flatShading = flat && i !== SLOT.eye; m.needsUpdate = true; });
+    const mesh = new THREE.SkinnedMesh(bg.geo, this.mats);
+    mesh.castShadow = true;
+    mesh.add(bones[0]);
+    mesh.updateMatrixWorld(true);
+    mesh.bind(skeleton);
+    this.body.add(mesh);
+    this.mesh = mesh;
+    this.bones = bones;
+    this.hipY = bones[0].position.y;
+    this.body.scale.setScalar(L(1, 0.955, bg.t));
+    this.kinds = [f.top, f.bottom, f.shoe, this.hairFor()].join();
+    for (const v of this.cur) v.set(0, 0, 0);
+    this.rebuildWear();
+  }
+
+  private rebuildWear(): void {
+    for (const g of [this.hat, this.accHead, this.accNeck]) { g.parent?.remove(g); disposeGroup(g); }
+    const hr = headRadius(this.look.style);
+    const f = this.fit;
+    this.hat = buildHat(f.hat, f.hatC, hr);
+    const acc = buildAcc(f.acc, f.accC, hr);
+    this.accHead = acc.head;
+    this.accNeck = acc.neck;
+    const head = this.bones[B.head], neck = this.bones[B.neck];
+    for (const g of [this.hat, this.accHead]) { g.position.set(0, headCenterY(this.look.style), 0.005); head.add(g); }
+    neck.add(this.accNeck);
+    this.wearKey = [f.hat, f.hatC, f.acc, f.accC].join();
+  }
+
+  /** Wear a preset id, a fit string ("f1|…"), a preset object or a Fit. */
+  setOutfit(o: string | Outfit | Fit): void {
+    let fit: Fit;
+    if (typeof o === 'string') { fit = fitFromStr(o); this.outfitId = o.startsWith('f1|') ? 'custom' : outfitById(o).id; }
+    else if ('shirt' in o) { fit = fitFromOutfit(o); this.outfitId = o.id; }
+    else { fit = { ...o }; this.outfitId = 'custom'; }
+    this.fit = fit;
+    const M = this.mats;
+    M[SLOT.top].color.setHex(fit.topC);
+    M[SLOT.bottom].color.setHex(fit.bottomC);
+    M[SLOT.skin].color.setHex(fit.skin);
+    M[SLOT.hair].color.setHex(fit.hairC);
+    M[SLOT.shoes].color.setHex(fit.shoeC);
+    M[SLOT.top].emissive.setHex(fit.glow ? fit.hairC : 0);
+    M[SLOT.top].emissiveIntensity = fit.glow ? 0.25 : 0;
+    const trim = fit.trimC || (fit.top === 'jacket' ? 0xeae6f2 : fit.top === 'apron' ? 0x5a3a26 : new THREE.Color(fit.topC).multiplyScalar(0.78).getHex());
+    M[SLOT.trim].color.setHex(trim);
+    M[SLOT.sole].color.setHex(fit.shoe === 'boots' ? 0x2a2018 : 0xf2efe8);
+    const neon = fit.glow ? fit.hairC : fit.top === 'robe' || fit.top === 'apron' ? 0xd9b45a : 0xb46bff;
+    M[SLOT.accent].color.setHex(neon);
+    M[SLOT.accent].emissive.setHex(fit.glow || styleNeon(this.look.style) ? neon : 0);
+    M[SLOT.accent].emissiveIntensity = fit.glow || styleNeon(this.look.style) ? 1.4 : 0;
+    if (!this.mesh) return;
+    if ([fit.top, fit.bottom, fit.shoe, this.hairFor()].join() !== this.kinds) this.rebuild();
+    else if ([fit.hat, fit.hatC, fit.acc, fit.accC].join() !== this.wearKey) this.rebuildWear();
   }
 
   setName(name: string): void {
     if (this.nameTag) this.root.remove(this.nameTag);
     this.nameTag = textSprite(name, '#eee8f7', 'rgba(15,12,25,.6)', 0.9);
-    this.nameTag.position.y = 2.15;
+    this.nameTag.position.y = 2.1;
     this.root.add(this.nameTag);
   }
   /** Show a floating speech bubble (chat or emote). */
   say(text: string, seconds = 4): void {
     if (this.bubble) this.root.remove(this.bubble);
     this.bubble = textSprite(text.slice(0, 60), '#17141f', 'rgba(255,255,255,.92)', 1);
-    this.bubble.position.y = 2.45;
+    this.bubble.position.y = 2.4;
     this.root.add(this.bubble);
     this.bubbleT = seconds;
   }
@@ -198,43 +185,117 @@ export class Avatar {
 
   update(dt: number): void {
     const s = this.state;
-    const sp = Math.min(s.speed, 2);
-    this.phase += dt * (4 + sp * 5) * (sp > 0.05 ? 1 : 0.3);
-    const sw = Math.sin(this.phase) * Math.min(1, sp) * (sp > 1 ? 0.95 : 0.6);
-    let lL = sw, lR = -sw, aL = -sw * 0.9, aR = sw * 0.9, bodyY = Math.abs(Math.cos(this.phase)) * 0.04 * Math.min(1, sp);
-    let armZL = 0.08, armZR = -0.08, headTilt = 0, bodyRotY = 0;
-    if (sp < 0.05) {
-      const br = Math.sin(this.phase * 0.8) * 0.02;
-      bodyY = br;
-      aL = aR = br;
+    const sp = Math.min(s.speed, 2.2);
+    const walk = Math.min(1, sp), run = THREE.MathUtils.clamp(sp - 1, 0, 1);
+    this.time += dt;
+    this.phase += dt * (sp > 0.05 ? 5.2 + sp * 3.4 : 0);
+    const ph = this.phase, T = this.time;
+    const tg = this.tgt;
+    for (const v of tg) v.set(0, 0, 0);
+    const fem = this.look.body;
+    const abd = 0.09 + fem * 0.07;
+    let hipDy = 0;
+    // ---- locomotion
+    const sw = Math.sin(ph);
+    const legA = L(0.5, 0.85, run) * walk;
+    const knee = (p: number): number => -walk * (L(0.08, 0.25, run) + L(0.95, 1.7, run) * Math.max(0, Math.cos(p)) ** 1.6);
+    tg[B.thighL].x = sw * legA; tg[B.shinL].x = knee(ph);
+    tg[B.thighR].x = -sw * legA; tg[B.shinR].x = knee(ph + Math.PI);
+    tg[B.footL].x = Math.max(0, -sw) * 0.35 * walk; tg[B.footR].x = Math.max(0, sw) * 0.35 * walk;
+    hipDy = -(1 - Math.cos(2 * ph)) * 0.5 * L(0.022, 0.06, run) * walk;
+    tg[B.hips].y = sw * L(0.1, 0.16, run) * walk;
+    tg[B.hips].z = Math.cos(ph) * 0.035 * walk * (1 + fem);
+    tg[B.spine].x = -L(0.02, 0.2, run) * walk;
+    tg[B.chest].y = -sw * L(0.16, 0.26, run) * walk;
+    tg[B.head].y = sw * 0.06 * walk;
+    tg[B.head].x = L(0, 0.12, run) * walk;
+    const armA = L(0.42, 0.95, run) * walk;
+    tg[B.armL].x = -sw * armA; tg[B.armR].x = sw * armA;
+    tg[B.foreL].x = 0.18 + walk * 0.15 + run * 1.2 + Math.max(0, -sw) * 0.3 * walk;
+    tg[B.foreR].x = 0.18 + walk * 0.15 + run * 1.2 + Math.max(0, sw) * 0.3 * walk;
+    tg[B.armL].z = -abd; tg[B.armR].z = abd;
+    if (sp < 0.05) { // idle: breathe and sway
+      const br = Math.sin(T * 1.9);
+      tg[B.chest].x = br * 0.025;
+      tg[B.armL].z = -abd - br * 0.02; tg[B.armR].z = abd + br * 0.02;
+      tg[B.armL].x = tg[B.armR].x = 0.04;
+      tg[B.hips].z = Math.sin(T * 0.6) * 0.02;
+      tg[B.head].y = Math.sin(T * 0.37) * 0.12;
+      tg[B.head].x = Math.sin(T * 0.53) * 0.04;
+      hipDy = br * 0.004;
     }
     if (s.air) {
-      lL = 0.5; lR = -0.2; aL = -2.4; aR = -2.4; armZL = 0.3; armZR = -0.3;
+      tg[B.thighL].x = 0.95; tg[B.shinL].x = -1.25; tg[B.thighR].x = 0.25; tg[B.shinR].x = -0.7;
+      tg[B.footL].x = tg[B.footR].x = 0.3;
+      tg[B.armL].x = -0.4; tg[B.armR].x = -0.4; tg[B.armL].z = -0.85; tg[B.armR].z = 0.85;
+      tg[B.foreL].x = tg[B.foreR].x = 0.5;
+      tg[B.spine].x = -0.12;
     }
+    // ---- emotes
     if (s.emote) {
       this.emoteT -= dt;
-      const t = this.phase;
+      const t = T;
       switch (s.emote) {
-        case 'wave': aR = -2.8 + Math.sin(t * 3) * 0.3; armZR = -0.4 + Math.sin(t * 6) * 0.35; break;
-        case 'dance': bodyRotY = Math.sin(t * 1.5) * 0.6; aL = -2 + Math.sin(t * 3) * 0.8; aR = -2 - Math.sin(t * 3) * 0.8; lL = Math.max(0, Math.sin(t * 3)) * 0.6; lR = Math.max(0, -Math.sin(t * 3)) * 0.6; bodyY = Math.abs(Math.sin(t * 3)) * 0.08; break;
-        case 'laugh': headTilt = -0.3 + Math.sin(t * 8) * 0.1; bodyY = Math.abs(Math.sin(t * 8)) * 0.03; aL = aR = -0.3; break;
-        case 'heart': aL = aR = -1.6; armZL = -0.5; armZR = 0.5; break;
-        case 'angry': aL = aR = -0.6; armZL = 0.6; armZR = -0.6; bodyY = Math.abs(Math.sin(t * 10)) * 0.03; break;
-        case 'sit': lL = lR = -1.5; bodyY = -0.42; aL = aR = -0.3; break;
+        case 'wave':
+          tg[B.armR].set(-0.2, 0, 2.55); tg[B.foreR].set(0.15, 0, 0.35 + Math.sin(t * 9) * 0.45);
+          tg[B.head].z = 0.08; tg[B.hips].z = -0.04;
+          break;
+        case 'dance': {
+          const d = Math.sin(t * 6.5), e = Math.cos(t * 6.5);
+          hipDy = -Math.abs(d) * 0.07;
+          tg[B.hips].set(0, Math.sin(t * 3.25) * 0.5, d * 0.08);
+          tg[B.chest].set(0, -Math.sin(t * 3.25) * 0.3, -d * 0.12);
+          tg[B.armL].set(e * 0.3, 0, -2.2 - d * 0.5); tg[B.armR].set(-e * 0.3, 0, 2.2 - d * 0.5);
+          tg[B.foreL].x = tg[B.foreR].x = 0.9 + e * 0.3;
+          tg[B.thighL].x = Math.max(0, d) * 0.7; tg[B.shinL].x = -Math.max(0, d) * 1.1;
+          tg[B.thighR].x = Math.max(0, -d) * 0.7; tg[B.shinR].x = -Math.max(0, -d) * 1.1;
+          tg[B.head].z = d * 0.15;
+          break;
+        }
+        case 'laugh': {
+          const q = Math.sin(t * 16);
+          tg[B.spine].x = 0.12 + q * 0.04; tg[B.head].x = 0.35 + q * 0.08;
+          tg[B.armL].set(0.55, 0, 0.15); tg[B.armR].set(0.55, 0, -0.15);
+          tg[B.foreL].set(1.5, 0, 0.3); tg[B.foreR].set(1.5, 0, -0.3);
+          hipDy = Math.abs(q) * -0.012;
+          break;
+        }
+        case 'heart':
+          tg[B.armL].set(1.25, 0, 0.32); tg[B.armR].set(1.25, 0, -0.32);
+          tg[B.foreL].set(1.1, 0, 0); tg[B.foreR].set(1.1, 0, 0);
+          tg[B.head].set(-0.05, 0, Math.sin(t * 2) * 0.12);
+          break;
+        case 'angry': {
+          const q = Math.abs(Math.sin(t * 9));
+          tg[B.armL].set(-0.15, 0, -0.75); tg[B.armR].set(-0.15, 0, 0.75);
+          tg[B.foreL].set(1.9, 0, 0); tg[B.foreR].set(1.9, 0, 0);
+          tg[B.spine].x = -0.12; tg[B.head].x = -0.15;
+          tg[B.thighR].x = q * 0.35; tg[B.shinR].x = -q * 0.3;
+          hipDy = -q * 0.015;
+          break;
+        }
+        case 'sit':
+          for (const i of [B.hips, B.spine, B.chest, B.head]) tg[i].set(0, 0, 0);
+          tg[B.thighL].set(1.55, 0, -0.06); tg[B.thighR].set(1.55, 0, 0.06);
+          tg[B.shinL].x = tg[B.shinR].x = -1.5;
+          tg[B.footL].x = tg[B.footR].x = 0;
+          tg[B.armL].set(0.55, 0, -0.12); tg[B.armR].set(0.55, 0, 0.12);
+          tg[B.foreL].x = tg[B.foreR].x = 0.55;
+          tg[B.spine].x = 0.04;
+          tg[B.head].y = Math.sin(T * 0.4) * 0.2;
+          hipDy = 0.48 / this.body.scale.y - this.hipY; // seat height the mounts were built for
+          break;
       }
       if (this.emoteT <= 0 || (s.emote === 'sit' && sp > 0.1 && this.emoteT < 1e8)) { s.emote = null; this.emoteT = 0; }
     }
+    // ---- blend + apply
     const k = Math.min(1, dt * 14);
-    const L = THREE.MathUtils.lerp;
-    this.legL.rotation.x = L(this.legL.rotation.x, lL, k);
-    this.legR.rotation.x = L(this.legR.rotation.x, lR, k);
-    this.armL.rotation.x = L(this.armL.rotation.x, aL, k);
-    this.armR.rotation.x = L(this.armR.rotation.x, aR, k);
-    this.armL.rotation.z = L(this.armL.rotation.z, armZL, k);
-    this.armR.rotation.z = L(this.armR.rotation.z, armZR, k);
-    this.head.rotation.x = L(this.head.rotation.x, headTilt, k);
-    this.body.position.y = L(this.body.position.y, bodyY, k);
-    this.body.rotation.y = L(this.body.rotation.y, bodyRotY, k);
+    for (let i = 0; i < NB; i++) {
+      const c = this.cur[i];
+      c.lerp(tg[i], k);
+      this.bones[i]?.rotation.set(c.x, c.y, c.z);
+    }
+    if (this.bones[0]) this.bones[0].position.y = L(this.bones[0].position.y, this.hipY + hipDy, k);
     // flip around hip height
     this.body.rotation.x = -s.flip;
     if (this.bubble && (this.bubbleT -= dt) <= 0) {
@@ -246,11 +307,9 @@ export class Avatar {
   }
 
   dispose(): void {
-    this.root.traverse((o) => {
-      const m = o as THREE.Mesh;
-      m.geometry?.dispose();
-    });
-    Object.values(this.mats).forEach((m) => m.dispose());
+    for (const g of [this.hat, this.accHead, this.accNeck]) disposeGroup(g);
+    this.mesh?.skeleton.dispose();
+    this.mats.forEach((m) => m.dispose());
   }
 }
 

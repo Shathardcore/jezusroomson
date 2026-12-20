@@ -35,7 +35,7 @@ export class Player {
   mount = '';
 
   constructor(private engine: Engine, private input: Input) {
-    this.avatar = new Avatar(Save.get('outfit', 'default'));
+    this.avatar = new Avatar(Save.get('outfit', 'default'), undefined, Save.get('look', ''));
     this.avatar.showName(false);
     engine.scene.add(this.avatar.root);
     this.avatar.root.visible = this.thirdPerson;

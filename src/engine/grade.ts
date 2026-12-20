@@ -7,25 +7,47 @@ import * as THREE from 'three';
 import { BlendFunction, Effect, EffectAttribute } from 'postprocessing';
 
 const frag = /* glsl */ `
-uniform float uT, uVig, uGr, uSat, uCon, uExp, uCA;
+uniform float uT, uVig, uGr, uSat, uCon, uExp, uCA, uSepia, uMirror;
 uniform vec3 uTint, uLift;
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14), 0., 1.); }
 vec3 toSRGB(vec3 c){ return mix(c*12.92, 1.055*pow(c, vec3(1./2.4)) - .055, step(.0031308, c)); }
 vec3 toLin(vec3 c){ return mix(c/12.92, pow((c+.055)/1.055, vec3(2.4)), step(.04045, c)); }
-void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor){
+float h1(float x){ return fract(sin(x*91.345)*47453.5453); }
+// NG+ mirror cycle: hue shift like the classic CSS hue-rotate(-28deg)
+vec3 hueRot(vec3 c, float a){
+  const mat3 toY = mat3(.299, .596, .211, .587, -.274, -.523, .114, -.322, .312);
+  const mat3 toR = mat3(1., 1., 1., .956, -.272, -1.106, .621, -.647, 1.703);
+  vec3 y = toY*c; float h = atan(y.z, y.y) + a, ch = length(y.yz);
+  return toR*vec3(y.x, ch*cos(h), ch*sin(h));
+}
+void mainImage(const in vec4 inputColor, const in vec2 uv0, out vec4 outputColor){
+  vec2 uv = uMirror > .5 ? vec2(1. - uv0.x, uv0.y) : uv0;
   vec2 d = uv - .5; float r = dot(d, d);
   vec3 c;
   c.r = texture2D(inputBuffer, uv + d*uCA*r*4.).r;
-  c.g = inputColor.g;
+  c.g = uMirror > .5 ? texture2D(inputBuffer, uv).g : inputColor.g;
   c.b = texture2D(inputBuffer, uv - d*uCA*r*4.).b;
   c = aces(c*uExp*uTint);
   c = toSRGB(c) + uLift;
   float l = dot(c, vec3(.2126, .7152, .0722));
   c = mix(vec3(l), c, uSat);
   c = (c - .5)*uCon + .5;
-  c *= 1. - uVig*smoothstep(.08, .55, r*1.7);
+  if (uMirror > .5) { c = hueRot(c, -.49); c = mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, 1.25); c = (c - .5)*1.05 + .5; }
+  if (uSepia > .001) {
+    // NG+ film cycle: sepia print, faded, flickering, with scratches running down the frame
+    vec3 sp = vec3(dot(c, vec3(.393, .769, .189)), dot(c, vec3(.349, .686, .168)), dot(c, vec3(.272, .534, .131)));
+    c = mix(c, sp, .82*uSepia);
+    c = mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, 1. - .3*uSepia);
+    c = (c - .5)*(1. + .08*uSepia) + .5;
+    float f = floor(uT*12.);
+    c *= 1. - uSepia*(.03 + .05*h1(f + 7.));
+    float x1 = h1(f), x2 = h1(f + 3.1);
+    c += uSepia*.45*step(.55, h1(f + 1.7))*(1. - smoothstep(.0006, .0022, abs(uv0.x - x1)));
+    c -= uSepia*.3*step(.8, h1(f + 5.3))*(1. - smoothstep(0., .0022, abs(uv0.x - x2)));
+  }
+  c *= 1. - uVig*(1. + .35*uSepia)*smoothstep(.08, .55, r*1.7);
   float n = fract(sin(dot(uv*resolution + fract(uT)*97., vec2(12.9898, 78.233)))*43758.5453);
-  c += (n - .5)*uGr;
+  c += (n - .5)*(uGr + .07*uSepia);
   outputColor = vec4(toLin(clamp(c, 0., 1.)), inputColor.a);
 }`;
 
@@ -45,6 +67,7 @@ export const GRADES: Record<string, Grade> = {
   table: P(1, 1.06, 1.12, [1.08, 0.96, 0.88], [0.012, 0.004, 0], 0.75, 0.75, 0.72),
   attic: P(0.82, 1.05, 1.14, [1.06, 0.97, 0.9], [0.008, 0.004, 0.016], 0.6, 0.86, 0.72),
   mine: P(0.95, 1.1, 1.12, [1.04, 0.95, 0.92], [0.012, 0.004, 0.01], 1.15, 0.62, 0.62, 0.007),
+  backrooms: P(1.02, 0.85, 1.08, [1.06, 1.0, 0.82], [0.02, 0.014, 0], 0.55, 0.85, 0.7, 0.008),
   korr: P(1, 1.15, 1.08, [1.0, 0.97, 1.05], [0.01, 0, 0.02], 1.1, 0.6, 0.55),
 };
 
@@ -58,7 +81,7 @@ export class GradeEffect extends Effect {
       uniforms: new Map<string, THREE.Uniform>([
         ['uT', new THREE.Uniform(0)], ['uVig', new THREE.Uniform(0.5)], ['uGr', new THREE.Uniform(0.035)],
         ['uSat', new THREE.Uniform(1.1)], ['uCon', new THREE.Uniform(1.06)], ['uExp', new THREE.Uniform(1)],
-        ['uCA', new THREE.Uniform(0.006)], ['uTint', new THREE.Uniform(new THREE.Vector3(1, 1, 1))], ['uLift', new THREE.Uniform(new THREE.Vector3())],
+        ['uCA', new THREE.Uniform(0.006)], ['uSepia', new THREE.Uniform(0)], ['uMirror', new THREE.Uniform(0)], ['uTint', new THREE.Uniform(new THREE.Vector3(1, 1, 1))], ['uLift', new THREE.Uniform(new THREE.Vector3())],
       ]),
     });
   }
@@ -68,6 +91,13 @@ export class GradeEffect extends Effect {
     this.key = key;
     this.target = GRADES[key] ?? GRADES.room;
     if (instant) this.cur = structuredClone(this.target);
+  }
+  private sepia = 0;
+  private sepiaT = 0;
+  /** NG+ cycle look: sepia film strength (0..1) and mirrored picture. */
+  cycle(sepia: number, mirror: boolean) {
+    this.sepiaT = this.sepia = sepia;
+    this.uniforms.get('uMirror')!.value = mirror ? 1 : 0;
   }
   /** Blend towards the target preset; returns bloom [strength, threshold] for the engine. */
   tick(dt: number, time: number, grain: number): [number, number] {
@@ -86,6 +116,8 @@ export class GradeEffect extends Effect {
     u.get('uVig')!.value = c[7];
     u.get('uCA')!.value = c[8];
     u.get('uGr')!.value = grain;
+    this.sepia += (this.sepiaT - this.sepia) * k;
+    u.get('uSepia')!.value = this.sepia;
     return [c[5], c[6]];
   }
 }

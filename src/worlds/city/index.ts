@@ -1,6 +1,7 @@
 /** Foggy daytime city (turns dark during the dog ambush): on foot or by car, ambient traffic, story missions, portal home. */
 import * as THREE from 'three';
 import { t } from '@/i18n';
+import { tapeSpot } from '@/game/tapes';
 import { makeCar, Vehicle } from '@/game/props/car';
 import type { World, WorldFactory } from '@/game/types';
 import { cityHit } from './gen';
@@ -19,7 +20,20 @@ const factory: WorldFactory = (ctx) => {
   C.root.add(car.mesh.root);
   car.step(0, 0, 0, false, () => false);
   const traffic = new Traffic(C.root);
+  // golden cassette on a far crossroads, marked by a beam over the roofs
+  const tapeAt = new THREE.Vector3();
+  const tape = tapeSpot(ctx, 'city', C.root, new THREE.Vector3(-60, 1.1, -120), { scale: 3, beam: true, from: () => (inCar ? tapeAt.set(car.x, 1, car.z) : tapeAt.set(player.pos.x, player.pos.y + 0.9, player.pos.z)) });
   let inCar = false;
+  // a glitching sidewalk tile: step on it and you fall into the backrooms (classic secret)
+  const glitch = (() => {
+    let gx = 9, gz = 8;
+    for (let k = 0; k < 400; k++) { const x = -14 + ((k * 7.31) % 28), z = -2 + ((k * 3.77) % 16); if (Math.hypot(x, z - 0.5) >= 6 && !cityHit(x, z, 0.8)) { gx = x; gz = z; break; } }
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshBasicMaterial({ color: 0xc9b45a, transparent: true, opacity: 0, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(gx, 0.03, gz);
+    C.root.add(m);
+    return m;
+  })();
   let nitro = 3; // seconds of boost available
   const camPos = new THREE.Vector3(0, 6, 10);
   const remoteCars = new Map<THREE.Object3D, THREE.Group>();
@@ -102,6 +116,9 @@ const factory: WorldFactory = (ctx) => {
     }
     C.stream(px, pz);
     C.tick(time);
+    tape.update(time);
+    (glitch.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.25 * Math.sin(time * 13) * Math.sin(time * 3.1);
+    if (!inCar && Math.hypot(player.pos.x - glitch.position.x, player.pos.z - glitch.position.z) < 0.5) { glitch.position.y = -99; ctx.sfx('whoosh'); ctx.goTo('backrooms'); }
     traffic.update(dt, px, pz, [{ x: car.x, z: car.z }, { x: player.pos.x, z: player.pos.z }]);
     (C.portalPlane.material as THREE.MeshBasicMaterial).opacity = 0.4 + Math.sin(time * 3) * 0.12;
     const target = missions.update(dt, time, car, inCar);

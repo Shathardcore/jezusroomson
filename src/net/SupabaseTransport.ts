@@ -1,7 +1,7 @@
 /** Supabase Realtime transport: presence for the roster, broadcast for messages. */
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
-import { SUPABASE_KEY, SUPABASE_URL } from '@/config';
 import type { Incoming, Msg, PeerInfo, Transport } from './protocol';
+import { supabase } from './supabase';
 
 let client: SupabaseClient | null = null;
 
@@ -13,11 +13,7 @@ export class SupabaseTransport implements Transport {
 
   async connect(room: string, me: PeerInfo): Promise<void> {
     this.me = me;
-    const { createClient } = await import('@supabase/supabase-js');
-    client ??= createClient(SUPABASE_URL, SUPABASE_KEY, {
-      auth: { persistSession: false },
-      realtime: { params: { eventsPerSecond: 40 } },
-    });
+    client ??= await supabase();
     const ch = client.channel('jr3:' + room, {
       config: { broadcast: { self: false, ack: false }, presence: { key: me.id } },
     });

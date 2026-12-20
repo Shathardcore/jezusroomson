@@ -9,6 +9,8 @@ import { Input } from '@/engine/Input';
 import { Save } from '@/engine/Save';
 import { onLang, t } from '@/i18n';
 import { Game } from '@/game/Game';
+import { Avatar, DEFAULT_LOOK, lookToStr } from '@/game/Avatar';
+import { Account } from '@/net/Account';
 import { NetSession } from '@/net/NetSession';
 import type { Transport } from '@/net/protocol';
 import { Hud } from '@/ui/Hud';
@@ -27,7 +29,7 @@ function boot() {
   const engine = new Engine(canvas);
   const input = new Input(canvas);
   const hud = new Hud();
-  const net = new NetSession(engine.scene, Save.get('nick', 'Player'), Save.get('outfit', 'default'));
+  const net = new NetSession(engine.scene, Save.get('nick', 'Player'), Save.get('outfit', 'default'), Save.get('look', lookToStr(DEFAULT_LOOK)));
   const game = new Game(engine, input, hud, net);
 
   const params = new URLSearchParams(location.search);
@@ -61,6 +63,7 @@ function boot() {
   const goOnline = async (code: string, nick: string) => {
     net.me.name = nick;
     net.me.outfit = Save.get('outfit', 'default');
+    net.me.look = Save.get('look', lookToStr(DEFAULT_LOOK));
     menu.connecting();
     try {
       await net.connect(code, await transportFor());
@@ -96,9 +99,24 @@ function boot() {
       const make = id === 'megalodon' ? (await import('@/minigames/megalodon')).megalodon : (await import('@/minigames/korridor')).korridor;
       game.ctx.startMinigame(make(game.ctx));
     })(),
+    dress: (look, fit) => {
+      Save.set('look', look);
+      Save.set('outfit', fit);
+      game.player.avatar.setLook(look);
+      game.player.avatar.setOutfit(fit);
+      net.setLook(look);
+      net.setOutfit(fit);
+    },
     copyLink: () => (net.online ? `${location.origin}${location.pathname}?room=${net.room}` : null),
   });
 
+  game.onWardrobe = () => {
+    if (menu.open || !game.running) return;
+    input.unlock();
+    input.blocked = true;
+    if (!net.online) engine.paused = true;
+    menu.wardrobe(() => void start());
+  };
   input.on('action', (a) => a === 'menu' && (menu.open && game.running ? void start() : pause()));
   input.on('lock', (locked) => {
     // losing pointer lock on desktop (Esc) opens the pause menu unless an overlay took it
@@ -118,7 +136,11 @@ function boot() {
   });
   menu.main();
   classicIntro();
-  (window as unknown as { jr: unknown }).jr = { engine, game, net };
+  // optional account: restores a stored session or finishes a Steam / Google / email-link redirect
+  void Account.init().then(() => {
+    if ((Account.recovery || Account.redirectError || Account.justConfirmed) && !game.running) menu.account();
+  });
+  (window as unknown as { jr: unknown }).jr = { engine, game, net, Avatar };
   // tester panel: ?dev in the URL (remembered until ?dev=0)
   const dev = params.get('dev');
   if (dev !== null) Save.set('dev', dev !== '0');

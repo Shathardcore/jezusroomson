@@ -81,6 +81,8 @@ export interface NetApi {
   remoteRoots(world: string, mount?: string): THREE.Object3D[];
   /** Broadcast my outfit change. */
   setOutfit(o: string): void;
+  /** Broadcast my body look ("style:body%"). */
+  setLook(l: string): void;
 }
 
 export interface Minigame {
@@ -116,6 +118,8 @@ export interface WorldContext {
   items: { has(id: ItemId): boolean; give(id: ItemId): boolean; take(id: ItemId): void };
   /** Persistent per-player flags (achievements, unlocks). */
   flag(name: string, value?: boolean): boolean;
+  /** Open the character screen (pauses offline). */
+  openWardrobe(): void;
 }
 
 export type WorldFactory = (ctx: WorldContext) => World | Promise<World>;

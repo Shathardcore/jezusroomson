@@ -19,9 +19,12 @@ import type { Emote } from './Avatar';
 import { Player } from './Player';
 import { ITEMS, Items } from './items';
 import type { Interactable, Minigame, World, WorldContext } from './types';
+import { applyCycle } from './cycle';
+import { Keeper, setKeeper } from './keeper';
 
 export class Game {
   readonly player: Player;
+  private readonly keeper: Keeper;
   readonly ctx: WorldContext;
   world: World | null = null;
   private minigame: Minigame | null = null;
@@ -29,9 +32,12 @@ export class Game {
   private switching = false;
   overlay = false; // chat / wheel open
   running = false;
+  /** Set by main: open the character screen (wardrobe interactables). */
+  onWardrobe: () => void = () => {};
 
   constructor(readonly engine: Engine, readonly input: Input, readonly hud: Hud, readonly net: NetSession) {
     this.player = new Player(engine, input);
+    this.keeper = setKeeper(new Keeper(engine, input, this.player, hud));
     Music.resolve = () => this.musicMood();
     const sfx = (n: SfxName) => Audio.sfx(n);
     this.ctx = {
@@ -39,6 +45,7 @@ export class Game {
       goTo: (w, sp) => void this.goTo(w, sp),
       startMinigame: (g) => this.startMinigame(g),
       stopMinigame: () => this.stopMinigame(),
+      openWardrobe: () => this.onWardrobe(),
       items: {
         has: (id) => Items.has(id),
         give: (id) => {
@@ -87,6 +94,7 @@ export class Game {
     sc.fog = next.env.fog ? new THREE.FogExp2(next.env.fog.color, next.env.fog.density) : null;
     sc.environmentIntensity = next.env.envIntensity ?? 0.35;
     this.engine.grade.set(next.env.grade ?? id, first);
+    applyCycle(this.engine, this.input, id);
     this.player.setWorld(next);
     Audio.enterWorld(id);
     Save.set('world', id);
@@ -194,7 +202,9 @@ export class Game {
     if (!this.world) return;
     if (!this.running) { this.world.ambient?.(dt, time); return; }
     this.input.pollGamepad(dt);
+    const kp = this.keeper.active(this.world, !!this.minigame || this.overlay);
     if (!this.world.customControl) this.player.update(dt);
+    if (kp) this.keeper.update(dt);
     this.world.update?.(dt, time);
     this.minigame?.update?.(dt);
     this.focus = this.findFocus();

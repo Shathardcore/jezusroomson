@@ -3,6 +3,7 @@
  * The door leads back to the Nether.
  */
 import * as THREE from 'three';
+import { giveTape } from '@/game/tapes';
 import { box, canvasTex, cyl, glow, mat, sphere, woodPlanks } from '@/engine/build';
 import { candles, jarShelf, moonWindow, ringRug, wallpaperTex } from '@/game/props/den';
 import { Collision } from '@/engine/Collision';
@@ -112,8 +113,10 @@ const factory: WorldFactory = (ctx) => {
   col.addC(shellAt.x, shellAt.z, 2.4, 2.2);
   col.add(-4.9, -2.9, -1.9, -2.3);
 
-  const win = () => {
+  const win = (losses: number) => {
     ctx.stopMinigame();
+    // flawless game → golden cassette (classic rule)
+    if (!losses) giveTape(ctx, 'table');
     if (ctx.items.give('ring')) ctx.hud.toast(t('tb.ring'), true, 5000);
   };
 

@@ -35,7 +35,7 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
 
 export const RECORDS: RecordDef[] = [
   { id: 'snake', name: 'pr.r.snake', icon: '🐍', value: best('snake'), unit: 'pr.u.pts' },
-  { id: 'simon', name: 'pr.r.simon', icon: '🎵', value: best('simon'), unit: 'pr.u.round' },
+  { id: 'rhythm', name: 'pr.r.simon', icon: '🎵', value: () => Object.values(Save.get<Record<string, { sc: number }>>('rec.rh', {})).reduce((a, r) => a + r.sc, 0), unit: 'pr.u.pts' },
   { id: 'rack', name: 'pr.r.rack', icon: '🖥', value: best('rack'), unit: 'pr.u.pts' },
   { id: 'korridor', name: 'pr.r.korr', icon: '🐈', value: rec('rec.korr'), unit: 'pr.u.pts', quick: { world: 'pool', unlocked: () => Save.get('rec.korr', 0) > 0 || flag('ach.catrun') } },
   {
@@ -71,6 +71,9 @@ export const ACHIEVEMENTS: AchDef[] = [
   { flag: 'ach.slWave', icon: '⤴', name: 'ach.slWave', desc: 'pr.a.slWave.d' },
   { flag: 'ach.slLv', icon: '🧬', name: 'ach.slLv', desc: 'pr.a.slLv.d' },
   { flag: 'ach.slAll', icon: '🌋', name: 'ach.slAll', desc: 'pr.a.slAll.d' },
+  { flag: 'ach.tape1', icon: '📼', name: 'pr.a.tape1', desc: 'pr.a.tape1.d' },
+  { flag: 'ach.tapes', icon: '🎧', name: 'pr.a.tapes', desc: 'pr.a.tapes.d' },
+  { flag: 'ach.truend', icon: '🌅', name: 'pr.a.truend', desc: 'pr.a.truend.d', secret: true },
 ];
 
 export const achieved = (a: AchDef) => flag(a.flag);

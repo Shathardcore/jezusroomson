@@ -7,7 +7,11 @@ import { BINDS, RESERVED, bindName, captureNextKey, keyName, resetBinds, setBind
 import { Save } from '@/engine/Save';
 import { OUTFITS } from '@/game/outfits';
 import { ACHIEVEMENTS, RECORDS, achieved } from '@/game/progress';
+import { Account } from '@/net/Account';
+import { accountPanel } from './account';
 import { makeLogo } from './logo';
+import { wardrobePanel } from './Wardrobe';
+import { DEFAULT_LOOK, lookToStr } from '@/game/Avatar';
 import { LANGS, getLang, setLang, t, type Key } from '@/i18n';
 
 export interface MenuHandlers {
@@ -19,10 +23,12 @@ export interface MenuHandlers {
   copyLink(): string | null;
   /** Start a mini-game straight from the Records screen. */
   quick(id: string): void;
+  /** Character screen saved: look + fit wire strings. */
+  dress(look: string, fit: string): void;
 }
 
 type El = HTMLElement;
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {}, ...kids: (El | string)[]): HTMLElementTagNameMap[K] {
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {}, ...kids: (El | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   const { class: cls, ...rest } = props;
   if (cls) e.className = cls;
@@ -30,14 +36,23 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEle
   e.append(...kids);
   return e;
 }
-const btn = (key: Key, onclick: () => void, cls = '') =>
+export const btn = (key: Key, onclick: () => void, cls = '') =>
   h('button', { class: 'btn ' + cls, onclick: () => { Audio.unlock(); Audio.sfx('ui'); onclick(); } }, t(key));
 
 export class Menu {
   private root = document.getElementById('ui')!;
   open = false;
 
-  constructor(private engine: Engine, private input: Input, private on: MenuHandlers) {}
+  /** Which screen is up, so sign-in changes can refresh it. */
+  private cur: '' | 'main' | 'acc' = '';
+
+  constructor(private engine: Engine, private input: Input, private on: MenuHandlers) {
+    Account.on(() => {
+      if (!this.open) return;
+      if (this.cur === 'main') this.main();
+      else if (this.cur === 'acc') this.account(this.accBack);
+    });
+  }
 
   private show(el: El, dim = false): void {
     // dimmed screens wrap the panel so it stays a centered card (adding .screen to the panel itself stretched it full-height)
@@ -45,6 +60,7 @@ export class Menu {
     else el.classList.add('screen');
     this.root.replaceChildren(el);
     this.open = true;
+    this.cur = '';
   }
   close(): void {
     this.root.replaceChildren();
@@ -56,14 +72,31 @@ export class Menu {
     const col = h('div', { class: 'col' },
       btn('menu.play', () => this.on.play(), 'primary'),
       btn('menu.multiplayer', () => this.lobby(invite ?? '')),
+      btn('menu.character', () => this.wardrobe(() => this.main())),
       btn('menu.progress', () => this.progress(() => this.main())),
       btn('menu.settings', () => this.settings(() => this.main())),
       btn('menu.controls', () => this.controls(() => this.main())),
+      this.accountBtn(() => this.main()),
       h('a', { class: 'btn ghost', href: CLASSIC_URL, target: '_blank', rel: 'noopener' }, t('menu.classic')),
     );
     const logo = h('h1', { class: 'logo-wrap' }, makeLogo());
     this.show(h('div', {}, logo, h('p', { class: 'tag' }, t('title.tag')), col));
+    this.cur = 'main';
     if (invite) this.lobby(invite);
+  }
+
+  /** «Аккаунт» / «👤 name» button; the label follows sign-in state. */
+  private accountBtn(back: () => void): El {
+    const b = btn('menu.account', () => this.account(back), 'acc-btn');
+    if (Account.user) b.textContent = '👤 ' + Account.user.name;
+    return b;
+  }
+
+  private accBack = () => this.main();
+  account(back: () => void = () => this.main()): void {
+    this.accBack = back;
+    this.show(accountPanel(() => this.account(back), back), true);
+    this.cur = 'acc';
   }
 
   lobby(code = ''): void {
@@ -116,6 +149,16 @@ export class Menu {
       btn('menu.back', back, 'ghost small'),
     );
     this.show(panel, true);
+  }
+
+  /** Character screen (appearance slider, hair, separate clothes, sets). */
+  wardrobe(back: () => void): void {
+    this.show(wardrobePanel({
+      look: Save.get('look', lookToStr(DEFAULT_LOOK)),
+      fit: Save.get('outfit', 'default'),
+      apply: (l, f) => this.on.dress(l, f),
+      back,
+    }), true);
   }
 
   /** Records + achievements on one laconic panel with two tabs. */
@@ -189,7 +232,7 @@ export class Menu {
     const items: El[] = [btn('menu.resume', () => this.on.resume(), 'primary')];
     const link = this.on.copyLink();
     if (link) items.push(btn('mp.copy', () => { void navigator.clipboard?.writeText(link); this.toastInPlace(t('mp.copied')); }));
-    items.push(btn('menu.progress', () => this.progress(() => this.pause())), btn('menu.settings', () => this.settings(() => this.pause())), btn('menu.controls', () => this.controls(() => this.pause())), btn('menu.leave', () => this.on.leave(), 'ghost'));
+    items.push(btn('menu.character', () => this.wardrobe(() => this.pause())), btn('menu.progress', () => this.progress(() => this.pause())), btn('menu.settings', () => this.settings(() => this.pause())), btn('menu.controls', () => this.controls(() => this.pause())), btn('menu.leave', () => this.on.leave(), 'ghost'));
     this.show(h('div', { class: 'col' }, ...items), true);
   }
   private toastInPlace(text: string): void {

@@ -1,12 +1,14 @@
 /** The starting room: wires interactables, shared state and mini-games to the layout. */
 import * as THREE from 'three';
 import { canvasTex, rng } from '@/engine/build';
-import { Save } from '@/engine/Save';
 import { t } from '@/i18n';
 import { OUTFITS } from '@/game/outfits';
 import type { Interactable, World, WorldFactory } from '@/game/types';
 import { drawTerminal, snake } from '@/minigames/snake';
-import { padFlasher, simon } from '@/minigames/simon';
+import { rhythm, LANE_COLORS } from '@/minigames/rhythm';
+import { tapeSpot } from '@/game/tapes';
+import { Cycle } from '@/game/cycle';
+import { buildRuin } from './ruin';
 import { rackCoop } from '@/minigames/rack';
 import { animateCat, makeCat } from '@/game/props/cat';
 import { buildRoom } from './layout';
@@ -67,11 +69,18 @@ const factory: WorldFactory = (ctx) => {
   let doorA = 0;
 
   // ---- mini-games ----
-  const pads = padFlasher(ctx, R.pads);
-  const onPad = (i: number) => {
-    const p = ctx.player.pos;
-    return p.y < 0.2 && Math.abs(p.x - (-1 + i * 0.7)) < 0.31 && Math.abs(p.z + 1.2) < 0.31;
+  // ---- rhythm game at the speaker: pads flash per lane, the sub pumps, notes fly out ----
+  let rhBeat = -1, brPush = 0;
+  const notes = noteSprites(R.root);
+  const rhHooks = {
+    lane: (l: number) => { (R.pads[l].material as THREE.MeshStandardMaterial).emissiveIntensity = 2.4; },
+    beat: (lv: number) => (rhBeat = lv),
+    fly: (l: number, small: boolean) => notes.fly(l, small),
   };
+  const tape = tapeSpot(ctx, 'room', R.root, v3(1.55, 0.64, -2.45));
+  // NG+ cycles: the room is falling apart
+  const ruin = Cycle.level() ? buildRuin(Cycle.level()) : null;
+  if (ruin) R.root.add(ruin);
   const rack = rackCoop(ctx, R.units, (n) => n >= 25 && unlock('ach.rack25'));
   const unlock = (flag: string) => {
     if (ctx.flag(flag)) return;
@@ -118,7 +127,7 @@ const factory: WorldFactory = (ctx) => {
       onGate: () => void import('@/minigames/bigsnake').then((m) => ctx.startMinigame(m.bigSnake(ctx, R.screen))),
       onDark: () => void import('@/minigames/snakeland').then((m) => ctx.startMinigame(m.snakeLand(ctx))),
     })) },
-    { id: 'simon', label: 'it.simon', at: v3(0.2, 0.7, -2.6), radius: 1.9, use: () => ctx.startMinigame(simon(ctx, pads.flash, onPad, (n) => n >= 10 && unlock('ach.simon10'))) },
+    { id: 'simon', label: 'it.simon', at: v3(0.2, 0.7, -2.6), radius: 1.9, use: () => ctx.startMinigame(rhythm(ctx, rhHooks)) },
     { id: 'rack', label: 'it.rack', at: v3(3.2, 1.4, -1.95), radius: 1.9, use: () => ctx.startMinigame(rack.minigame()) },
     { id: 'lamp', label: 'it.lamp', at: v3(-3.5, 1.4, -0.8), radius: 1.5, use: () => { ctx.sfx('click'); shared.set('room.lamp', !shared.get('room.lamp', true)); } },
     { id: 'rgb', label: 'it.rgb', at: v3(-2.89, 0.6, -2.2), radius: 1.5, use: () => { ctx.sfx('click'); shared.set('room.rgb', (shared.get('room.rgb', 0) + 1) % RGB_SETS.length); } },
@@ -142,15 +151,8 @@ const factory: WorldFactory = (ctx) => {
     {
       id: 'closet', label: 'it.closet', at: v3(0.2, 1.3, 2.5), radius: 1.6,
       use: () => {
-        const avail = OUTFITS.filter((o) => !o.unlock || ctx.flag(o.unlock));
-        const cur = avail.findIndex((o) => o.id === ctx.player.avatar.outfitId);
-        const next = avail[(cur + 1) % avail.length];
-        ctx.player.avatar.setOutfit(next.id);
-        Save.set('outfit', next.id);
-        net.setOutfit(next.id);
         ctx.sfx('whoosh');
-        ctx.hud.toast(t('outfit.changed', { name: next.name }));
-        if (!ctx.player.thirdPerson) ctx.player.toggleView();
+        ctx.openWardrobe();
       },
     },
     {
@@ -217,9 +219,13 @@ const factory: WorldFactory = (ctx) => {
       if (catsFound() < 2) ctx.sfx('meow');
     }
     // EQ + subwoofer pulse
-    const beat = Math.max(0, Math.sin(time * 7.5)) ** 4;
+    const beat = rhBeat >= 0 ? rhBeat : Math.max(0, Math.sin(time * 7.5)) ** 4;
+    R.pads.forEach((pd) => { const m = pd.material as THREE.MeshStandardMaterial; m.emissiveIntensity = Math.max(0.15, m.emissiveIntensity - dt * 6); });
+    notes.update(dt);
+    ruin?.userData.tick(dt, time);
+    tape.update(time);
     R.eq.forEach((b, i) => (b.scale.y = 0.25 + Math.abs(Math.sin(time * (2 + i * 0.37) + i)) * 0.9 + beat * 0.3));
-    R.cone.scale.setScalar(1 + beat * 0.06);
+    R.cone.scale.set(1 + beat * 0.14, 1 + beat * 0.6, 1 + beat * 0.14);
     R.portalTex.offset.y = time * 0.25;
     R.portalTex.offset.x = Math.sin(time * 0.7) * 0.1;
     // door swing
@@ -228,6 +234,11 @@ const factory: WorldFactory = (ctx) => {
     R.doorPivot.rotation.y = doorA;
     // bouncy bed: landing on it launches you
     const p = ctx.player;
+    // classic secret: keep pushing into a room corner and you slip through the textures
+    const mvIn = ctx.input.move;
+    if ((mvIn.x || mvIn.y) && Math.abs(p.pos.x) > 3.3 && p.pos.x < 3.95 && Math.abs(p.pos.z) > 2.3) {
+      if ((brPush += dt) > 2.5) { brPush = -99; ctx.sfx('whoosh'); ctx.goTo('backrooms'); }
+    } else brPush = Math.max(0, brPush - dt * 2);
     const B = R.bedBox;
     const onBed = p.pos.x > B.x0 && p.pos.x < B.x1 && p.pos.z > B.z0 && p.pos.z < B.z1;
     if (onBed && !p.onGround && p.vy < -2 && p.pos.y < 0.65) {
@@ -266,10 +277,42 @@ const factory: WorldFactory = (ctx) => {
       vista.dispose();
       kids.dispose();
       offs.forEach((f) => f());
-      pads.dispose();
       rack.dispose();
     },
   };
   return world;
 };
 export default factory;
+
+/** Glowing ♪ sprites that fly out of the speaker during the rhythm game (classic effect). */
+function noteSprites(parent: THREE.Object3D) {
+  const tex = ['♪', '♫', '♬', '♩'].map((ch) => canvasTex(64, 64, (x) => {
+    x.font = 'bold 52px serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = '#fff'; x.shadowColor = '#fff'; x.shadowBlur = 10; x.fillText(ch, 32, 34);
+  }));
+  const live: { s: THREE.Sprite; v: THREE.Vector3; t: number; l: number; sz: number; w: number }[] = [];
+  return {
+    fly(l: number, small: boolean) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex[(Math.random() * 4) | 0], color: LANE_COLORS[l], transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      if (small) s.position.set((Math.random() < 0.5 ? -0.9 : 1.2) + Math.random() * 0.3, 0.75, -2.4);
+      else if (Math.random() < 0.5) s.position.set(-1 + l * 0.7, 0.2, -1.2);
+      else s.position.set(2.2, 0.9, -2.0);
+      const sz = small ? 0.16 : 0.28;
+      s.scale.setScalar(sz);
+      parent.add(s);
+      live.push({ s, v: new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.9 + Math.random() * 0.6, 0.4 + Math.random() * 0.5), t: 0, l: small ? 1.3 : 1.8, sz, w: Math.random() * 6 });
+      if (live.length > 60) { const o = live.shift()!; parent.remove(o.s); o.s.material.dispose(); }
+    },
+    update(dt: number) {
+      for (let i = live.length - 1; i >= 0; i--) {
+        const f = live[i];
+        f.t += dt;
+        f.s.position.addScaledVector(f.v, dt);
+        f.s.position.x += Math.sin(f.t * 4 + f.w) * dt * 0.3;
+        f.s.material.opacity = Math.max(0, 1 - f.t / f.l);
+        f.s.scale.setScalar(f.sz * (1 + f.t * 0.4));
+        if (f.t >= f.l) { parent.remove(f.s); f.s.material.dispose(); live.splice(i, 1); }
+      }
+    },
+  };
+}

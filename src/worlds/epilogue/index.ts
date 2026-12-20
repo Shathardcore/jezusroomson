@@ -3,6 +3,8 @@
  * right behind the window. Dancing (emote wheel) breaks the floor → everyone here falls to the island.
  */
 import * as THREE from 'three';
+import { Cycle } from '@/game/cycle';
+import { animateCat, makeCat } from '@/game/props/cat';
 import { box, canvasTex, mat, rng } from '@/engine/build';
 import { t } from '@/i18n';
 import type { World, WorldFactory } from '@/game/types';
@@ -122,6 +124,17 @@ const factory: WorldFactory = (ctx) => {
   };
   const off = ctx.net.onEvent('epi.fall', collapse);
 
+  // NG+: the grey cat sleeps on the dusty bed; petting it starts the story again as the next cycle
+  const cat = makeCat(0x8a8d96, 0x6a6d76, 0xe8d060);
+  cat.position.set(2.45, 0.58, 2.45);
+  cat.rotation.y = -Math.PI / 2 - 0.4;
+  root.add(cat);
+  const petCat = () => {
+    ctx.sfx('meow');
+    Cycle.begin(ctx);
+    ctx.goTo('room', { x: 0.4, z: 1.6, yaw: 0 });
+  };
+
   let hintT = 0;
   const world: World = {
     id: 'epilogue',
@@ -129,16 +142,20 @@ const factory: WorldFactory = (ctx) => {
     collision: R.col,
     spawn: { x: -0.5, z: 0.3, yaw: 0 },
     env: { background: 0x14101c, fog: { color: 0x2a2430, density: 0.06 }, envIntensity: 0.15 },
-    interactables: [],
+    interactables: [
+      { id: 'ngCat', label: 'it.ngCat', at: new THREE.Vector3(2.45, 0.75, 2.45), radius: 1.9, enabled: () => fall < 0 && Cycle.depth() < 3, use: petCat },
+    ],
     ceiling: 1.75,
     get customControl() { return fall >= 0; },
     onEmote(e) {
       if (e === 'dance' && fall < 0) ctx.net.event('epi.fall');
     },
-    update(dt) {
+    update(dt, time) {
       if (fall < 0) {
+        animateCat(cat, time * 0.4, 3);
         hintT += dt;
         if (hintT > 30 && hintT - dt <= 30) ctx.hud.toast(t('ep.hint'), true, 5000);
+        if (hintT > 12 && hintT - dt <= 12) ctx.hud.toast(t('ep.ngHint'), false, 5000);
         return;
       }
       fall += dt;

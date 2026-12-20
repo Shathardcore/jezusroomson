@@ -14,9 +14,9 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | ach | 7172–7210 | Achievements popup | ⬜ (flags exist: `ctx.flag`) |
 | fx-lib, gfx | 7211–8499 | three r128 post-processing copy, bloom, water, light rays | 🗑 replaced by `postprocessing` + `engine/Engine.ts` |
 | v2 | 8226–8370 | Settings, goals, saves, cassettes, radio, photo mode, clock | 🟡 settings ✅, rest ⬜ |
-| rhythm | 8500–8769 | Speaker rhythm game with songs, golden cassettes | ⬜ (room speaker currently runs the melody game) |
+| rhythm | 8500–8769 | Speaker rhythm game with songs, golden cassettes | ✅ |
 | closet | 8770–8883 | Outfit menu + achievement outfits | 🟡 `game/outfits.ts`, closet cycles outfits |
-| god | 8884–9030 | Nether green crystal → "keeper mode" (top-down camera) | ⬜ |
+| god | 8884–9030 | Nether green crystal → "keeper mode" (top-down camera) | ✅ |
 | webhero | 9031–9350 | City: gothic church, mirrors + laser, web-slinger, rooftops, bone mission | ⬜ |
 | vs-bonus | 9351–9620 | "Megalodon stomach" vampire-survivors bonus | ✅ `minigames/megalodon` (sim.ts rules, defs.ts tables; fusions scale with both weapons; +garland, +bubbles, +megaphone; versus = same seed + live board). Started from THE END "resist" button |
 | fixes, ghastfix, relock, winfix-js | 9621–9659, 12156–12165, 14193–14202 | Bug patches for other modules | 🗑 (fix in the ported code instead) |
@@ -25,7 +25,7 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | round6 | 9728–9807 | Compass, cats in car, mechanic smoke | ⬜ |
 | catrun | 9808–10002 | "Cat gates" runner: cat squad, gates, upgrades, dog swarms | ❌ dropped (leftover; in the classic the pool glass already launched Kotoridor) |
 | round7 | 10003–10117 | Bookshelf secret, glass pool pavilion over rift, hammer, cat-gates entrance | 🟡 bookshelf ✅, pool pavilion ✅, hammer ✅, cat-gates ⬜ |
-| round8 | 10118–10383 | NG+ cycles, padded cell + true ending, jetpack, car theft, traffic variety, roads | ⬜ |
+| round8 | 10118–10383 | NG+ cycles, padded cell + true ending, jetpack, car theft, traffic variety, roads | 🟡 NG+, cell, ending done; jetpack, car theft, traffic → city block |
 | round9 | 10384–10505 | Dog-people crowds (hit 100), horn, tyre marks, pool scoreboard | ⬜ |
 | r10 | 10506–10883 | Cartoon character, costumes, poses, nitro, motorbike, gliding | 🟡 character + emotes ✅ (`game/Avatar.ts`) |
 | r11 | 10884–11125 | Live traffic, crosshair, NG+ (cats, mini-games, mountain town) | ⬜ |
@@ -43,7 +43,7 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | bsn-js | 13352–13526 | «Большая змейка» on the PC monitor | ✅ `minigames/bigsnake` (PC snake at 20 with the lamp ON → gate opens on the right wall). Ring enemies with your body, octopus boss, hearts; versus by shared seed; record `rec.bsnake` |
 | models-js | 13569–13688 | Dragon and car models | ⬜ |
 | traffic-spawn-js, feel-js, hud2-js | 13689–13832 | Traffic spawn tweaks, game feel, HUD v2 | ⬜ |
-| backrooms-js | 13833–14111 | Backrooms level | ⬜ |
+| backrooms-js | 13833–14111 | Backrooms level | ✅ |
 | ghs-js | 14112–14162 | Ghast related | ⬜ |
 | lv2-js | 14163–14192 | Level select: new locations lock state | ⬜ |
 

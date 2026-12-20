@@ -4,6 +4,8 @@
  */
 import { korridor } from '@/minigames/korridor';
 import * as THREE from 'three';
+import { Cycle } from '@/game/cycle';
+import { tapeSpot } from '@/game/tapes';
 import { box, canvasTex, cyl, glow, mat, noiseTex, rng, sphere } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
 import { makeWater } from '@/engine/water';
@@ -217,6 +219,8 @@ const factory: WorldFactory = (ctx) => {
   col.addC(5.5, -4.9, 0.8, 0.8);
   col.addC(2.6, 3.4, 0.9, 0.9, 0.42);
 
+  const tape = tapeSpot(ctx, 'pool', root, new THREE.Vector3(5.45, 0.6, -3.95), { scale: 1.6 });
+
   // ---- ending: jump in → dog wakes up → epilogue ----
   let ending = -1;
   const cam = ctx.engine.camera;
@@ -248,6 +252,7 @@ const factory: WorldFactory = (ctx) => {
     get customControl() { return ending >= 0; },
     update(dt, time) {
       water.tick(time);
+      tape.update(time);
       poolLight.intensity = 6 + Math.sin(time * 1.3) * 1.2;
       riftM.opacity = 0.7 + Math.sin(time * 0.9) * 0.2;
       floaters.forEach((m) => { m.position.y += Math.sin(time * 0.5 + m.userData.p) * dt * 0.15; m.rotation.y += dt * 0.05; });
@@ -272,7 +277,8 @@ const factory: WorldFactory = (ctx) => {
         ending = 100;
         ctx.player.frozen = false;
         if (!ctx.flag('story.dog')) { ctx.flag('story.dog', true); ctx.hud.toast(t('dog.unlock'), true, 4000); }
-        ctx.goTo('epilogue');
+        // every wake is one more NG+ cycle; the third leads to the padded cell
+        ctx.goTo(Cycle.wake() >= 3 ? 'pad' : 'epilogue');
       }
     },
   };

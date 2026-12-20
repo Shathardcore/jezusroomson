@@ -1,3 +1,5 @@
+import { Cycle } from '../game/cycle';
+import { keeper } from '../game/keeper';
 /**
  * Tester panel, only with `?dev` in the URL (remembered until `?dev=0`).
  * Every world opens from here, and every interactable of the current world
@@ -14,6 +16,7 @@ import { WORLDS } from '@/worlds';
 const WORLD_NAMES: Record<string, string> = {
   room: 'Комната', flight: 'Полёт', city: 'Город', nether: 'Незер', table: 'Стол (напёрстки)',
   attic: 'Чердак (21, чай)', pool: 'Бассейн (Которидор)', epilogue: 'Эпилог', island: 'Остров (Мегалодон)',
+  pad: 'Мягкая палата (концовка)', backrooms: 'Бэкрумы',
 };
 
 export function initDev(game: Game, input: Input, start: () => Promise<void>): void {
@@ -91,6 +94,14 @@ export function initDev(game: Game, input: Input, start: () => Promise<void>): v
     panel.append(head('Предметы'), group(
       ...(Object.keys(ITEMS) as ItemId[]).map((id) => mk(ITEMS[id].icon + (Items.has(id) ? '✓' : ''), () => { Items.has(id) ? Items.take(id) : Items.give(id); render(); })),
       mk('Все', () => { (Object.keys(ITEMS) as ItemId[]).forEach((id) => Items.give(id)); render(); }),
+    ));
+    const lvl = Cycle.level();
+    panel.append(head('Круг НГ+ и хранитель'), group(
+      ...['I', 'II · сепия', 'III · зеркало'].map((n, i) => mk(n + (lvl === i ? ' ✓' : ''), () => {
+        Save.set('ng', i); Save.set('ngOn', i > 0);
+        if (game.world) void go(game.world.id); else render();
+      })),
+      mk('Хранитель (K)' + (keeper()?.has ? ' ✓' : ''), () => { keeper()?.grant(); render(); }),
     ));
     panel.append(head('Сброс'), group(
       mk('Сбросить флаги и предметы', () => { Save.set('flags', {}); Save.set('inv', []); location.reload(); }),
