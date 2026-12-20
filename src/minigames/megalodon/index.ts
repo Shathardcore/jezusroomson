@@ -296,6 +296,7 @@ export function megalodon(ctx: WorldContext): Minigame {
 
   return {
     id: 'megalodon',
+    music: 'fight',
     start() {
       ctx.input.unlock();
       ctx.input.blocked = true;
