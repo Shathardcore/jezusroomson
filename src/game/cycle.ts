@@ -65,7 +65,6 @@ export function applyCycle(engine: Engine, input: Input, world: string): void {
   if (!badge) {
     badge = document.createElement('div');
     badge.className = 'ng-badge';
-    badge.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:26;font:700 12px system-ui,sans-serif;letter-spacing:.42em;padding-left:.42em;color:rgba(255,226,236,.72);text-shadow:0 0 10px rgba(255,60,110,.55);pointer-events:none';
     document.body.append(badge);
   }
   badge.hidden = !l;

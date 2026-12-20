@@ -10,6 +10,7 @@ import type { Minigame, WorldContext } from '@/game/types';
 import { BOSS_U, MineSim, SEC, WEAP, type Input, type WKind } from './sim';
 import { MineScene } from './scene';
 import { Rumble, mineSfx } from './sfx';
+import { setRich } from '@/ui/rich';
 
 interface Racer { name: string; score: number; u: number; hp: number; over: string }
 const RACE = 'mine.race';
@@ -69,7 +70,7 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void): Miniga
   };
   const startCard = () => {
     mode = 'ready';
-    card.replaceChildren(el('div', 'meg-t', t('mn.title')), el('div', 'meg-s', t('mn.sub')), el('div', 'meg-s mn-keys', t('mn.keys')));
+    card.replaceChildren(el('div', 'meg-t', t('mn.title')), el('div', 'meg-s', t('mn.sub')), setRich(el('div', 'meg-s mn-keys'), t('mn.keys')));
     if (ctx.net.online) card.append(el('div', 'meg-s', t(versus ? 'mn.vsOn' : 'mn.vsHint')));
     const best = Save.get('rec.mine', 0);
     if (best) card.append(el('div', 'meg-s', t('meg.best', { n: best })));
