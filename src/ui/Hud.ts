@@ -53,6 +53,28 @@ export class Hud {
     el.textContent = icons.join(' ');
     el.hidden = !icons.length;
   }
+  private coinEl: HTMLElement | null = null;
+  private coinT = 0;
+  /** Token balance pill (top right). `pinned` keeps it visible (city, shops); otherwise it shows for a few seconds on change. */
+  coins(text: string, pinned: boolean, gain = 0): void {
+    if (!this.coinEl) {
+      this.coinEl = document.createElement('div');
+      this.coinEl.className = 'coins';
+      this.root.append(this.coinEl);
+    }
+    const el = this.coinEl;
+    el.textContent = text;
+    el.classList.toggle('on', pinned || gain !== 0);
+    if (gain) {
+      const g = document.createElement('i');
+      g.textContent = (gain > 0 ? '+' : '') + gain;
+      g.className = gain > 0 ? 'up' : 'down';
+      el.append(g);
+      el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+      clearTimeout(this.coinT);
+      if (!pinned) this.coinT = window.setTimeout(() => el.classList.remove('on'), 3500);
+    }
+  }
   dpad(on: boolean): void {
     $('dpad').hidden = !on;
   }

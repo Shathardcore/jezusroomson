@@ -85,6 +85,7 @@ export function snake(ctx: WorldContext, screen: { canvas: HTMLCanvasElement; te
       running = false;
       ctx.sfx('over');
       const b = bestScore('snake', score);
+      if (score > 0) { void ctx.wallet.earn('rec.snake', score); ctx.wallet.track('mini'); }
       onScore?.(score);
       ctx.hud.status(t('g.over', { n: score }) + (b.isNew ? ' · ' + t('g.newBest') : ' · ' + t('g.best', { n: b.best })));
       draw();

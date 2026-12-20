@@ -137,6 +137,7 @@ export function megalodon(ctx: WorldContext): Minigame {
     mode = 'end';
     const fin = s.final(), best = Save.get('rec.meg', 0), bestT = Save.get('rec.megT', 0);
     if (fin > best) Save.set('rec.meg', fin);
+    void ctx.wallet.earn('rec.meg', fin); ctx.wallet.track('mini');
     if (s.t > bestT) Save.set('rec.megT', Math.floor(s.t));
     if (s.over === 'win') ctx.flag('ach.meg', true);
     sendStatus(true);

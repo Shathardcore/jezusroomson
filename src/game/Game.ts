@@ -21,6 +21,8 @@ import { ITEMS, Items } from './items';
 import type { Interactable, Minigame, World, WorldContext } from './types';
 import { applyCycle } from './cycle';
 import { Keeper, setKeeper } from './keeper';
+import { fmtTok } from './economy';
+import { Wallet } from './wallet';
 
 export class Game {
   readonly player: Player;
@@ -34,6 +36,8 @@ export class Game {
   running = false;
   /** Set by main: open the character screen (wardrobe interactables). */
   onWardrobe: () => void = () => {};
+  /** Set by main: show a modal panel (shops). */
+  onPanel: (build: (close: () => void) => HTMLElement, onClose?: () => void) => void = () => {};
 
   constructor(readonly engine: Engine, readonly input: Input, readonly hud: Hud, readonly net: NetSession) {
     this.player = new Player(engine, input);
@@ -46,6 +50,8 @@ export class Game {
       startMinigame: (g) => this.startMinigame(g),
       stopMinigame: () => this.stopMinigame(),
       openWardrobe: () => this.onWardrobe(),
+      openPanel: (b, c) => this.onPanel(b, c),
+      wallet: Wallet,
       items: {
         has: (id) => Items.has(id),
         give: (id) => {
@@ -65,6 +71,18 @@ export class Game {
     const inv = () => hud.inventory(Items.list().map((i) => ITEMS[i].icon));
     Items.onChange(inv);
     inv();
+    Wallet.onEarn = (got, _src, best) => {
+      Audio.sfx('coin');
+      this.hud.coins(fmtTok(Wallet.bal), this.coinsPinned(), got);
+      if (best) hud.toast(t('ec.best', { n: got }), true);
+    };
+    Wallet.onDaily = (id, n) => hud.toast(t('ec.dailyDone', { name: t(`ec.d.${id}` as never, { n }) }), true, 4500);
+    let lastBal = Wallet.bal;
+    Wallet.on(() => {
+      const d = Wallet.bal - lastBal;
+      lastBal = Wallet.bal;
+      this.hud.coins(fmtTok(Wallet.bal), this.coinsPinned(), d < 0 ? d : 0);
+    });
     input.on('action', (a) => this.onAction(a));
     engine.onUpdate((dt, time) => this.update(dt, time));
   }
@@ -99,8 +117,14 @@ export class Game {
     Audio.stopLoops();
     Audio.enterWorld(id);
     Save.set('world', id);
+    this.hud.coins(fmtTok(Wallet.bal), this.coinsPinned());
     this.hud.fade(false);
     this.switching = false;
+  }
+
+  /** Balance stays on screen where you can spend or win it. */
+  coinsPinned(): boolean {
+    return this.world?.id === 'city' || this.world?.id === 'arena';
   }
 
   private musicMood(): { mood: MusicMood | null; dim: boolean } | null {

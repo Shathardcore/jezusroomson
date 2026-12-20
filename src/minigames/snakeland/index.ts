@@ -198,6 +198,7 @@ export function snakeLand(ctx: WorldContext): Minigame {
     saveMeta();
     const best = Save.get('rec.snakeland', 0);
     if (sim.final() > best) Save.set('rec.snakeland', sim.final());
+    void ctx.wallet.earn('rec.snakeland', sim.final()); ctx.wallet.track('mini');
     const ach = (f: string, ok: boolean, ic: string) => { if (ok && !ctx.flag(f)) { ctx.flag(f, true); ctx.hud.toast(ic + ' ' + tk(f), true, 4000); } };
     ach('ach.slBoss', meta.bestLv >= 1, '👑'); ach('ach.slAll', meta.bestLv >= 5, '🌋'); ach('ach.slWave', !!meta.wave, '⤴'); ach('ach.slLv', meta.maxPl >= 15, '🧬');
   };

@@ -93,6 +93,7 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void): Miniga
     mode = 'end'; inp.fire = false; unlockPtr(); rum.off();
     const win = s.over === 'win', fin = s.final(), best = Save.get('rec.mine', 0);
     if (fin > best) Save.set('rec.mine', fin);
+    void ctx.wallet.earn('rec.mine', fin); ctx.wallet.track('mini');
     if (win) { won = true; if (!ctx.flag('ach.mine')) { ctx.flag('ach.mine', true); ctx.hud.toast('🏆 ' + t('mn.ach'), true, 4500); } }
     sendStatus();
     const acc = s.shots ? Math.round((s.hits / s.shots) * 100) : 0;

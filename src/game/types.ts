@@ -124,6 +124,28 @@ export interface WorldContext {
   flag(name: string, value?: boolean): boolean;
   /** Open the character screen (pauses offline). */
   openWardrobe(): void;
+  /** Tokens (◈) and shop ownership. Server-side for signed-in players, local for guests. */
+  wallet: WalletApi;
+  /** Show a modal UI panel (shops, lobbies): frees the mouse, pauses offline. `build` gets a close callback. */
+  openPanel(build: (close: () => void) => HTMLElement, onClose?: () => void): void;
+}
+
+export interface WalletApi {
+  readonly bal: number;
+  /** Signed in and the server answered: wagers allowed. */
+  readonly canStake: boolean;
+  readonly signedIn: boolean;
+  owns(id: string): boolean;
+  /** Claim tokens (source ids in game/economy.ts). Toasts by itself. */
+  earn(src: string, score?: number): Promise<{ got: number; best: boolean; why?: string }>;
+  buy(id: string): Promise<{ ok: boolean; why?: string }>;
+  open(match: string, stake: number, mode: string): Promise<boolean>;
+  stake(match: string): Promise<boolean>;
+  settle(match: string, winners: string[]): Promise<boolean>;
+  /** Progress on a daily task kind. */
+  track(id: string, k?: number): void;
+  on(fn: () => void): () => void;
+  refresh(): Promise<void>;
 }
 
 export type WorldFactory = (ctx: WorldContext) => World | Promise<World>;

@@ -61,10 +61,20 @@ export class Menu {
     this.root.replaceChildren(el);
     this.open = true;
     this.cur = '';
+    this.onPanelClose = null;
   }
   close(): void {
     this.root.replaceChildren();
     this.open = false;
+    const f = this.onPanelClose;
+    this.onPanelClose = null;
+    f?.();
+  }
+  private onPanelClose: (() => void) | null = null;
+  /** In-game modal panel (shops, lobbies). Closing it (button or Esc) resumes the game. */
+  panel(el: El, onClose?: () => void): void {
+    this.show(el, true);
+    this.onPanelClose = onClose ?? null;
   }
 
   main(): void {

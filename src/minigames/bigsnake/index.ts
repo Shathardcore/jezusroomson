@@ -175,6 +175,7 @@ export function bigSnake(ctx: WorldContext, screen: Screen, onEnd?: (b: BigSnake
     if (!B || banked) return;
     banked = true;
     if (B.score > Save.get('rec.bsnake', 0)) Save.set('rec.bsnake', B.score);
+    void ctx.wallet.earn('rec.bsnake', B.score); ctx.wallet.track('mini');
     sendStatus();
     onEnd?.(B);
   };

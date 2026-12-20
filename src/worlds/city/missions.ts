@@ -199,6 +199,7 @@ export class CityMissions {
           this.stage = 'cleared';
           this.setMood(false);
           this.ctx.flag('city.cleared', true);
+          void this.ctx.wallet.earn('city.cleared');
           hud.status('');
           hud.toast(t('ci.cleared'), true, 5000);
           this.ctx.items.give('lighter');

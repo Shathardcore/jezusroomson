@@ -113,6 +113,7 @@ export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void): Mi
     mode = 'end';
     const win = s.over === 'win', fin = s.final(), best = Save.get('rec.korr', 0);
     if (fin > best) Save.set('rec.korr', fin);
+    void ctx.wallet.earn('rec.korr', fin); ctx.wallet.track('mini');
     if (win) { won = true; if (!ctx.flag('ach.catrun')) { ctx.flag('ach.catrun', true); ctx.hud.toast(t('kr.unlock'), true, 4500); } }
     sendStatus();
     card.replaceChildren(el('div', 'meg-t', t(win ? 'kr.win' : 'kr.dead')), el('div', 'meg-s', t(win ? 'kr.winS' : 'kr.deadS')),

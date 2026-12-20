@@ -33,6 +33,7 @@ export function rackCoop(ctx: WorldContext, units: RackUnit[], onScore?: (n: num
     if (prev.on && !s.on && playing) {
       ctx.sfx('over');
       const b = bestScore('rack', s.score);
+      if (s.score > 0) { void ctx.wallet.earn('rec.rack', s.score); ctx.wallet.track('mini'); }
       onScore?.(s.score);
       if (b.isNew) ctx.hud.toast(t('g.newBest'), true);
     }

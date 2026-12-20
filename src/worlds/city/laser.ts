@@ -275,6 +275,7 @@ export class ChurchPuzzle {
     if (this.solved) return;
     this.solved = true;
     this.ctx.flag('city.church', true);
+    void this.ctx.wallet.earn('city.church');
     this.ctx.sfx('win');
     this.ctx.hud.toast(t('wb.solved'), true, 4500);
     this.crossM.emissiveIntensity = 2.4;

@@ -315,6 +315,7 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
     if (!ok) silence();
     const prev = best(cur);
     if (ok && sc > prev) Save.update('rec.rh', {} as Rec, (r) => ({ ...r, [cur]: { sc, r: rank, m: md } }));
+    if (ok) { void ctx.wallet.earn('rec.rhythm', sc); ctx.wallet.track('mini'); }
     // the angel outfit (was the melody game's) now comes from an A or S rank
     if (ok && (rank === 'S' || rank === 'A')) ctx.flag('ach.simon10', true);
     if (ok) ctx.flag('ach.song', true);

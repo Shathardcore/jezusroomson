@@ -245,6 +245,9 @@ export class Races {
     const place = 1 + [...r.rivals.values()].filter((q) => q.fin && q.fin < tm).length;
     if (r.mp) msg += ' · ' + t('rc.place', { n: place });
     if (medal === 0) { this.ctx.flag('ach.race.' + id, true); this.ctx.flag('ach.race', true); }
+    void this.ctx.wallet.earn(`race.${id}.${['gold', 'silver', 'bronze'][medal] ?? 'fin'}`);
+    this.ctx.wallet.track('race');
+    if (r.tr.kind === 'web') this.ctx.wallet.track('web');
     if (r.tr.kind === 'web' && !this.ctx.items.has('lighter')) { this.ctx.items.give('lighter'); msg += ' · ' + t('rc.lighter'); }
     this.end(true, msg);
   }

@@ -117,6 +117,13 @@ function boot() {
     if (!net.online) engine.paused = true;
     menu.wardrobe(() => void start());
   };
+  game.onPanel = (build, onClose) => {
+    if (menu.open || !game.running) return;
+    input.unlock();
+    input.blocked = true;
+    if (!net.online) engine.paused = true;
+    menu.panel(build(() => void start()), onClose);
+  };
   input.on('action', (a) => a === 'menu' && (menu.open && game.running ? void start() : pause()));
   input.on('lock', (locked) => {
     // losing pointer lock on desktop (Esc) opens the pause menu unless an overlay took it

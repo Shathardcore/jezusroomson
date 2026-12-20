@@ -53,6 +53,7 @@ export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void,
     if (st.phase === 'over' && me >= 0 && st.winners.includes(me) && rewarded !== st.match) {
       rewarded = st.match;
       Save.set('rec.t21.wins', Save.get('rec.t21.wins', 0) + 1);
+      void ctx.wallet.earn('win.t21'); ctx.wallet.track('cards');
       ctx.flag('ach.t21', true);
       ctx.sfx('win');
       onWin();
