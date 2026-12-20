@@ -65,6 +65,7 @@ float dens(vec3 p){
   vec3 q=p-uD*s; float sp=1.+s*.035;
   float u=(q.x-1.4)/(1.7*sp)+.5, v=(q.y-2.3)/(1.3*sp)+.5;
   float d=pane(u,v)*smoothstep(0.,.7,s)*exp(-s*.12);
+  if(d<.002)return 0.;
   // blocked by the console / subwoofer on the way from the window
   for(int i=0;i<3;i++){vec2 t=slab(p,-uD,uOa[i],uOb[i]);if(t.x<t.y&&t.y>0.&&t.x<s)return 0.;}
   float n=sin(p.x*7.+uT*.35)*sin(p.y*5.-uT*.25)*sin(p.z*6.+uT*.3);
@@ -75,7 +76,7 @@ void main(){
   if(rd.y<0.){t1=min(t1,(0.-ro.y)/rd.y);}
   for(int i=0;i<3;i++){vec2 t=slab(ro,rd,uOa[i],uOb[i]);if(t.x<t.y&&t.x>t0)t1=min(t1,t.x);}
   if(t1<=t0)discard;
-  const int N=28; float dt=(t1-t0)/float(N);
+  const int N=16; float dt=(t1-t0)/float(N);
   float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   float acc=0.;
   for(int i=0;i<N;i++){acc+=dens(ro+rd*(t0+(float(i)+j)*dt));}

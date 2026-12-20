@@ -207,7 +207,7 @@ const factory: WorldFactory = (ctx) => {
   const key = new THREE.DirectionalLight(0xffb070, 1.0);
   key.position.set(8, 16, 6);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(1024, 1024);
   Object.assign(key.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, near: 1, far: 50 });
   root.add(key);
   // embers
