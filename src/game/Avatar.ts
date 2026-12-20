@@ -11,9 +11,14 @@ import { HAIRSTYLES, defaultHair, type HairStyle } from './hair';
 import { B, SLOT, SLOTS, bodyGeometry, headCenterY, headRadius, makeSkeleton, styleFlat, styleNeon, type BodyStyle, BODY_STYLES } from './body';
 export type { Outfit, Fit, BodyStyle };
 
-export const EMOTES = ['wave', 'dance', 'laugh', 'heart', 'angry', 'sit'] as const;
+import { iconSprite } from './emoteIcons';
+
+/** Order = wheel order (clockwise from the top) and the 1…0 number keys. */
+export const EMOTES = ['wave', 'dance', 'laugh', 'heart', 'clap', 'cheer', 'shrug', 'bow', 'angry', 'sit'] as const;
 export type Emote = (typeof EMOTES)[number];
-const EMOJI: Record<Emote, string> = { wave: '👋', dance: '💃', laugh: '😂', heart: '❤️', angry: '😠', sit: '🪑' };
+/** How long each emote plays (s). Sitting lasts until you move. */
+const EMOTE_LEN: Record<Emote, number> = { wave: 2.6, dance: 7.5, laugh: 2.8, heart: 3, clap: 3, cheer: 2.6, shrug: 2.2, bow: 2.4, angry: 2.8, sit: 1e9 };
+export const isEmote = (e: string): e is Emote => (EMOTES as readonly string[]).includes(e);
 
 export interface AvatarState {
   speed: number; // 0..1 walk, >1 run
@@ -58,6 +63,7 @@ export class Avatar {
   private phase = 0;
   private time = 0;
   private emoteT = 0;
+  private emoteAge = 0;
   private bubble: THREE.Sprite | null = null;
   private bubbleT = 0;
   private nameTag: THREE.Sprite | null = null;
@@ -174,14 +180,22 @@ export class Avatar {
     this.bubbleT = seconds;
   }
   emote(e: Emote): void {
-    this.state.emote = e;
-    this.emoteT = e === 'sit' ? 1e9 : 2.6;
-    this.say(EMOJI[e], 2.6);
+    this.act(e, EMOTE_LEN[e]);
+    if (this.bubble) { this.root.remove(this.bubble); this.bubble.material.map?.dispose(); this.bubble.material.dispose(); }
+    this.bubble = iconSprite(e);
+    this.bubble.position.y = 2.5;
+    this.root.add(this.bubble);
+    this.bubbleT = Math.min(3, EMOTE_LEN[e]);
+  }
+  /** Seconds the current emote still plays (0 = none). */
+  get emoteLeft(): number {
+    return this.state.emote ? this.emoteT : 0;
   }
   /** Play an emote's body animation without the speech bubble (NPCs). */
-  act(e: Emote, seconds = 2.6): void {
+  act(e: Emote, seconds = EMOTE_LEN[e]): void {
     this.state.emote = e;
     this.emoteT = seconds;
+    this.emoteAge = 0;
   }
   /** World position of a bone by its index in `B` (call after `update`). */
   boneWorld(i: number, out = new THREE.Vector3()): THREE.Vector3 {
@@ -274,6 +288,7 @@ export class Avatar {
     // ---- emotes
     if (s.emote) {
       this.emoteT -= dt;
+      this.emoteAge += dt;
       const t = T;
       switch (s.emote) {
         case 'wave':
@@ -281,7 +296,32 @@ export class Avatar {
           tg[B.head].z = 0.08; tg[B.hips].z = -0.04;
           break;
         case 'dance': {
+          // three moves, 2.5 s each, on the same beat
+          const move = Math.floor(this.emoteAge / 2.5) % 3;
           const d = Math.sin(t * 6.5), e = Math.cos(t * 6.5);
+          if (move === 1) { // disco point: right arm up-diagonal / down-across, hips swing
+            const up = d > 0;
+            hipDy = -Math.abs(d) * 0.05;
+            tg[B.hips].set(0, 0, d * 0.12);
+            tg[B.chest].set(0, d * 0.25, -d * 0.1);
+            tg[B.armR].set(up ? -0.3 : 0.9, 0, up ? 2.7 : -0.25); tg[B.foreR].set(0.05, 0, 0);
+            tg[B.armL].set(0.2, 0, -0.35); tg[B.foreL].x = 1.6;
+            tg[B.thighL].x = Math.max(0, -d) * 0.5; tg[B.shinL].x = -Math.max(0, -d) * 0.8;
+            tg[B.thighR].x = Math.max(0, d) * 0.3; tg[B.shinR].x = -Math.max(0, d) * 0.5;
+            tg[B.head].set(up ? -0.25 : 0.1, d * 0.2, 0);
+            break;
+          }
+          if (move === 2) { // twist: bent knees, hips twist against the chest, arms swing
+            hipDy = -0.09 - Math.abs(e) * 0.03;
+            tg[B.hips].y = d * 0.55;
+            tg[B.chest].y = -d * 0.75; tg[B.spine].x = 0.08;
+            tg[B.thighL].x = tg[B.thighR].x = 0.55; tg[B.shinL].x = tg[B.shinR].x = -0.95;
+            tg[B.footL].x = tg[B.footR].x = 0.35;
+            tg[B.armL].set(0.7, 0, -0.55 - d * 0.3); tg[B.armR].set(0.7, 0, 0.55 - d * 0.3);
+            tg[B.foreL].x = tg[B.foreR].x = 1.3;
+            tg[B.head].set(-0.05, d * 0.3, 0);
+            break;
+          }
           hipDy = -Math.abs(d) * 0.07;
           tg[B.hips].set(0, Math.sin(t * 3.25) * 0.5, d * 0.08);
           tg[B.chest].set(0, -Math.sin(t * 3.25) * 0.3, -d * 0.12);
@@ -295,8 +335,8 @@ export class Avatar {
         case 'laugh': {
           const q = Math.sin(t * 16);
           tg[B.spine].x = 0.12 + q * 0.04; tg[B.head].x = 0.35 + q * 0.08;
-          tg[B.armL].set(0.55, 0, 0.15); tg[B.armR].set(0.55, 0, -0.15);
-          tg[B.foreL].set(1.5, 0, 0.3); tg[B.foreR].set(1.5, 0, -0.3);
+          tg[B.armL].set(0.3 + q * 0.05, 0, -0.12); tg[B.armR].set(0.3 + q * 0.05, 0, 0.12);
+          tg[B.foreL].set(1.6, 0, 0.1); tg[B.foreR].set(1.6, 0, -0.1);
           hipDy = Math.abs(q) * -0.012;
           break;
         }
@@ -312,6 +352,42 @@ export class Avatar {
           tg[B.spine].x = -0.12; tg[B.head].x = -0.15;
           tg[B.thighR].x = q * 0.35; tg[B.shinR].x = -q * 0.3;
           hipDy = -q * 0.015;
+          break;
+        }
+        case 'clap': {
+          const open = (Math.sin(t * 11) + 1) / 2;
+          tg[B.armL].set(1.05, 0, 0.42 - open * 0.42); tg[B.armR].set(1.05, 0, -0.42 + open * 0.42);
+          tg[B.foreL].set(0.95, 0, 0.2); tg[B.foreR].set(0.95, 0, -0.2);
+          tg[B.head].set(-0.08, 0, Math.sin(t * 5.5) * 0.08);
+          hipDy = -open * 0.01;
+          break;
+        }
+        case 'cheer': {
+          const q = Math.abs(Math.sin(t * 7));
+          hipDy = q * 0.14;
+          tg[B.armL].set(-0.15, 0, -2.75 + q * 0.25); tg[B.armR].set(-0.15, 0, 2.75 - q * 0.25);
+          tg[B.foreL].x = tg[B.foreR].x = 0.15 + (1 - q) * 0.35;
+          tg[B.thighL].x = tg[B.thighR].x = (1 - q) * 0.4; tg[B.shinL].x = tg[B.shinR].x = -(1 - q) * 0.6;
+          tg[B.spine].x = -0.15; tg[B.head].x = -0.3;
+          break;
+        }
+        case 'shrug': {
+          const k = Math.min(1, this.emoteAge * 4) * Math.min(1, this.emoteT * 3);
+          tg[B.armL].set(0.45 * k, 0, -0.5 * k - abd); tg[B.armR].set(0.45 * k, 0, 0.5 * k + abd);
+          tg[B.foreL].set(1.35 * k, 0, 0); tg[B.foreR].set(1.35 * k, 0, 0);
+          tg[B.head].set(0.05, 0, 0.22 * k);
+          tg[B.chest].x = -0.05 * k;
+          break;
+        }
+        case 'bow': {
+          // ease down, hold, come back up
+          const a = this.emoteAge, len = a + this.emoteT;
+          const k = Math.min(1, a / 0.55) * Math.min(1, (len - a) / 0.6);
+          const b = k * k * (3 - 2 * k);
+          tg[B.spine].x = -0.42 * b; tg[B.chest].x = -0.22 * b; tg[B.head].x = -0.15 * b;
+          tg[B.armR].set(0.35 * b, 0, -0.3 * b); tg[B.foreR].x = 1.9 * b;
+          tg[B.armL].set(-0.35 * b, 0, -0.2 - abd); tg[B.foreL].x = 0.2;
+          tg[B.thighL].x = tg[B.thighR].x = -0.12 * b;
           break;
         }
         case 'sit':

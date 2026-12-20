@@ -155,3 +155,8 @@ Needs a real playtest: megalodon, korridor, mine and Snake Land balance (tuned w
 
 ## Icons instead of emoji
 `src/ui/icons.ts` (installed first thing in `main.ts`) swaps every known emoji for a drawn SVG icon, both in DOM text (MutationObserver) and in canvas `fillText`. Keep writing emoji in content; for a new one, add an SVG line to `SVG` there, otherwise it shows as the system emoji.
+
+## Emote wheel and emotes
+- `ui/EmoteWheel.ts`: the wheel never releases the pointer lock (old version did, and Chrome refuses a re-lock for ~1 s, so the mouse "broke"). While open, `Input.lookSink` routes mouse/stick deltas to a virtual cursor. Hold G + flick + release, or tap G then aim + click; 1…0 pick directly; right click / Esc / Q cancel. Touch and an unlocked mouse use the real pointer over the wheel.
+- Emotes: `EMOTES` in `game/Avatar.ts` (order = wheel order = number keys), lengths in `EMOTE_LEN`, poses in `Avatar.update`. Dance cycles 3 moves. Icons: `game/emoteIcons.ts` (one SVG path set, used by the wheel and the bubble over the head).
+- First person: `Player.emoteCam()` swings the camera to the front for the emote; it lets go on a step, a mouse look, or when the emote ends.

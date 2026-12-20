@@ -58,6 +58,16 @@ export class Player {
     this.onGround = true;
     this.vel.set(0, 0);
   }
+  /** 0…1 blend of the "look at me" camera that plays an emote in first person. */
+  private ecam = 0;
+  private ecamOn = false;
+  private ecamLook = 0;
+  /** Swing the camera round to the front so a first-person player sees their own emote. */
+  emoteCam(): void {
+    if (this.thirdPerson || this.mount || this.frozen) return;
+    this.ecamOn = true;
+    this.ecamLook = 0;
+  }
   toggleView(): void {
     this.thirdPerson = !this.thirdPerson;
     Save.set('tp', this.thirdPerson);
@@ -81,6 +91,12 @@ export class Player {
     const w = this.world;
     if (!w) return;
     const [lx, ly] = this.input.consumeLook();
+    if (this.ecamOn) { // the emote camera lets go on a deliberate look or step, or when the emote ends
+      this.ecamLook += Math.abs(lx) + Math.abs(ly);
+      const mv = this.input.move;
+      if (this.ecamLook > 60 || Math.hypot(mv.x, mv.y) > 0.1 || this.avatar.emoteLeft <= 0.35 || this.mount || this.frozen || this.thirdPerson) this.ecamOn = false;
+    }
+    this.ecam = THREE.MathUtils.clamp(this.ecam + (this.ecamOn ? dt * 2.2 : -dt * 3), 0, 1);
     if (!this.frozen) {
       this.yaw -= lx * 0.0024;
       this.pitch = THREE.MathUtils.clamp(this.pitch - ly * 0.0024, -1.35, 1.35);
@@ -132,7 +148,7 @@ export class Player {
 
     // avatar
     const a = this.avatar;
-    a.root.visible = this.thirdPerson;
+    a.root.visible = this.thirdPerson || this.ecam > 0.15;
     a.root.position.copy(this.pos);
     a.root.rotation.y = this.yaw;
     a.state.speed = hs / WALK;
@@ -163,7 +179,27 @@ export class Player {
       const b = Math.sin(this.bob) * 0.035 * Math.min(1, hs / WALK);
       cam.position.set(eye.x, eye.y + b, eye.z);
       cam.rotation.set(this.pitch - this.flip, this.yaw, Math.sin(this.bob * 0.5) * 0.004);
+      if (this.ecam > 0) this.blendEmoteCam(eye);
     }
+  }
+
+  private static q = new THREE.Quaternion();
+  private static m = new THREE.Matrix4();
+  /** Camera in front of the player, a little to the side, looking back at the face. */
+  private blendEmoteCam(eye: THREE.Vector3): void {
+    const cam = this.engine.camera;
+    const k = this.ecam * this.ecam * (3 - 2 * this.ecam);
+    const a = this.yaw + 0.45; // in front of the character, a little to its side
+    let dist = 2.5;
+    const col = this.world!.collision;
+    for (let d = 0.6; d <= 2.5; d += 0.2) {
+      if (col.blocked(this.pos.x - Math.sin(a) * d, this.pos.z - Math.cos(a) * d, 10)) { dist = Math.max(0.8, d - 0.3); break; }
+    }
+    const to = new THREE.Vector3(this.pos.x - Math.sin(a) * dist, this.pos.y + 1.45, this.pos.z - Math.cos(a) * dist);
+    const at = new THREE.Vector3(this.pos.x, this.pos.y + 1.15, this.pos.z);
+    const q = Player.q.setFromRotationMatrix(Player.m.lookAt(to, at, cam.up));
+    cam.position.lerpVectors(eye, to, k);
+    cam.quaternion.slerp(q, k);
   }
 
   /** Look direction (unit) for aiming and interaction. */
