@@ -22,6 +22,7 @@ The code is split so a task touches 1–3 files. Start from this map, not from a
 | Records / achievements shown in the menu | `src/game/progress.ts` (one line per entry) |
 | Key bindings | `src/engine/Keys.ts` |
 | Netcode | `src/net/NetSession.ts`, wire format `src/net/protocol.ts` |
+| Login / player account | `src/net/Account.ts` (Supabase Auth), panel `src/ui/account.ts` |
 | Contracts between core and content | `src/game/types.ts` |
 
 Porting status of the classic game and where each old module lives: `docs/PORTING.md`.

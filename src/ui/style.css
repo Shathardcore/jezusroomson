@@ -336,3 +336,21 @@ body.touch #inv { bottom: auto; top: 124px; }
 .chip.set { display: flex; gap: 8px; align-items: center; border-radius: 12px; padding: 8px 10px; text-align: left; }
 .chip.set i { width: 18px; height: 18px; border-radius: 6px; flex: none; }
 @media (max-width: 700px) { .wd-grid { grid-template-columns: 1fr; } .wd-view { width: 220px; height: 290px; } .wd-row { grid-template-columns: 1fr; } }
+/* account panel */
+.acc-provs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.btn.acc-prov { min-width: 0; white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 10px; text-align: center; font-size: 15px; padding: 12px 14px; }
+.btn.acc-prov:hover { transform: translateY(-2px); }
+.acc-or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
+.acc-or::before, .acc-or::after { content: ''; flex: 1; height: 1px; background: var(--stroke); }
+.acc-form { display: grid; gap: 10px; }
+.acc-form .btn { justify-self: start; }
+.acc-msg:empty { display: none; }
+.acc-msg.bad { color: #ff8a9a; }
+.acc-guest { font-size: 12.5px; opacity: .8; }
+.acc-who { display: flex; align-items: center; gap: 14px; }
+.acc-who img, .acc-ava { width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--accent); object-fit: cover; }
+.acc-ava { display: grid; place-items: center; font-weight: 800; font-size: 22px; background: rgba(91,227,168,.15); }
+.acc-who b { display: block; font-size: 20px; }
+.acc-who small { color: var(--muted); }
+@media (max-width: 420px) { .acc-provs { grid-template-columns: 1fr; } }
+.acc .row label { flex: 0 0 auto; }

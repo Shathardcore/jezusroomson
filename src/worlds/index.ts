@@ -16,7 +16,8 @@ export const WORLDS: Record<string, () => Promise<{ default: WorldFactory }>> = 
   epilogue: () => import('./epilogue'),
   island: () => import('./island'),
   pad: () => import('./pad'),
+  backrooms: () => import('./backrooms'),
 };
 
 /** Worlds that exist in the classic game but are not ported yet. */
-export const PLANNED = ['backrooms'] as const;
+export const PLANNED = [] as const;

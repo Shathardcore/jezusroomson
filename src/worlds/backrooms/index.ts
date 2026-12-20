@@ -1,0 +1,516 @@
+/**
+ * Backrooms (classic `backrooms-js`): you slipped through the textures into endless yellow rooms.
+ * Lamp hum, flickering and dying lights, a big eye that creeps closer while you are not looking
+ * (look at it too long or let it reach you → "ОНО ТЕБЯ УВИДЕЛО" and you are thrown back home),
+ * a shadow at the end of a corridor that vanishes when you look, false "exits" that say there is
+ * no exit, crazy arrows and children's drawings that get denser near the real door, footprints to
+ * the door after 75 s. The real door (with a child's drawing) leads back to the room.
+ * A new maze every visit (26×26 cells of 5 m, random walls, made fully connected).
+ */
+import * as THREE from 'three';
+import { Audio } from '@/engine/Audio';
+import { canvasTex, mat } from '@/engine/build';
+import { Collision } from '@/engine/Collision';
+import { Save } from '@/engine/Save';
+import { t } from '@/i18n';
+import type { World, WorldFactory } from '@/game/types';
+
+const N = 26, CS = 5, WH = 3.1, WT = 0.24;
+const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+interface Maze { v: Uint8Array; h: Uint8Array }
+const eW = (M: Maze, x: number, z: number) => M.v[z * (N + 1) + x];
+const sW = (M: Maze, x: number, z: number) => M.h[z * N + x];
+const wallOf = (M: Maze, x: number, z: number, ax: number, az: number) => (ax === -1 ? eW(M, x, z) : ax === 1 ? eW(M, x + 1, z) : az === -1 ? sW(M, x, z) : sW(M, x, z + 1));
+function setWall(M: Maze, x: number, z: number, ax: number, az: number, val: number) {
+  if (ax === -1) M.v[z * (N + 1) + x] = val;
+  else if (ax === 1) M.v[z * (N + 1) + x + 1] = val;
+  else if (az === -1) M.h[z * N + x] = val;
+  else M.h[(z + 1) * N + x] = val;
+}
+function bfs(M: Maze, sx: number, sz: number) {
+  const d = new Int16Array(N * N).fill(-1), q: [number, number][] = [[sx, sz]];
+  d[sz * N + sx] = 0;
+  for (let i = 0; i < q.length; i++) {
+    const [cx, cz] = q[i];
+    for (const [ax, az] of DIRS) {
+      const nx = cx + ax, nz = cz + az;
+      if (nx < 0 || nz < 0 || nx >= N || nz >= N || wallOf(M, cx, cz, ax, az) || d[nz * N + nx] >= 0) continue;
+      d[nz * N + nx] = d[cz * N + cx] + 1;
+      q.push([nx, nz]);
+    }
+  }
+  return d;
+}
+function gen() {
+  const v = new Uint8Array((N + 1) * N), h = new Uint8Array(N * (N + 1));
+  for (let z = 0; z < N; z++) for (let x = 0; x <= N; x++) v[z * (N + 1) + x] = x === 0 || x === N ? 1 : Math.random() < 0.32 ? 1 : 0;
+  for (let z = 0; z <= N; z++) for (let x = 0; x < N; x++) h[z * N + x] = z === 0 || z === N ? 1 : Math.random() < 0.32 ? 1 : 0;
+  const M: Maze = { v, h };
+  const sx = N >> 1, sz = N >> 1;
+  // connectivity: open a wall from every unreachable cell towards a reachable neighbour
+  for (let it = 0; it < 400; it++) {
+    const d = bfs(M, sx, sz);
+    let fixed = false;
+    for (let i = 0; i < N * N && !fixed; i++) {
+      if (d[i] >= 0) continue;
+      const x = i % N, z = (i / N) | 0;
+      for (const [ax, az] of DIRS) {
+        const nx = x + ax, nz = z + az;
+        if (nx < 0 || nz < 0 || nx >= N || nz >= N || d[nz * N + nx] < 0) continue;
+        setWall(M, x, z, ax, az, 0);
+        fixed = true;
+        break;
+      }
+      if (!fixed) { setWall(M, x, z, x < N - 1 ? 1 : -1, 0, 0); fixed = true; }
+    }
+    if (!fixed) break;
+  }
+  const d = bfs(M, sx, sz);
+  let bi = 0;
+  for (let i = 0; i < N * N; i++) if (d[i] > d[bi]) bi = i;
+  const dx = bi % N, dz = (bi / N) | 0;
+  let side = DIRS.find(([ax, az]) => wallOf(M, dx, dz, ax, az));
+  if (!side) { side = [0, -1]; setWall(M, dx, dz, 0, -1, 1); }
+  const door = { x: dx, z: dz, ax: side[0], az: side[1] };
+  const fakes: { x: number; z: number; ax: number; az: number }[] = [];
+  for (let f = 0; f < 7 && fakes.length < 5; f++) {
+    const fx = Math.floor(rnd(1, N - 1)), fz = Math.floor(rnd(1, N - 1));
+    if (Math.abs(fx - sx) + Math.abs(fz - sz) < 3 || (fx === dx && fz === dz)) continue;
+    const s = DIRS.find(([ax, az]) => wallOf(M, fx, fz, ax, az));
+    if (s) fakes.push({ x: fx, z: fz, ax: s[0], az: s[1] });
+  }
+  // the path from start to the door (for arrows and footprints)
+  const path: [number, number][] = [];
+  let cx = dx, cz = dz;
+  while (d[cz * N + cx] > 0) {
+    path.push([cx, cz]);
+    const nb = DIRS.find(([ax, az]) => { const nx = cx + ax, nz = cz + az; return nx >= 0 && nz >= 0 && nx < N && nz < N && !wallOf(M, cx, cz, ax, az) && d[nz * N + nx] === d[cz * N + cx] - 1; });
+    if (!nb) break;
+    cx += nb[0]; cz += nb[1];
+  }
+  path.push([sx, sz]);
+  path.reverse();
+  return { M, start: { x: sx, z: sz }, door, fakes, path, d };
+}
+
+// ---------- textures ----------
+const wallTex = () => canvasTex(256, 256, (x, w, h) => {
+  x.fillStyle = '#c9b45a'; x.fillRect(0, 0, w, h);
+  for (let i = 0; i < w; i += 32) { x.fillStyle = 'rgba(120,100,30,.12)'; x.fillRect(i, 0, 3, h); x.fillStyle = 'rgba(255,240,170,.10)'; x.fillRect(i + 14, 0, 2, h); }
+  x.strokeStyle = 'rgba(110,90,25,.22)'; x.lineWidth = 2;
+  for (let y = 8; y < h; y += 32) for (let i = 0; i < w; i += 32) { x.beginPath(); x.moveTo(i + 4, y + 12); x.lineTo(i + 16, y); x.lineTo(i + 28, y + 12); x.stroke(); }
+  for (let k = 0; k < 2500; k++) { x.fillStyle = `rgba(90,70,20,${rnd(0.02, 0.07)})`; x.fillRect(rnd(0, w), rnd(0, h), 1, 1); }
+  const g = x.createLinearGradient(0, h * 0.82, 0, h); g.addColorStop(0, 'rgba(90,70,20,0)'); g.addColorStop(1, 'rgba(90,70,20,.35)'); x.fillStyle = g; x.fillRect(0, 0, w, h);
+});
+const carpetTex = () => canvasTex(256, 256, (x, w, h) => {
+  x.fillStyle = '#8f7a3e'; x.fillRect(0, 0, w, h);
+  for (let k = 0; k < 9000; k++) { x.fillStyle = `rgba(${Math.random() < 0.5 ? '60,48,18' : '170,150,80'},${rnd(0.05, 0.18)})`; x.fillRect(rnd(0, w), rnd(0, h), 2, 2); }
+  for (let s = 0; s < 5; s++) { const cx = rnd(0, w), cy = rnd(0, h), r = rnd(20, 60), g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, 'rgba(50,40,15,.35)'); g.addColorStop(1, 'rgba(50,40,15,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); }
+});
+const ceilTex = () => canvasTex(256, 256, (x, w, h) => {
+  x.fillStyle = '#d8cfa2'; x.fillRect(0, 0, w, h);
+  x.strokeStyle = 'rgba(90,80,40,.45)'; x.lineWidth = 3;
+  for (let i = 0; i <= w; i += 64) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, h); x.stroke(); x.beginPath(); x.moveTo(0, i); x.lineTo(w, i); x.stroke(); }
+  for (let k = 0; k < 4000; k++) { x.fillStyle = `rgba(80,70,30,${rnd(0.03, 0.1)})`; x.fillRect(rnd(0, w), rnd(0, h), 1, 1); }
+});
+function kidTex(seed: number) {
+  return canvasTex(128, 128, (x, w, h) => {
+    x.fillStyle = '#fbf7ec'; x.fillRect(0, 0, w, h);
+    const sc = (col: string, x0: number, y0: number, ww: number, hh: number, n: number, lw: number) => {
+      x.strokeStyle = col; x.lineWidth = lw; x.lineCap = 'round';
+      for (let i = 0; i < n; i++) { const a = rnd(-0.5, 0.5), cx = x0 + rnd(0, ww), cy = y0 + rnd(0, hh), l = rnd(3, 9); x.beginPath(); x.moveTo(cx - Math.cos(a) * l, cy - Math.sin(a) * l); x.lineTo(cx + Math.cos(a) * l, cy + Math.sin(a) * l); x.stroke(); }
+    };
+    sc('#7cc4f2', 0, 0, w, h * 0.55, 90, 3);
+    x.fillStyle = '#ffd93b'; x.beginPath(); x.arc(w * 0.75, h * 0.22, h * 0.1, 0, 7); x.fill();
+    sc('#7ccf5a', 0, h * 0.72, w, h * 0.28, 80, 3);
+    x.fillStyle = '#ff7a6b'; x.fillRect(w * 0.22, h * 0.45, w * 0.32, h * 0.3);
+    x.fillStyle = '#b5523c'; x.beginPath(); x.moveTo(w * 0.18, h * 0.46); x.lineTo(w * 0.38, h * 0.28); x.lineTo(w * 0.58, h * 0.46); x.fill();
+    x.fillStyle = '#6d4a2a'; x.fillRect(w * 0.34, h * 0.6, w * 0.08, h * 0.15);
+    if (seed % 2) {
+      x.strokeStyle = '#333'; x.lineWidth = 2;
+      x.beginPath(); x.arc(w * 0.7, h * 0.6, h * 0.06, 0, 7); x.stroke();
+      x.beginPath(); x.moveTo(w * 0.7, h * 0.66); x.lineTo(w * 0.7, h * 0.8); x.moveTo(w * 0.62, h * 0.7); x.lineTo(w * 0.78, h * 0.7); x.moveTo(w * 0.7, h * 0.8); x.lineTo(w * 0.64, h * 0.9); x.moveTo(w * 0.7, h * 0.8); x.lineTo(w * 0.76, h * 0.9); x.stroke();
+    }
+  });
+}
+const signTex = (text: string) => canvasTex(256, 96, (x, w, h) => {
+  x.clearRect(0, 0, w, h);
+  x.fillStyle = 'rgba(120,20,10,.85)'; x.font = 'bold 44px "Comic Sans MS", cursive'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.save(); x.translate(w / 2, h / 2); x.rotate(rnd(-0.08, 0.08)); x.fillText(text, 0, 0); x.restore();
+});
+
+const factory: WorldFactory = (ctx) => {
+  const G = gen();
+  const { M } = G;
+  const root = new THREE.Group();
+  const col = new Collision();
+  col.bounds = { x0: 0.3, z0: 0.3, x1: N * CS - 0.3, z1: N * CS - 0.3 };
+
+  // floor + ceiling
+  const fT = carpetTex(); fT.wrapS = fT.wrapT = THREE.RepeatWrapping; fT.repeat.set(N * 2, N * 2);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(N * CS, N * CS), mat(0xffffff, { map: fT, roughness: 1 }, false));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set((N * CS) / 2, 0, (N * CS) / 2);
+  floor.receiveShadow = true;
+  root.add(floor);
+  const cT = ceilTex(); cT.wrapS = cT.wrapT = THREE.RepeatWrapping; cT.repeat.set(N * 2, N * 2);
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(N * CS, N * CS), mat(0xffffff, { map: cT, roughness: 1 }, false));
+  ceil.rotation.x = Math.PI / 2;
+  ceil.position.set((N * CS) / 2, WH, (N * CS) / 2);
+  root.add(ceil);
+
+  // walls (instanced), with collision
+  const segs: { x: number; z: number; rot: boolean }[] = [];
+  for (let z = 0; z < N; z++) for (let x = 0; x <= N; x++) if (eW(M, x, z)) segs.push({ x: x * CS, z: z * CS + CS / 2, rot: true });
+  for (let z = 0; z <= N; z++) for (let x = 0; x < N; x++) if (sW(M, x, z)) segs.push({ x: x * CS + CS / 2, z: z * CS, rot: false });
+  const wT = wallTex(); wT.wrapS = wT.wrapT = THREE.RepeatWrapping; wT.repeat.set(2.5, 1.2);
+  const wallGeo = new THREE.BoxGeometry(CS + WT, WH, WT);
+  const walls = new THREE.InstancedMesh(wallGeo, mat(0xffffff, { map: wT, roughness: 0.95 }, false), segs.length);
+  const o = new THREE.Object3D();
+  segs.forEach((s, i) => {
+    o.position.set(s.x, WH / 2, s.z);
+    o.rotation.set(0, s.rot ? Math.PI / 2 : 0, 0);
+    o.updateMatrix();
+    walls.setMatrixAt(i, o.matrix);
+    const hw = (CS + WT) / 2, ht = WT / 2 + 0.06;
+    if (s.rot) col.add(s.x - ht, s.z - hw, s.x + ht, s.z + hw);
+    else col.add(s.x - hw, s.z - ht, s.x + hw, s.z + ht);
+  });
+  walls.receiveShadow = true;
+  root.add(walls);
+
+  // lamps: two panels per cell, some flicker, areas go dark
+  const lamps: { x: number; z: number; fl: boolean; ph: number; b: number }[] = [];
+  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) for (const k of [0.3, 0.7]) lamps.push({ x: x * CS + CS * k, z: z * CS + CS / 2, fl: Math.random() < 0.08, ph: Math.random() * 9, b: 1 });
+  const lampMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.04, 0.55), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), lamps.length);
+  lamps.forEach((L, i) => { o.position.set(L.x, WH - 0.02, L.z); o.rotation.set(0, 0, 0); o.updateMatrix(); lampMesh.setMatrixAt(i, o.matrix); lampMesh.setColorAt(i, new THREE.Color(1, 1, 0.92)); });
+  root.add(lampMesh);
+  root.add(new THREE.HemisphereLight(0xfff3c0, 0x6a5a20, 0.75));
+  const pl = new THREE.PointLight(0xfff0b8, 14, 16, 1.4);
+  root.add(pl);
+
+  // the real door with a child's drawing on it
+  const cellC = (cx: number, cz: number) => new THREE.Vector3(cx * CS + CS / 2, 0, cz * CS + CS / 2);
+  const onWall = (cx: number, cz: number, ax: number, az: number, inset = 0.14) => {
+    const c = cellC(cx, cz);
+    return { p: new THREE.Vector3(c.x + ax * (CS / 2 - inset), 0, c.z + az * (CS / 2 - inset)), ry: Math.atan2(-ax, -az) };
+  };
+  const D = onWall(G.door.x, G.door.z, G.door.ax, G.door.az);
+  const doorG = new THREE.Group();
+  doorG.position.copy(D.p);
+  doorG.rotation.y = D.ry;
+  root.add(doorG);
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.3, 0.08), mat(0x6a5328, { roughness: 0.8 }));
+  frame.position.y = 1.15;
+  doorG.add(frame);
+  const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.1, 0.1), mat(0x9a7a3e, { roughness: 0.7 }));
+  leaf.position.set(0, 1.05, 0.02);
+  doorG.add(leaf);
+  const pic = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), new THREE.MeshBasicMaterial({ map: kidTex(1) }));
+  pic.position.set(0, 1.35, 0.075);
+  doorG.add(pic);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), mat(0xd8c070, { metalness: 0.8, roughness: 0.3 }));
+  knob.position.set(0.4, 1.0, 0.1);
+  doorG.add(knob);
+
+  // false exits: same door, no drawing; using one writes "ВЫХОДА НЕТ" and calls the eye
+  const fakeDoors = G.fakes.map((f) => {
+    const P = onWall(f.x, f.z, f.ax, f.az);
+    const g = new THREE.Group();
+    g.position.copy(P.p);
+    g.rotation.y = P.ry;
+    const lf = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.1, 0.1), mat(0x8a6e38, { roughness: 0.75 }));
+    lf.position.y = 1.05;
+    g.add(lf);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.45), new THREE.MeshBasicMaterial({ map: signTex(t('br.exit')), transparent: true }));
+    sign.position.set(0, 2.45, 0.06);
+    g.add(sign);
+    root.add(g);
+    return { g, sign, at: P.p, used: false };
+  });
+
+  // drawings on walls (denser near the door) and arrows along the path
+  const kidMats = [0, 1, 2, 3].map((i) => new THREE.MeshBasicMaterial({ map: kidTex(i) }));
+  const arrowMat = new THREE.MeshBasicMaterial({ map: signTex('→'), transparent: true, depthWrite: false });
+  for (let i = 0; i < 70; i++) {
+    const cx = (Math.random() * N) | 0, cz = (Math.random() * N) | 0;
+    const near = Math.hypot(cx - G.door.x, cz - G.door.z);
+    if (Math.random() > 1.4 - near / 14) continue;
+    const s = DIRS.find(([ax, az]) => wallOf(M, cx, cz, ax, az));
+    if (!s) continue;
+    const P = onWall(cx, cz, s[0], s[1], WT / 2 + 0.13);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.55), kidMats[i % 4]);
+    m.position.set(P.p.x + Math.cos(P.ry) * rnd(-1.2, 1.2), rnd(0.6, 1.3), P.p.z - Math.sin(P.ry) * rnd(-1.2, 1.2));
+    m.rotation.y = P.ry;
+    root.add(m);
+  }
+  for (let i = 1; i < G.path.length - 1; i++) {
+    if (i % 2 && Math.random() < 0.6) continue;
+    const [cx, cz] = G.path[i], [nx, nz] = G.path[i + 1];
+    const dir = [nx - cx, nz - cz];
+    // pick a wall of this cell that is beside the walking direction
+    const s = DIRS.find(([ax, az]) => (ax !== 0) !== (dir[0] !== 0) && wallOf(M, cx, cz, ax, az));
+    if (!s) continue;
+    const P = onWall(cx, cz, s[0], s[1], WT / 2 + 0.13);
+    const a = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.34), arrowMat);
+    a.position.set(P.p.x, rnd(0.9, 1.6), P.p.z);
+    a.rotation.y = P.ry;
+    // arrow texture points +x of the plane; flip it when the path goes the other way
+    const right = new THREE.Vector3(Math.cos(P.ry), 0, -Math.sin(P.ry));
+    if (right.x * dir[0] + right.z * dir[1] < 0) a.rotation.y += Math.PI;
+    a.rotation.z = rnd(-0.12, 0.12);
+    root.add(a);
+  }
+  // footprints to the door (appear after 75 s)
+  const prints = new THREE.Group();
+  prints.visible = false;
+  const printM = new THREE.MeshBasicMaterial({ color: 0x3a2a10, transparent: true, opacity: 0.55, depthWrite: false });
+  const printG = new THREE.CircleGeometry(0.09, 8);
+  for (let i = 0; i < G.path.length - 1; i++) {
+    const a = cellC(...G.path[i]), b = cellC(...G.path[i + 1]);
+    for (let k = 0; k < 6; k++) {
+      const p = a.clone().lerp(b, k / 6), side = k % 2 ? 0.14 : -0.14, ang = Math.atan2(b.x - a.x, b.z - a.z);
+      const m = new THREE.Mesh(printG, printM);
+      m.rotation.x = -Math.PI / 2;
+      m.scale.set(0.7, 1.4, 1);
+      m.position.set(p.x + Math.cos(ang) * side, 0.012, p.z - Math.sin(ang) * side);
+      prints.add(m);
+    }
+  }
+  root.add(prints);
+
+  // the eye
+  const eye = new THREE.Group();
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.9, 32, 24), new THREE.MeshStandardMaterial({ color: 0xf4ecdc, roughness: 0.35, emissive: 0x331a10, emissiveIntensity: 0.3 }));
+  eye.add(ball);
+  const iris = new THREE.Mesh(new THREE.SphereGeometry(0.905, 32, 16, 0, Math.PI * 2, 0, 0.42), new THREE.MeshStandardMaterial({ color: 0x5a7a3a, roughness: 0.4 }));
+  iris.rotation.x = Math.PI / 2;
+  eye.add(iris);
+  const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.91, 24, 12, 0, Math.PI * 2, 0, 0.2), new THREE.MeshBasicMaterial({ color: 0x050302 }));
+  pupil.rotation.x = Math.PI / 2;
+  eye.add(pupil);
+  const lidM = new THREE.MeshStandardMaterial({ color: 0x8a5a40, roughness: 0.8, side: THREE.DoubleSide });
+  const lids = [0, 1].map((i) => {
+    const l = new THREE.Mesh(new THREE.SphereGeometry(0.95, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), lidM);
+    const pv = new THREE.Group();
+    pv.add(l);
+    if (i) l.rotation.x = Math.PI;
+    eye.add(pv);
+    return pv;
+  });
+  const socket = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.6, 32), new THREE.MeshBasicMaterial({ color: 0x1a0c04, transparent: true, opacity: 0.55, depthWrite: false }));
+  socket.position.z = -0.1;
+  eye.add(socket);
+  eye.visible = false;
+  root.add(eye);
+  const eyeGlow = new THREE.PointLight(0xff3a2a, 0, 8);
+  root.add(eyeGlow);
+  // the shadow figure
+  const shadowM = new THREE.MeshBasicMaterial({ color: 0x0a0804, transparent: true, opacity: 0.88 });
+  const shadow = new THREE.Group();
+  const sb = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 1.1, 4, 10), shadowM);
+  sb.position.y = 0.85;
+  const sh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), shadowM);
+  sh.position.y = 1.75;
+  shadow.add(sb, sh);
+  shadow.visible = false;
+  root.add(shadow);
+
+  // ---------- overlay: fear vignette + caption ----------
+  const fear = document.createElement('div');
+  fear.style.cssText = 'position:fixed;inset:0;pointer-events:none;opacity:0;z-index:20;background:radial-gradient(ellipse at 50% 50%,transparent 20%,rgba(120,0,0,.75) 100%);transition:opacity .3s';
+  const cap = document.createElement('div');
+  cap.style.cssText = 'position:fixed;left:50%;top:44%;transform:translate(-50%,-50%);font:700 15px "Bricolage Grotesque",system-ui;letter-spacing:.3em;color:rgba(40,30,5,.85);text-transform:uppercase;opacity:0;transition:opacity 1.2s;pointer-events:none;z-index:21';
+  cap.textContent = t('br.level');
+  document.body.append(fear, cap);
+  setTimeout(() => (cap.style.opacity = '1'), 600);
+  setTimeout(() => (cap.style.opacity = '0'), 3800);
+
+  // ---------- audio: lamp hum ----------
+  const A = Audio.ctx;
+  let hum: { g: GainNode; o: OscillatorNode[] } | null = null;
+  if (A) {
+    const g = A.createGain();
+    g.gain.value = 0.0001;
+    g.gain.exponentialRampToValueAtTime(0.03 * Save.get('vol', 0.8), A.currentTime + 2);
+    g.connect(A.destination);
+    const os = [60, 120, 180.5].map((f, i) => { const os = A.createOscillator(); os.type = i ? 'sawtooth' : 'sine'; os.frequency.value = f; const og = A.createGain(); og.gain.value = i ? 0.08 : 0.5; os.connect(og).connect(g); os.start(); return os; });
+    hum = { g, o: os };
+  }
+  const eyeSnd = () => {
+    if (!A) return;
+    const n = A.currentTime, g = A.createGain();
+    g.gain.setValueAtTime(0.0001, n);
+    g.gain.exponentialRampToValueAtTime(0.09, n + 1.2);
+    g.gain.exponentialRampToValueAtTime(0.0001, n + 3.4);
+    g.connect(A.destination);
+    [55, 58.3, 82.4].forEach((f, i) => { const os = A.createOscillator(); os.type = i === 2 ? 'triangle' : 'sine'; os.frequency.setValueAtTime(f, n); os.frequency.linearRampToValueAtTime(f * (i === 1 ? 0.97 : 1.02), n + 3.4); os.connect(g); os.start(n); os.stop(n + 3.5); });
+  };
+  const scream = () => {
+    if (!A) return;
+    const n = A.currentTime;
+    [220, 233, 311, 466].forEach((f) => { const os = A.createOscillator(), g = A.createGain(); os.type = 'sawtooth'; os.frequency.setValueAtTime(f, n); os.frequency.exponentialRampToValueAtTime(f * 0.45, n + 1.3); g.gain.setValueAtTime(0.08, n); g.gain.exponentialRampToValueAtTime(0.0001, n + 1.4); os.connect(g).connect(A.destination); os.start(n); os.stop(n + 1.45); });
+  };
+  const beat = () => { ctx.sfx('thud'); setTimeout(() => ctx.sfx('kick'), 180); };
+
+  // ---------- logic ----------
+  const hitWall = (x: number, z: number) => col.blocked(x, z, 1);
+  const los = (ax: number, az: number, bx: number, bz: number) => {
+    const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 0.4);
+    for (let i = 1; i < n; i++) if (hitWall(ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n)) return false;
+    return true;
+  };
+  const cam = ctx.engine.camera, fw = new THREE.Vector3(), tv = new THREE.Vector3();
+  const ES = { t: 0, next: 7, watch: 0, blink: 3, life: 0, seen: false };
+  let T = 0, dark = 0, shadowT = rnd(20, 35), dying = -1, leaving = -1, stepT = 0;
+  const placeEye = () => {
+    const p = ctx.player.pos;
+    for (let k = 0; k < 40; k++) {
+      const a = ctx.player.yaw + rnd(-0.5, 0.5) + (Math.random() < 0.3 ? Math.PI : 0), r = rnd(12, 30);
+      let x = p.x - Math.sin(a) * r, z = p.z - Math.cos(a) * r;
+      const cx = Math.floor(x / CS), cz = Math.floor(z / CS);
+      if (cx < 0 || cz < 0 || cx >= N || cz >= N) continue;
+      x = cx * CS + CS / 2; z = cz * CS + CS / 2;
+      if (los(p.x, p.z, x, z)) { eye.position.set(x, 1.7, z); eye.visible = true; return true; }
+    }
+    return false;
+  };
+  const die = () => {
+    if (dying >= 0) return;
+    dying = 0;
+    cam.getWorldDirection(fw);
+    eye.visible = true;
+    eye.position.copy(cam.position).addScaledVector(fw, 1.5);
+    eye.lookAt(cam.position);
+    lids[0].rotation.x = -1.1; lids[1].rotation.x = 1.2;
+    pupil.scale.set(0.5, 0.5, 1);
+    fear.style.transition = 'opacity .05s';
+    fear.style.opacity = '1';
+    scream();
+    beat();
+    ctx.player.frozen = true;
+    Save.set('br.eye', true);
+  };
+  const black = document.createElement('div');
+  black.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;transition:opacity .5s;z-index:99;pointer-events:none;display:flex;align-items:center;justify-content:center;color:#a01010;font:700 34px serif;letter-spacing:.2em';
+  black.textContent = t('br.seen');
+  document.body.append(black);
+  const goHome = (door: boolean) => {
+    if (door) { ctx.flag('br.door', true); ctx.hud.toast(t('br.out'), true, 4500); }
+    ctx.goTo('room', { x: 3.2, z: 1.4, yaw: Math.PI / 2 });
+  };
+
+  const sp = cellC(G.start.x, G.start.z);
+  const world: World = {
+    id: 'backrooms',
+    root,
+    collision: col,
+    spawn: { x: sp.x, z: sp.z, yaw: Math.random() * 6.28, y: 4.5 },
+    env: { background: 0x1a1608, fog: { color: 0x8f7d3a, density: 0.055 }, envIntensity: 0.2, grade: 'backrooms' },
+    music: null,
+    ceiling: 1.2,
+    interactables: [
+      { id: 'brDoor', label: 'br.door', at: D.p.clone().setY(1.1), radius: 1.9, use: () => { ctx.sfx('door'); leaving = 0; } },
+      ...fakeDoors.map((f, i) => ({
+        id: 'brFake' + i, label: 'br.door' as const, at: f.at.clone().setY(1.1), radius: 1.9, enabled: () => !f.used,
+        use: () => { f.used = true; f.sign.material = new THREE.MeshBasicMaterial({ map: signTex(t('br.noExit')), transparent: true }); ctx.sfx('bad'); ES.next = Math.min(ES.next, ES.t + 1); },
+      })),
+    ],
+    update(dt, time) {
+      T += dt;
+      const p = ctx.player.pos;
+      pl.position.set(p.x, 2.6, p.z);
+      // lamps: flicker + dark patches around you after a scare
+      dark = Math.max(0, dark - dt * 0.6);
+      let dirty = false;
+      for (let i = 0; i < lamps.length; i++) {
+        const L = lamps[i];
+        if (Math.abs(L.x - p.x) > 30 || Math.abs(L.z - p.z) > 30) continue;
+        let tg = L.fl ? (Math.sin(time * 23 + L.ph) + Math.sin(time * 7.1 + L.ph * 2) > 1.2 ? 0.2 : 1) : 1;
+        if (dark > 0 && Math.hypot(L.x - p.x, L.z - p.z) < dark) tg = 0.05;
+        if (Math.abs(tg - L.b) > 0.02) { L.b = tg; lampMesh.setColorAt(i, new THREE.Color(L.b, L.b, L.b * 0.92)); dirty = true; }
+      }
+      if (dirty) lampMesh.instanceColor!.needsUpdate = true;
+      pl.intensity += ((dark > 2 ? 3 : 14) - pl.intensity) * Math.min(1, dt * 4);
+      if (hum && A) hum.o[1].frequency.value = 120 + Math.sin(time * 0.7) * 0.6;
+      // soft footsteps on the carpet
+      const mv = ctx.input.move;
+      if ((mv.x || mv.y) && ctx.player.onGround && (stepT -= dt) <= 0) { stepT = ctx.input.run ? 0.3 : 0.45; ctx.sfx('step'); }
+      prints.visible = T > 75;
+      if (leaving >= 0) {
+        leaving += dt;
+        fear.style.background = '#fff';
+        fear.style.opacity = String(Math.min(1, leaving));
+        if (leaving > 1.1 && leaving < 50) { leaving = 99; goHome(true); }
+        return;
+      }
+      if (dying >= 0) {
+        dying += dt;
+        if (dying > 0.9) black.style.opacity = '1';
+        if (dying > 2.3 && dying < 50) { dying = 99; goHome(false); }
+        return;
+      }
+      // the eye: appears in sight, creeps closer while unwatched, punishes staring
+      ES.t += dt;
+      cam.getWorldDirection(fw);
+      if (!eye.visible) {
+        eyeGlow.intensity = 0;
+        if (ES.t > ES.next) { ES.t = 0; if (placeEye()) { ES.life = rnd(9, 16); ES.watch = 0; eyeSnd(); } else ES.next = 3; }
+      } else {
+        eye.lookAt(cam.position);
+        ES.life -= dt;
+        const ed = eye.position.distanceTo(cam.position);
+        tv.copy(eye.position).sub(cam.position).normalize();
+        const vis = los(p.x, p.z, eye.position.x, eye.position.z), watching = vis && fw.dot(tv) > 0.9;
+        ES.watch = watching ? ES.watch + dt : Math.max(0, ES.watch - dt * 0.5);
+        if (watching && !ES.seen) { ES.seen = true; beat(); }
+        ES.blink -= dt;
+        const bl = ES.blink < 0 && ES.blink > -0.18 ? 1 : 0;
+        if (ES.blink < -0.18) ES.blink = rnd(2.5, 6);
+        const op = (1 - bl) * (0.62 + 0.35 * Math.min(1, ES.watch / 2.2));
+        lids[0].rotation.x = -op; lids[1].rotation.x = op * 1.1;
+        const ps = watching ? 0.55 : 1;
+        pupil.scale.x += (ps - pupil.scale.x) * Math.min(1, dt * 3);
+        pupil.scale.y = pupil.scale.x;
+        eyeGlow.position.copy(eye.position).addScaledVector(tv, -1.6);
+        eyeGlow.intensity = 2 + 5 * Math.min(1, ES.watch / 2.2);
+        if (!watching && vis && ed > 1) { eye.position.addScaledVector(tv, -dt * Math.min(1.3, 0.5 + T / 220)); eye.position.y = 1.7; }
+        if (ed < 2.6 || (ES.watch > 2.2 && ed < 5.2)) die();
+        else if (ES.watch > 2.2) {
+          // stared too long: it blinks away, the lights die around you
+          ES.watch = 0;
+          dark = 14;
+          eye.position.addScaledVector(tv, Math.min(ed - 3, 8));
+          beat(); setTimeout(beat, 600);
+          fear.style.opacity = '0.9';
+          setTimeout(() => (fear.style.opacity = '0'), 300);
+        }
+        if (dying < 0) fear.style.opacity = String(Math.min(0.95, (ES.watch / 2.2) * 0.95));
+        if (ES.life <= 0 || (!vis && ed > 34)) { eye.visible = false; ES.t = 0; ES.next = rnd(6, 14); fear.style.opacity = '0'; }
+      }
+      // the shadow at the end of the corridor
+      if ((shadowT -= dt) <= 0 && !shadow.visible) {
+        shadowT = rnd(25, 45);
+        for (let k = 0; k < 20; k++) {
+          const a = ctx.player.yaw + rnd(-0.4, 0.4), r = rnd(14, 24), x = p.x - Math.sin(a) * r, z = p.z - Math.cos(a) * r;
+          if (los(p.x, p.z, x, z) && !hitWall(x, z)) { shadow.position.set(x, 0, z); shadow.visible = true; ctx.sfx('thud'); break; }
+        }
+      }
+      if (shadow.visible) {
+        shadow.lookAt(cam.position.x, 0, cam.position.z);
+        tv.set(shadow.position.x, 1.2, shadow.position.z).sub(cam.position).normalize();
+        if (fw.dot(tv) > 0.97 || shadow.position.distanceTo(cam.position) < 6) { shadow.visible = false; dark = Math.max(dark, 4); }
+      }
+    },
+    dispose() {
+      if (hum && A) { hum.g.gain.setTargetAtTime(0, A.currentTime, 0.1); hum.o.forEach((x) => x.stop(A.currentTime + 0.5)); }
+      fear.remove(); cap.remove();
+      setTimeout(() => { black.style.transition = 'opacity 1.2s'; black.style.opacity = '0'; setTimeout(() => black.remove(), 1300); }, 300);
+      ctx.player.frozen = false;
+    },
+  };
+  return world;
+};
+export default factory;

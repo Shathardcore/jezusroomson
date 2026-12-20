@@ -53,7 +53,7 @@ Remaster: https://shathardcore.github.io/jezusroomson/ (`main` → GitHub Pages 
   - Login is optional: Steam (Supabase edge fn `steam-auth`), Google, and email+password with "Confirm email" ON.
   - Guests keep local-only progress.
   - Do NOT import classic progress.
-  - Supabase ref is `keatnvvybupiauqysouj`. The user was asked to add redirect `https://shathardcore.github.io/jezusroomson/**`; this is unconfirmed.
+  - Supabase ref is `keatnvvybupiauqysouj` (project «komnata-records», shared with the classic). Redirect URLs already contain `https://shathardcore.github.io/jezusroomson/**` (checked 2026-12-20).
 - **Character:** the user picked the big-head cartoon look (style `soft`; reference was a stylised CG cartoon, keep it our own). ONE appearance slider (male↔female body). No "self-identity" slider (rejected).
 - **Honey** is always a negative effect in-game.
 - **Cars:** others join only by walking up and pressing "sit as passenger", never automatically. Pets ride along with their owner.
@@ -71,6 +71,7 @@ Done:
 - Menu: «Рекорды и достижения» (two tabs; megalodon/korridor get a ▶ Play button once unlocked) and rebindable controls (`engine/Keys.ts`, saved as `jr3.keys`). Registry for both screens: `game/progress.ts`. Dimmed menu panels are now centered cards (they used to stretch full height).
 - Mini-games: 21 and «Чаепитие» (attic), «Желудок мегалодона» (island THE END), «Которидор» (pool glass + hammer).
 - The cat-gates leftover was removed.
+- Accounts: Steam / Google / email login (block 5).
 
 Needs a real playtest: megalodon and korridor balance (both were tuned with bots), and MP for 21, tea and the versus modes.
 
@@ -78,15 +79,23 @@ Needs a real playtest: megalodon and korridor balance (both were tuned with bots
 1. **Mini-games**
    - **Шахта** (classic `mine` 11495–11847): steady cart (no wobble), mobs that don't kill instantly, power-ups that change the weapon type, keep the pretty locations, record + MP mode.
    - **Змеиный край** (`snk-js` 12902–13351) and **Большая змейка** (`bsn-js` 13352–13526): port both, with records and MP. In the classic their unlocks came from the PC snake.
-2. **Classic story leftovers:**
-   - Rhythm game with cassettes and the original songs.
-   - NG+ cycles.
-   - Padded cell and true ending.
-   - Backrooms and god mode.
-   - See PORTING.md for line ranges.
+2. ~~**Classic story leftovers**~~ done 2026-12-20:
+   - **Rhythm game** (`minigames/rhythm/`): room speaker, 25 original songs (`songs.ts`, verbatim), lanes D F J K, modes normal/×1.3/×1.7, auto-restart, versus via shared `rh.race`. Record `rec.rh`. Songs 0–8 open with 1+ cassette, the rest by points (sum of bests + cassettes×25000). Rank A/S → `ach.simon10`.
+   - **Golden cassettes** (`game/tapes.ts`, Save `tapes`): room shelf, Nether peak, city (-60,-120), flight (sky, from dragon), pool rack, island beach, table (flawless shells), attic (3 wins at 21).
+   - **NG+** (`game/cycle.ts`, Save `ng`/`ngOn`): each dog wake = depth+1. Grey cat on the epilogue bed (or island «again») starts the next cycle: quest flags reset, cycle II = sepia+film (`grade.cycle`) + ruined room (`worlds/room/ruin.ts`), cycle III = mirror world (flipped picture + mirrored controls). Mini-games get harder per level (shells, city timer, flight rings). Third wake → `pad`.
+   - **Padded cell + true ending** (`worlds/pad`): dance → collapse → void → dawn in the room with cats, card, `ach.truend`; «В меню» resets the cycle.
+   - **Backrooms** (`worlds/backrooms`): enter by walking into a room corner for 2.5 s or the city glitch tile. Random connected maze, one real door (kid drawing), fake exits, Eye (look >2.2 s or touch → back to the room).
+   - **Keeper mode** (`game/keeper.ts`, key K, Save `god`/`godOn`): green crystal in the Nether grants it, red one toggles. Top-down dollhouse camera (walls/ceiling near camera hidden), click → bubble with nearby actions, the hero walks there and uses it.
+   - Needs the user's playtest: rhythm difficulty, backrooms Eye timing, keeper camera feel.
 3. **Menu:** done. Leftovers: help texts with hard-coded keys (`ci.drive`, `t21.help`, `tea.help`, mini-game hints) still name the default keys; only the «E — …» use prompt follows the binding (`bindName()`). New mini-games (mine, snakes, rhythm) must add their record and achievements to `game/progress.ts`.
 4. ~~**Audio**~~ done 2026-12-20: classic generative music ported (`engine/Music.ts`, moods room/city/night/nether/flight/island/fight, `music` slider in settings); SFX are CC0 recordings (Kenney + Wyzowl, `public/sfx`, credits in `public/sfx/CREDITS.md`) played by `engine/Samples.ts`, preloaded per world, procedural fallback while loading. Still procedural: meow, horn, roar (no good CC0 recording yet). Later blocks: car engine loop + tyre sounds (city), rug = carpet footsteps (`Audio.surface`), new mini-games set `music: 'fight'` or `null`.
-5. **Accounts:** Steam, Google and email login through Supabase Auth. Check `steam-auth` against the new origin.
+5. ~~**Accounts:**~~ done 2026-12-20. How it works:
+   - `net/supabase.ts` is the one shared Supabase client (auth + realtime), loaded lazily. `net/Account.ts` wraps auth: `Account.user` (`Profile`: id, provider, name, avatar, email, steamId, meta), `on()`, `signIn('steam'|'google')`, email sign-up/in, resend, password reset, `setName()` (stored in `user_metadata.nick`), `token()`, `client()`.
+   - Every flow comes back to `origin + pathname` with tokens in the #hash; `Account.init()` (called in `main.ts`) parses it and calls `setSession`. supabase-js is not downloaded for guests without a stored session.
+   - UI: `ui/account.ts` (menu button «Аккаунт», becomes «👤 nick» when signed in). Texts `acc.*`.
+   - Steam: source of the deployed function is versioned in `supabase/functions/steam-auth/index.ts`; its `ALLOWED` list must contain the remaster address (the deployed one originally allowed only `/komnata/`). It ends with a magic link, so it also needs the Redirect URL.
+   - Supabase's built-in mailer sends only a few mails per hour. If sign-ups grow, set custom SMTP in Auth → Emails.
+   - For the economy: key every table on `auth.uid()`, use `Account.client()` (it carries the player's JWT) for RPCs, keep balances server-side. Presence `PeerInfo` is still self-declared (no account id yet); add a server-verified id when wagers come.
 6. **Character:** DONE (2026-12-20). Left: a clothes shop in the city (economy block) that sells new pieces/colours.
    - `game/body.ts`: one skinned mesh, 19 bones, vertical lofts with smooth joint weights; garments are material groups + inflated bands / flared shells built into the same geometry (cached per style, body 5%-step, hair, top/bottom/shoe kinds). Styles `facet`/`sculpt` are the rejected alternatives, kept only as code paths.
    - `game/hair.ts` (8 hairstyles), `game/wear.ts` (hats + accessories, rigid on head/neck bones), `game/outfits.ts` (`Fit` = separate top/bottom/shoes/hat/accessory with colours; old outfits are presets whose unlock frees their pieces).

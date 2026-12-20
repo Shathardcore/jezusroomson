@@ -20,9 +20,11 @@ import { Player } from './Player';
 import { ITEMS, Items } from './items';
 import type { Interactable, Minigame, World, WorldContext } from './types';
 import { applyCycle } from './cycle';
+import { Keeper, setKeeper } from './keeper';
 
 export class Game {
   readonly player: Player;
+  private readonly keeper: Keeper;
   readonly ctx: WorldContext;
   world: World | null = null;
   private minigame: Minigame | null = null;
@@ -35,6 +37,7 @@ export class Game {
 
   constructor(readonly engine: Engine, readonly input: Input, readonly hud: Hud, readonly net: NetSession) {
     this.player = new Player(engine, input);
+    this.keeper = setKeeper(new Keeper(engine, input, this.player, hud));
     Music.resolve = () => this.musicMood();
     const sfx = (n: SfxName) => Audio.sfx(n);
     this.ctx = {
@@ -199,7 +202,9 @@ export class Game {
     if (!this.world) return;
     if (!this.running) { this.world.ambient?.(dt, time); return; }
     this.input.pollGamepad(dt);
+    const kp = this.keeper.active(this.world, !!this.minigame || this.overlay);
     if (!this.world.customControl) this.player.update(dt);
+    if (kp) this.keeper.update(dt);
     this.world.update?.(dt, time);
     this.minigame?.update?.(dt);
     this.focus = this.findFocus();

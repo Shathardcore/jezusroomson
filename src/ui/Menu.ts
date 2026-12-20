@@ -7,6 +7,8 @@ import { BINDS, RESERVED, bindName, captureNextKey, keyName, resetBinds, setBind
 import { Save } from '@/engine/Save';
 import { OUTFITS } from '@/game/outfits';
 import { ACHIEVEMENTS, RECORDS, achieved } from '@/game/progress';
+import { Account } from '@/net/Account';
+import { accountPanel } from './account';
 import { makeLogo } from './logo';
 import { wardrobePanel } from './Wardrobe';
 import { DEFAULT_LOOK, lookToStr } from '@/game/Avatar';
@@ -26,7 +28,7 @@ export interface MenuHandlers {
 }
 
 type El = HTMLElement;
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {}, ...kids: (El | string)[]): HTMLElementTagNameMap[K] {
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {}, ...kids: (El | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   const { class: cls, ...rest } = props;
   if (cls) e.className = cls;
@@ -34,14 +36,23 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEle
   e.append(...kids);
   return e;
 }
-const btn = (key: Key, onclick: () => void, cls = '') =>
+export const btn = (key: Key, onclick: () => void, cls = '') =>
   h('button', { class: 'btn ' + cls, onclick: () => { Audio.unlock(); Audio.sfx('ui'); onclick(); } }, t(key));
 
 export class Menu {
   private root = document.getElementById('ui')!;
   open = false;
 
-  constructor(private engine: Engine, private input: Input, private on: MenuHandlers) {}
+  /** Which screen is up, so sign-in changes can refresh it. */
+  private cur: '' | 'main' | 'acc' = '';
+
+  constructor(private engine: Engine, private input: Input, private on: MenuHandlers) {
+    Account.on(() => {
+      if (!this.open) return;
+      if (this.cur === 'main') this.main();
+      else if (this.cur === 'acc') this.account(this.accBack);
+    });
+  }
 
   private show(el: El, dim = false): void {
     // dimmed screens wrap the panel so it stays a centered card (adding .screen to the panel itself stretched it full-height)
@@ -49,6 +60,7 @@ export class Menu {
     else el.classList.add('screen');
     this.root.replaceChildren(el);
     this.open = true;
+    this.cur = '';
   }
   close(): void {
     this.root.replaceChildren();
@@ -64,11 +76,27 @@ export class Menu {
       btn('menu.progress', () => this.progress(() => this.main())),
       btn('menu.settings', () => this.settings(() => this.main())),
       btn('menu.controls', () => this.controls(() => this.main())),
+      this.accountBtn(() => this.main()),
       h('a', { class: 'btn ghost', href: CLASSIC_URL, target: '_blank', rel: 'noopener' }, t('menu.classic')),
     );
     const logo = h('h1', { class: 'logo-wrap' }, makeLogo());
     this.show(h('div', {}, logo, h('p', { class: 'tag' }, t('title.tag')), col));
+    this.cur = 'main';
     if (invite) this.lobby(invite);
+  }
+
+  /** «Аккаунт» / «👤 name» button; the label follows sign-in state. */
+  private accountBtn(back: () => void): El {
+    const b = btn('menu.account', () => this.account(back), 'acc-btn');
+    if (Account.user) b.textContent = '👤 ' + Account.user.name;
+    return b;
+  }
+
+  private accBack = () => this.main();
+  account(back: () => void = () => this.main()): void {
+    this.accBack = back;
+    this.show(accountPanel(() => this.account(back), back), true);
+    this.cur = 'acc';
   }
 
   lobby(code = ''): void {

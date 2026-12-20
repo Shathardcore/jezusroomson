@@ -70,7 +70,7 @@ const factory: WorldFactory = (ctx) => {
 
   // ---- mini-games ----
   // ---- rhythm game at the speaker: pads flash per lane, the sub pumps, notes fly out ----
-  let rhBeat = -1;
+  let rhBeat = -1, brPush = 0;
   const notes = noteSprites(R.root);
   const rhHooks = {
     lane: (l: number) => { (R.pads[l].material as THREE.MeshStandardMaterial).emissiveIntensity = 2.4; },
@@ -230,6 +230,11 @@ const factory: WorldFactory = (ctx) => {
     R.doorPivot.rotation.y = doorA;
     // bouncy bed: landing on it launches you
     const p = ctx.player;
+    // classic secret: keep pushing into a room corner and you slip through the textures
+    const mvIn = ctx.input.move;
+    if ((mvIn.x || mvIn.y) && Math.abs(p.pos.x) > 3.3 && p.pos.x < 3.95 && Math.abs(p.pos.z) > 2.3) {
+      if ((brPush += dt) > 2.5) { brPush = -99; ctx.sfx('whoosh'); ctx.goTo('backrooms'); }
+    } else brPush = Math.max(0, brPush - dt * 2);
     const B = R.bedBox;
     const onBed = p.pos.x > B.x0 && p.pos.x < B.x1 && p.pos.z > B.z0 && p.pos.z < B.z1;
     if (onBed && !p.onGround && p.vy < -2 && p.pos.y < 0.65) {
