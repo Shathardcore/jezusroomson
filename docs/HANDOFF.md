@@ -53,7 +53,7 @@ Remaster: https://shathardcore.github.io/jezusroomson/ (`main` → GitHub Pages 
   - Login is optional: Steam (Supabase edge fn `steam-auth`), Google, and email+password with "Confirm email" ON.
   - Guests keep local-only progress.
   - Do NOT import classic progress.
-  - Supabase ref is `keatnvvybupiauqysouj`. The user was asked to add redirect `https://shathardcore.github.io/jezusroomson/**`; this is unconfirmed.
+  - Supabase ref is `keatnvvybupiauqysouj` (project «komnata-records», shared with the classic). Redirect URLs already contain `https://shathardcore.github.io/jezusroomson/**` (checked 2026-12-20).
 - **Character:** replace the model FIRST and show 2–3 looks. Then add ONE appearance slider (male↔female body). No "self-identity" slider (rejected). Make clothes only for the new model.
 - **Honey** is always a negative effect in-game.
 - **Cars:** others join only by walking up and pressing "sit as passenger", never automatically. Pets ride along with their owner.
@@ -71,6 +71,7 @@ Done:
 - Menu: «Рекорды и достижения» (two tabs; megalodon/korridor get a ▶ Play button once unlocked) and rebindable controls (`engine/Keys.ts`, saved as `jr3.keys`). Registry for both screens: `game/progress.ts`. Dimmed menu panels are now centered cards (they used to stretch full height).
 - Mini-games: 21 and «Чаепитие» (attic), «Желудок мегалодона» (island THE END), «Которидор» (pool glass + hammer).
 - The cat-gates leftover was removed.
+- Accounts: Steam / Google / email login (block 5).
 
 Needs a real playtest: megalodon and korridor balance (both were tuned with bots), and MP for 21, tea and the versus modes.
 
@@ -86,7 +87,13 @@ Needs a real playtest: megalodon and korridor balance (both were tuned with bots
    - See PORTING.md for line ranges.
 3. **Menu:** done. Leftovers: help texts with hard-coded keys (`ci.drive`, `t21.help`, `tea.help`, mini-game hints) still name the default keys; only the «E — …» use prompt follows the binding (`bindName()`). New mini-games (mine, snakes, rhythm) must add their record and achievements to `game/progress.ts`.
 4. ~~**Audio**~~ done 2026-12-20: classic generative music ported (`engine/Music.ts`, moods room/city/night/nether/flight/island/fight, `music` slider in settings); SFX are CC0 recordings (Kenney + Wyzowl, `public/sfx`, credits in `public/sfx/CREDITS.md`) played by `engine/Samples.ts`, preloaded per world, procedural fallback while loading. Still procedural: meow, horn, roar (no good CC0 recording yet). Later blocks: car engine loop + tyre sounds (city), rug = carpet footsteps (`Audio.surface`), new mini-games set `music: 'fight'` or `null`.
-5. **Accounts:** Steam, Google and email login through Supabase Auth. Check `steam-auth` against the new origin.
+5. ~~**Accounts:**~~ done 2026-12-20. How it works:
+   - `net/supabase.ts` is the one shared Supabase client (auth + realtime), loaded lazily. `net/Account.ts` wraps auth: `Account.user` (`Profile`: id, provider, name, avatar, email, steamId, meta), `on()`, `signIn('steam'|'google')`, email sign-up/in, resend, password reset, `setName()` (stored in `user_metadata.nick`), `token()`, `client()`.
+   - Every flow comes back to `origin + pathname` with tokens in the #hash; `Account.init()` (called in `main.ts`) parses it and calls `setSession`. supabase-js is not downloaded for guests without a stored session.
+   - UI: `ui/account.ts` (menu button «Аккаунт», becomes «👤 nick» when signed in). Texts `acc.*`.
+   - Steam: source of the deployed function is versioned in `supabase/functions/steam-auth/index.ts`; its `ALLOWED` list must contain the remaster address (the deployed one originally allowed only `/komnata/`). It ends with a magic link, so it also needs the Redirect URL.
+   - Supabase's built-in mailer sends only a few mails per hour. If sign-ups grow, set custom SMTP in Auth → Emails.
+   - For the economy: key every table on `auth.uid()`, use `Account.client()` (it carries the player's JWT) for RPCs, keep balances server-side. Presence `PeerInfo` is still self-declared (no account id yet); add a server-verified id when wagers come.
 6. **Character:** new rigged procedural model (2–3 variants), appearance slider, animations, emotes. Then layered clothing and a clothes shop.
 7. **City:**
    - Distinct vehicles with collisions and theft.
