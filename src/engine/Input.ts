@@ -35,7 +35,8 @@ export class Input extends Emitter<Events> {
   /** When true, WASD also fires up/down/left/right actions (mini-games). */
   dirActions = false;
   sens = Save.get('sens', 1);
-  invertY = Save.get('invertY', false);
+  /** Flip pitch controls when flying (dragon, planes): W climbs instead of diving. */
+  invertFlight = Save.get('invertFlight', false);
 
   constructor(private canvas: HTMLCanvasElement) {
     super();
@@ -85,7 +86,7 @@ export class Input extends Emitter<Events> {
 
   addLook(dx: number, dy: number): void {
     this.lookX += dx * this.sens;
-    this.lookY += dy * this.sens * (this.invertY ? -1 : 1);
+    this.lookY += dy * this.sens;
   }
   consumeLook(): [number, number] {
     const r: [number, number] = [this.lookX, this.lookY];

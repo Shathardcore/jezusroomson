@@ -46,7 +46,7 @@ export const en: Partial<Dict> = {
   'set.sens': 'Mouse sensitivity',
   'set.fov': 'Field of view',
   'set.lang': 'Language',
-  'set.invertY': 'Invert mouse Y',
+  'set.invertFlight': 'Invert flight controls (dragon, planes)',
   'ctl.move': 'WASD — walk, Shift — run',
   'ctl.jump': 'Space — jump, twice — flip',
   'ctl.use': 'E / click — interact',

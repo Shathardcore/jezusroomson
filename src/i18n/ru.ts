@@ -46,7 +46,7 @@ export const ru = {
   'set.sens': 'Чувствительность мыши',
   'set.fov': 'Поле зрения',
   'set.lang': 'Язык',
-  'set.invertY': 'Инверсия мыши по Y',
+  'set.invertFlight': 'Инверсия полёта (дракон, самолёты)',
   'ctl.move': 'WASD — ходьба, Shift — бег',
   'ctl.jump': 'Пробел — прыжок, дважды — сальто',
   'ctl.use': 'E / клик — действие',

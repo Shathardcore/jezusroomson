@@ -53,7 +53,8 @@ const factory: WorldFactory = (ctx) => {
     const [mx, my] = input.consumeLook();
     // keys: W dives, S climbs (as in the classic game); mouse: up = climb
     const st = THREE.MathUtils.clamp(-mv.x - mx * 0.01, -1.5, 1.5);
-    pitch = THREE.MathUtils.clamp(pitch - mv.y * 1.1 * dt - my * 0.0025, -1.2, 1.2);
+    const inv = input.invertFlight ? -1 : 1;
+    pitch = THREE.MathUtils.clamp(pitch - inv * (mv.y * 1.1 * dt + my * 0.0025), -1.2, 1.2);
     roll += (st * 0.95 - roll) * Math.min(1, dt * 3.5);
     yaw += (roll * 1.25 + st * 0.3) * dt;
     const target = 18 + (input.run ? -8 : 0) + (spd > 22 ? 6 : 0);
