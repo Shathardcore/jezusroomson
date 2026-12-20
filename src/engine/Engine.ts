@@ -15,6 +15,7 @@ import {
   ToneMappingMode,
   VignetteEffect,
 } from 'postprocessing';
+import { N8AOPostPass } from 'n8ao';
 import { Save } from './Save';
 
 export type Quality = 'low' | 'medium' | 'high';
@@ -25,6 +26,7 @@ export class Engine {
   readonly camera = new THREE.PerspectiveCamera(70, 1, 0.05, 900);
   private composer!: EffectComposer;
   private bloom!: BloomEffect;
+  private ao!: N8AOPostPass;
   private updaters = new Set<(dt: number, t: number) => void>();
   private last = performance.now();
   private elapsed = 0;
@@ -59,6 +61,10 @@ export class Engine {
   private buildComposer() {
     this.composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType });
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+    // ambient occlusion: soft contact shadows in corners and under objects
+    this.ao = new N8AOPostPass(this.scene, this.camera, innerWidth, innerHeight);
+    Object.assign(this.ao.configuration, { aoRadius: 0.8, distanceFalloff: 0.6, intensity: 2.2, gammaCorrection: false });
+    this.composer.addPass(this.ao);
     this.bloom = new BloomEffect({ intensity: 1.1, luminanceThreshold: 0.75, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.7 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
     const vignette = new VignetteEffect({ darkness: 0.45, offset: 0.3 });
@@ -74,6 +80,9 @@ export class Engine {
     this.renderer.shadowMap.enabled = q !== 'low';
     this.renderer.shadowMap.needsUpdate = true;
     this.bloom.intensity = q === 'low' ? 0 : 1.1;
+    this.ao.enabled = q !== 'low';
+    this.ao.setQualityMode(q === 'high' ? 'Medium' : 'Performance');
+    this.ao.configuration.halfRes = q !== 'high';
     this.scene.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.Material | undefined;
       if (m) m.needsUpdate = true;
