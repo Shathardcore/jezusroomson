@@ -163,7 +163,7 @@ export function act(st: T21, who: number, x: Act): boolean {
     case 'burn': { if (them.open.length < 2) return false; them.open.pop(); st.stands = 0; break; }
   }
   me.tricks.splice(x.i, 1);
-  log(st, 'r.trick', { p: me.name, t: id, to: TARGETED.includes(id) ? them.name : '' });
+  log(st, 'r.trick', { p: me.name, t: id, to: TARGETED.includes(id) ? them.name : '', s: who, d: TARGETED.includes(id) ? to : -1 });
   return true;
 }
 

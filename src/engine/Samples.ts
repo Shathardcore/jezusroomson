@@ -80,7 +80,7 @@ const WORLD: Record<string, SfxName[]> = {
   nether: ['thud', 'over', 'repair'],
   island: ['boom', 'water', 'shot', 'hit', 'kill', 'fix', 'hurt', 'over', 'coin'],
   pool: ['glass', 'water', 'shot', 'thud', 'crack', 'kill', 'boom', 'hurt', 'pop', 'fix', 'blip', 'over', 'coin'],
-  attic: ['card', 'shuffle', 'chips', 'pop', 'win', 'fix', 'hurt', 'over'],
+  attic: ['card', 'shuffle', 'chips', 'pop', 'win', 'fix', 'hurt', 'over', 'thud'],
   table: ['card', 'shuffle', 'chips', 'fix', 'win', 'thud'],
   epilogue: ['boom', 'water'],
 };

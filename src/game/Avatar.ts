@@ -20,8 +20,11 @@ export interface AvatarState {
   air: boolean;
   flip: number; // 0..2PI
   emote: Emote | null;
-  /** Special body pose: hanging on a web line, gliding with arms spread. */
-  pose?: 'swing' | 'glide' | null;
+  /**
+   * Special body pose: hanging on a web line, gliding with arms spread; seated at a table with the
+   * hands on it ('deal'), or shuffling cups / cards on it ('shuffle'). Table poses go with `sit`.
+   */
+  pose?: 'swing' | 'glide' | 'deal' | 'shuffle' | null;
   /** Holding a gun: look pitch (rad) to aim the arms; null = not aiming. */
   aim?: number | null;
 }
@@ -58,6 +61,8 @@ export class Avatar {
   private phase = 0;
   private time = 0;
   private emoteT = 0;
+  private slamT = 0;
+  private slamRight = true;
   private bubble: THREE.Sprite | null = null;
   private bubbleT = 0;
   private nameTag: THREE.Sprite | null = null;
@@ -182,6 +187,11 @@ export class Avatar {
   act(e: Emote, seconds = 2.6): void {
     this.state.emote = e;
     this.emoteT = seconds;
+  }
+  /** One-shot: raise a hand and slap it down on the table in front (card players, dealers). */
+  slam(right = true): void {
+    this.slamT = 0.75;
+    this.slamRight = right;
   }
   /** World position of a bone by its index in `B` (call after `update`). */
   boneWorld(i: number, out = new THREE.Vector3()): THREE.Vector3 {
@@ -328,8 +338,29 @@ export class Avatar {
       }
       if (this.emoteT <= 0 || (s.emote === 'sit' && sp > 0.1 && this.emoteT < 1e8)) { s.emote = null; this.emoteT = 0; }
     }
+    // ---- table poses (over the sit pose): forearms on the table, cups / cards moving between the hands
+    if (s.pose === 'deal' || s.pose === 'shuffle') {
+      tg[B.spine].x = 0.1; tg[B.chest].x = 0.04;
+      tg[B.armL].set(0.85, 0.2, -0.22); tg[B.armR].set(0.85, -0.2, 0.22);
+      tg[B.foreL].set(0.62, 0, 0.25); tg[B.foreR].set(0.62, 0, -0.25);
+      tg[B.head].x = -0.08 + Math.sin(T * 0.5) * 0.04;
+      if (s.pose === 'shuffle') {
+        const a = Math.sin(T * 11), b = Math.sin(T * 11 + 1.9);
+        tg[B.chest].y = a * 0.12;
+        tg[B.armL].set(1.1 + b * 0.12, 0.35 + a * 0.35, -0.2); tg[B.armR].set(1.1 - b * 0.12, -0.35 + a * 0.35, 0.2);
+        tg[B.foreL].set(0.45 + a * 0.15, 0, 0.3); tg[B.foreR].set(0.45 - a * 0.15, 0, -0.3);
+        tg[B.head].y = a * 0.15; tg[B.head].x = 0.3;
+      }
+    }
+    if (this.slamT > 0) {
+      this.slamT -= dt;
+      const u = 0.75 - this.slamT; // 0 → 0.75 s: wind up, slap, hold
+      const arm = this.slamRight ? B.armR : B.armL, fore = this.slamRight ? B.foreR : B.foreL, sg = this.slamRight ? 1 : -1;
+      if (u < 0.3) { tg[arm].set(2.3, 0, sg * 0.25); tg[fore].set(0.9, 0, 0); tg[B.spine].x = -0.08; tg[B.head].x = -0.1; }
+      else { tg[arm].set(0.95, -sg * 0.1, sg * 0.15); tg[fore].set(0.35, 0, 0); tg[B.spine].x = 0.3; tg[B.chest].x = 0.12; tg[B.head].x = 0.2; }
+    }
     // ---- blend + apply
-    const k = Math.min(1, dt * 14);
+    const k = Math.min(1, dt * (this.slamT > 0 ? 26 : 14));
     for (let i = 0; i < NB; i++) {
       const c = this.cur[i];
       c.lerp(tg[i], k);

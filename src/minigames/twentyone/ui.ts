@@ -6,6 +6,7 @@
 import { t, type Key } from '@/i18n';
 import { TARGETED, total, openSum, type T21, type TrickId } from './rules';
 import { banner, rulesCard } from './help';
+import { drawTrickCard, trickIconEl, TRICK_COLOR } from './art';
 
 export interface UiHandlers {
   draw(): void;
@@ -20,7 +21,6 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: stri
   if (text !== undefined) e.textContent = text;
   return e;
 };
-const ICON: Record<TrickId, string> = { peek: '👁', undo: '↩', push: '➜', t17: '17', t24: '24', t27: '27', up: '▲', shield: '🛡', exact: '◎', swap: '⇄', burn: '🔥' };
 
 function card(v: number | null, small = false, fresh = false): HTMLElement {
   const c = el('div', 'c21' + (v === null ? ' back' : '') + (small ? ' sm' : '') + (fresh ? ' fresh' : ''));
@@ -42,6 +42,9 @@ export class T21Ui {
   private show: ReturnType<typeof banner>;
   private lastPhase = '';
   private lastLives = -1;
+  private lastRev = -1;
+  private slamEl = el('div', 'slam21');
+  private fxT = 0;
   rules: { toggle(): void };
 
   constructor(private h: UiHandlers) {
@@ -49,9 +52,28 @@ export class T21Ui {
     this.root.append(this.top, this.mid, this.me);
     document.body.append(this.root);
     this.show = banner(this.root);
+    this.root.append(this.slamEl);
     this.rules = rulesCard(this.root, 't21', 't21.rules', ['t21.r1', 't21.r2', 't21.r3', 't21.r4', 't21.r5']);
   }
-  dispose(): void { this.root.remove(); }
+  dispose(): void { clearTimeout(this.fxT); this.root.remove(); }
+
+  /** A trick was just played: its card slams onto the HUD in sync with the 3D card hitting the felt. */
+  private slam(id: TrickId, by: string, to: string): void {
+    const cv = document.createElement('canvas');
+    cv.width = 256; cv.height = 358;
+    drawTrickCard(cv.getContext('2d')!, id, 256, 358);
+    const cap = el('b', '', by);
+    if (to) cap.append(el('i', '', ' → '), document.createTextNode(to));
+    this.slamEl.replaceChildren(cv, cap, el('small', '', t(('tkd.' + id) as Key)));
+    this.slamEl.style.setProperty('--c', TRICK_COLOR[id]);
+    this.slamEl.className = 'slam21';
+    void this.slamEl.offsetWidth;
+    this.slamEl.className = 'slam21 show';
+    // let the table show through the hand panel while the card flies
+    this.root.classList.add('fx');
+    clearTimeout(this.fxT);
+    this.fxT = window.setTimeout(() => this.root.classList.remove('fx'), 2300);
+  }
   cancelPick(): boolean { if (this.pending < 0) return false; this.pending = -1; return true; }
   pickTrick(i: number, st: T21, mine: number): void {
     const id = st.seats[mine]?.tricks[i];
@@ -66,6 +88,13 @@ export class T21Ui {
     this.mid.replaceChildren();
     this.me.replaceChildren();
     if (!st) return;
+    // a new commit whose last log line is a trick = that trick was just played
+    const last = st.log[st.log.length - 1];
+    if (this.lastRev >= 0 && st.rev !== this.lastRev && last?.k === 'r.trick' && last.v) {
+      const who = (i: unknown, name: unknown) => (i === mine ? t('tea.you') : String(name ?? ''));
+      this.slam(last.v.t as TrickId, who(last.v.s, last.v.p), last.v.to ? who(last.v.d, last.v.to) : '');
+    }
+    this.lastRev = st.rev;
     const reveal = st.phase === 'reveal' || st.phase === 'over';
     const meSeat = mine >= 0 ? st.seats[mine] : null;
     const myTurn = st.phase === 'play' && st.turn === mine;
@@ -158,7 +187,7 @@ export class T21Ui {
       el('div', 'lv' + (this.lastLives > meSeat.lives ? ' hurt' : ''), '♥'.repeat(meSeat.lives) + '♡'.repeat(Math.max(0, 4 - meSeat.lives))),
     );
     this.lastLives = meSeat.lives;
-    if (meSeat.shield) info.append(el('div', 'tag', '🛡 ' + t('tk.shield')));
+    if (meSeat.shield) { const tag = el('div', 'tag'); tag.append(trickIconEl('shield', 16), document.createTextNode(' ' + t('tk.shield'))); info.append(tag); }
     const top = el('div', 'merow');
     top.append(row, info);
     this.me.append(top);
@@ -166,7 +195,9 @@ export class T21Ui {
     meSeat.tricks.forEach((id, i) => {
       const b = el('button', 'tk' + (i === this.sel ? ' sel' : '') + (i === this.pending ? ' armed' : ''));
       b.disabled = !myTurn;
-      b.append(el('span', 'ic', ICON[id]), el('span', 'nm', t(('tk.' + id) as Key)), el('span', 'ds', t(('tkd.' + id) as Key)), el('kbd', '', String(i + 1)));
+      const ic = el('span', 'ic');
+      ic.append(trickIconEl(id, 28));
+      b.append(ic, el('span', 'nm', t(('tk.' + id) as Key)), el('span', 'ds', t(('tkd.' + id) as Key)), el('kbd', '', String(i + 1)));
       b.addEventListener('click', () => { this.sel = i; this.pickTrick(i, st, mine); });
       tricks.append(b);
     });

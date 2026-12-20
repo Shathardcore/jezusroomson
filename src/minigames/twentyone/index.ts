@@ -10,6 +10,11 @@ import { T21Ui } from './ui';
 
 export { T21Table } from './table';
 
+/** Chairs around the near side of the attic table (seat 0, the dealer, sits across it). */
+export const CHAIRS: [number, number][] = [[0, 1.55], [-1.35, 1.2], [1.35, 1.2], [-1.6, 0.25]];
+/** Where seat `i` sits (x, z). */
+export const seatXZ = (i: number, dealerAt: [number, number] = [0, -1.25]): [number, number] => (i === 0 ? dealerAt : CHAIRS[(i - 1) % CHAIRS.length]);
+
 export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void, dealerAt: [number, number] = [0, -1.25]): Minigame {
   let ui: T21Ui | null = null;
   let off: (() => void) | null = null;
@@ -17,8 +22,6 @@ export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void,
   let rewarded = '';
   let lastPhase = '';
   let lastLog = 0;
-  // chairs around the near side of the table (seat 0 is the dealer across it)
-  const CHAIRS: [number, number][] = [[0, 1.55], [-1.35, 1.25], [1.35, 1.25], [-1.55, 0.3]];
   let seated = -1;
   const sit = () => {
     const me = table.mySeat();

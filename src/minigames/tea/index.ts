@@ -7,6 +7,7 @@ import { t } from '@/i18n';
 import type { Minigame, WorldContext } from '@/game/types';
 import type { TeaTable } from './table';
 import { TeaUi } from './ui';
+import { CHAIRS } from '../twentyone';
 
 export { TeaTable } from './table';
 
@@ -16,7 +17,6 @@ export function teaParty(ctx: WorldContext, table: TeaTable, onWin: () => void, 
   let tick = 0;
   let rewarded = '';
   let lastN = 0;
-  const CHAIRS: [number, number][] = [[0, 1.55], [-1.35, 1.25], [1.35, 1.25], [-1.55, 0.3]];
   let seated = -1;
   const sit = () => {
     const me = table.mySeat();
