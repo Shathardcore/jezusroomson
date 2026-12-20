@@ -144,6 +144,21 @@ export class CityMissions {
     this.offs.push(ctx.input.on('action', (a) => { if (a === 'quit' && this.active) this.fail(t('ci.quit')); }));
   }
 
+  /** Tester shortcut: a cat in my car and the ambush right now. */
+  devAmbush(): void {
+    const car = this.h.car();
+    if (!car || car.passSeats.length === 0) return;
+    this.endAll();
+    this.cat = new Avatar(npcOutfit(CAT_COLORS[0], 'cat', 0));
+    this.cat.sit(true);
+    this.cat.root.scale.setScalar(0.88);
+    this.root.add(this.cat.root);
+    this.catCar = car;
+    this.sidewalk(car.x, car.z, 140, 260, this.dest);
+    this.destName = t(PLACES[0]);
+    this.startAmbush();
+  }
+
   /** A job is running: no race may start. */
   get active(): boolean { return this.phase !== 'idle'; }
 

@@ -700,6 +700,7 @@ const factory: WorldFactory = (ctx) => {
       'На аэродром': () => { const F = plane.field; player.pos.set(F.pad.x + 4, F.b.h, F.pad.z + 4); },
       'К старту «Квартал»': () => { if (drive) leaveWheel(); const c = fleet.add('sport', 0x2a9a9a, 1.2, -20, 0, 'parked'); c.keep = true; takeWheel(c); },
       'К косточке': () => { const tr = races.tracks.find((q) => q.kind === 'web')!; player.pos.set(tr.start.x + 1.5, tr.start.y, tr.start.z); },
+      'Засада собаколюдов': () => { if (!drive) { const c = fleet.add('sedan', 0x8a2a2a, player.pos.x, player.pos.z, player.yaw, 'parked'); c.keep = true; takeWheel(c); } missions.devAmbush(); },
       'Ночь / день': () => setMood(!night),
     },
     ambient() {
