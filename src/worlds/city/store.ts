@@ -64,7 +64,7 @@ export function openStore(ctx: WorldContext, id: ShopId, hooks: StoreHooks): voi
 // ---------------------------------------------------------------- clothes
 const ICONS: Record<string, string> = {
   tophat: '🎩', cowboy: '🤠', wizard: '🧙', party: '🥳', crown: '👑', halo: '😇', horns: '😈', catEars: '🐱', dogEars: '🐶',
-  bowtie: '🎀', monocle: '🧐', mask: '🦸', chain: '⛓', robe: '👘', apron: '🧑‍🍳',
+  bowtie: '🎀', monocle: '🧐', mask: '🦸', chain: '⛓', robe: '👘', apron: '⚒',
 };
 const ACH_PIECES = ['hat.crown', 'hat.halo', 'hat.horns', 'hat.catEars', 'hat.dogEars', 'top.robe', 'top.apron', 'acc.chain'];
 function clothesTabs(ctx: WorldContext, own: (i: string) => boolean): ShopTab[] {
