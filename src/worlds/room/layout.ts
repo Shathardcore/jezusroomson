@@ -159,8 +159,9 @@ export function buildRoom() {
   const skyPlane = plane(14, 7, skyM, { parent: outside, x: 1.4, y: 2.6, z: -7, shadow: false });
   skyPlane.castShadow = false;
   skyPlane.name = 'skyPlane';
-  const moon = sphere(0.35, new THREE.MeshBasicMaterial({ color: 0xf7efc9, toneMapped: false }), { parent: outside, x: 2.6, y: 3.6, z: -6.8, shadow: false });
-  moon.scale.setScalar(1);
+  // far out over the valley (same apparent size as before, but no parallax "ball by the glass")
+  const moon = sphere(0.35, new THREE.MeshBasicMaterial({ color: 0xf7efc9, toneMapped: false, fog: false }), { parent: outside, x: 20.2, y: 22.7, z: -56.7, shadow: false });
+  moon.scale.setScalar(15.7);
   const moonLight = new THREE.DirectionalLight(0x9fb4ff, 1.4);
   moonLight.position.set(2.6, 5.5, -8);
   moonLight.target.position.set(0.5, 0, 0.5);

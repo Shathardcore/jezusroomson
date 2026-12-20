@@ -55,7 +55,7 @@ export class Menu {
       h('a', { class: 'btn ghost', href: CLASSIC_URL, target: '_blank', rel: 'noopener' }, t('menu.classic')),
     );
     const logo = h('h1', { class: 'logo-wrap' }, makeLogo());
-    this.show(h('div', {}, logo, h('p', { class: 'tag' }, t('title.tag')), col));
+    this.show(h('div', {}, logo, col));
     if (invite) this.lobby(invite);
   }
 
