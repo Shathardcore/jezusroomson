@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mat, sphere } from '@/engine/build';
 import { outfitById, type Outfit } from './outfits';
+import { HAIRSTYLES, defaultHair, type HairStyle } from './hair';
 import { B, SLOT, SLOTS, bodyGeometry, makeSkeleton, styleFlat, styleNeon, type BodyStyle, BODY_STYLES } from './body';
 export type { Outfit, BodyStyle };
 
@@ -19,15 +20,16 @@ export interface AvatarState {
   flip: number; // 0..2PI
   emote: Emote | null;
 }
-export interface Look { style: BodyStyle; body: number }
-export const DEFAULT_LOOK: Look = { style: 'sculpt', body: 0.25 };
-/** Compact wire form: "sculpt:25". */
-export const lookToStr = (l: Look): string => `${l.style}:${Math.round(l.body * 100)}`;
+export interface Look { style: BodyStyle; body: number; hair?: HairStyle }
+export const DEFAULT_LOOK: Look = { style: 'soft', body: 0.25 };
+/** Compact wire form: "soft:25:crop". */
+export const lookToStr = (l: Look): string => `${l.style}:${Math.round(l.body * 100)}${l.hair ? ':' + l.hair : ''}`;
 export function lookFromStr(s: string | undefined | null): Look {
-  const [st, b] = String(s ?? '').split(':');
+  const [st, b, h] = String(s ?? '').split(':');
   const style = (BODY_STYLES as string[]).includes(st) ? (st as BodyStyle) : DEFAULT_LOOK.style;
   const n = Number(b);
-  return { style, body: Number.isFinite(n) ? Math.min(1, Math.max(0, n / 100)) : DEFAULT_LOOK.body };
+  const hair = (HAIRSTYLES as readonly string[]).includes(h) ? (h as HairStyle) : undefined;
+  return { style, body: s && Number.isFinite(n) ? Math.min(1, Math.max(0, n / 100)) : DEFAULT_LOOK.body, hair };
 }
 
 const NB = 19;
@@ -56,10 +58,12 @@ export class Avatar {
 
   constructor(outfit: string | Outfit = 'default', name?: string, look?: Look | string) {
     this.mats = Array.from({ length: SLOTS }, (_, i) =>
-      mat(0xffffff, { roughness: [0.55, 0.8, 0.85, 0.6, 0.85, 0.4, 0.2, 0.3][i], side: i === SLOT.hair ? THREE.DoubleSide : THREE.FrontSide }, false));
+      mat(0xffffff, { roughness: [0.55, 0.8, 0.85, 0.6, 0.85, 0.4, 0.15, 0.2, 0.2, 0.6][i], side: i === SLOT.hair ? THREE.DoubleSide : THREE.FrontSide }, false));
     this.mats[SLOT.eye].color.setHex(0x17131f);
     this.mats[SLOT.eye].emissive.setHex(0x2a2238);
     this.mats[SLOT.white].color.setHex(0xf4f1ee);
+    this.mats[SLOT.iris].color.setHex(0x6b4a2e);
+    this.mats[SLOT.lip].color.setHex(0x7a3a3a);
     this.root.add(this.body);
     if (look) this.look = typeof look === 'string' ? lookFromStr(look) : { ...look };
     this.rebuild();
@@ -70,8 +74,8 @@ export class Avatar {
   /** Change mesh variant / build. Cheap: geometry is cached per (style, 5%-step). */
   setLook(look: Look | string): void {
     const l = typeof look === 'string' ? lookFromStr(look) : look;
-    if (l.style === this.look.style && Math.abs(l.body - this.look.body) < 0.01 && this.mesh) return;
-    this.look = { style: l.style, body: l.body };
+    if (l.style === this.look.style && Math.abs(l.body - this.look.body) < 0.01 && l.hair === this.look.hair && this.mesh) return;
+    this.look = { ...l };
     this.rebuild();
     this.setOutfit(this.outfit);
   }
@@ -79,7 +83,7 @@ export class Avatar {
   private rebuild(): void {
     if (this.mesh) { this.body.remove(this.mesh); this.mesh.skeleton.dispose(); }
     const { style, body } = this.look;
-    const bg = bodyGeometry(style, body);
+    const bg = bodyGeometry(style, body, this.look.hair ?? defaultHair(body));
     const { bones, skeleton } = makeSkeleton(bg.t, style);
     const flat = styleFlat(style);
     this.mats.forEach((m, i) => { m.flatShading = flat && i !== SLOT.eye; m.needsUpdate = true; });
@@ -95,8 +99,8 @@ export class Avatar {
     this.hipY = bones[0].position.y;
     this.body.scale.setScalar(L(1, 0.955, bg.t));
     // hat follows the head bone; old hat models were sized for a 0.17 m head
-    const hr = 0.108 * (style === 'soft' ? 1.32 : style === 'facet' ? 1.12 : 1);
-    this.hat.position.set(0, hr * 1.04, 0.004);
+    const hr = 0.108 * (style === 'soft' ? 1.62 : style === 'facet' ? 1.12 : 1);
+    this.hat.position.set(0, hr * (style === 'soft' ? 0.92 : 1.04), 0.004);
     this.hat.scale.set(hr * 1.1 / 0.17, hr * 1.14 / 0.17, hr * 1.12 / 0.17);
     bones[B.head].add(this.hat);
     for (const v of this.cur) v.set(0, 0, 0);
