@@ -9,6 +9,7 @@ import { glow } from '@/engine/build';
 import { Save } from '@/engine/Save';
 import { t } from '@/i18n';
 import { makeDragon } from '@/game/props/dragon';
+import { DragonRide } from '@/game/props/dragonRide';
 import type { WorldContext } from '@/game/types';
 
 const RING_PTS: [number, number, number][] = [[0, 7, -9], [5, 9, -15], [12, 10, -12], [15, 12, -4], [9, 11, 5], [0, 12, 9], [-10, 10, 4], [-15, 13, -7], [-7, 14, -17]];
@@ -43,10 +44,9 @@ export function ghastChase(ctx: WorldContext, root: THREE.Object3D, ghastProto: 
   }
 
   let on = false, phase: 'catch' | 'fly' | 'end' = 'catch', ph = 0, endT = 0, idx = 0, missT = 0;
-  let x = 0, y = 0, z = 0, yaw = 0, pitch = 0, roll = 0, spd = 18, boost = 0;
-  const origin = new THREE.Vector3(), from = new THREE.Vector3();
-  const fwd = new THREE.Vector3(), prev = new THREE.Vector3(), camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
-  const q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), v = new THREE.Vector3();
+  const origin = new THREE.Vector3(), from = new THREE.Vector3(), v = new THREE.Vector3();
+  const ride = new DragonRide({ floor: (px, pz) => Math.max(1.5, groundH(px, pz) + 2), ceil: 16, center: origin, radius: 82 });
+  const P = ride.pos;
 
   const paint = () => rings.forEach((r, i) => {
     const c = i < idx ? 0x68ffb0 : i === idx ? 0xffdf63 : 0xff884a;
@@ -59,6 +59,7 @@ export function ghastChase(ctx: WorldContext, root: THREE.Object3D, ghastProto: 
   const stop = (respawn: { x: number; z: number; yaw: number }) => {
     on = false;
     grp.visible = false;
+    ride.stopSound();
     player.mount = '';
     player.avatar.sit(false);
     player.avatar.root.quaternion.identity();
@@ -72,7 +73,7 @@ export function ghastChase(ctx: WorldContext, root: THREE.Object3D, ghastProto: 
     hud.status('');
   };
 
-  const unAct = input.on('action', (a) => { if (on && phase === 'fly' && (a === 'use' || a === 'jump')) boost = 1.2; });
+  const unAct = input.on('action', (a) => { if (on && phase === 'fly' && (a === 'use' || a === 'jump') && ride.boost(1.4)) ctx.sfx('whoosh'); });
 
   return {
     get active() { return on; },
@@ -80,19 +81,17 @@ export function ghastChase(ctx: WorldContext, root: THREE.Object3D, ghastProto: 
       if (on) return;
       on = true;
       grp.visible = true;
-      phase = 'catch'; ph = 0; idx = 0; boost = 0; spd = 18;
+      phase = 'catch'; ph = 0; idx = 0;
       from.copy(player.pos);
-      x = player.pos.x; z = player.pos.z; y = Math.max(player.pos.y + 4, 5);
-      yaw = Math.atan2(-(RING_PTS[0][0] - x), -(RING_PTS[0][2] - z));
-      pitch = 0.1; roll = 0;
+      const x = player.pos.x, z = player.pos.z, y = Math.max(player.pos.y + 4, 5);
+      const yaw = Math.atan2(-(RING_PTS[0][0] - x), -(RING_PTS[0][2] - z));
+      ride.reset(x, y, z, yaw, 0.1);
       origin.set(x, y, z);
       chasers.forEach((g, i) => {
         const a = (i * Math.PI * 2) / 9;
         g.position.set(x + Math.cos(a) * 6 + Math.sin(yaw) * 20, y + Math.sin(a) * 3 + 2, z + Math.sin(a) * 6 + Math.cos(yaw) * 20);
       });
       paint();
-      camPos.copy(engine.camera.position);
-      camLook.copy(player.pos);
       player.mount = 'dragon';
       player.avatar.root.visible = true;
       player.avatar.sit(true);
@@ -104,10 +103,12 @@ export function ghastChase(ctx: WorldContext, root: THREE.Object3D, ghastProto: 
       // ---- dragon swoops in and picks you up ----
       if (phase === 'catch') {
         ph += dt;
-        const s = Math.min(1, ph / CATCH_T), k = 1 - (1 - s) * (1 - s);
-        dragon.root.position.set(x + Math.sin(yaw) * 20 * (1 - k), y + 9 * (1 - k), z + Math.cos(yaw) * 20 * (1 - k));
+        const s = Math.min(1, ph / CATCH_T), k = 1 - (1 - s) * (1 - s), yaw = ride.yaw;
+        dragon.root.position.set(P.x + Math.sin(yaw) * 20 * (1 - k), P.y + 9 * (1 - k), P.z + Math.cos(yaw) * 20 * (1 - k));
         dragon.root.rotation.set(0.3 * (1 - k), yaw, 0, 'YXZ');
-        dragon.flap(tt, 1);
+        dragon.steer(0, -0.6 * (1 - k));
+        dragon.flap(tt, s < 0.6 ? 0.1 : 1);
+        if (ph - dt < 0.35 && ph >= 0.35) dragon.roar();
         const seat = dragon.seat.clone().applyQuaternion(dragon.root.quaternion).add(dragon.root.position);
         v.copy(from).lerp(seat, s * s);
         player.pos.copy(v);
@@ -118,54 +119,16 @@ export function ghastChase(ctx: WorldContext, root: THREE.Object3D, ghastProto: 
         engine.camera.lookAt(v);
         if (s >= 1) {
           phase = 'fly';
-          camPos.set(0, 3.6, 10).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).add(dragon.root.position);
-          camLook.copy(dragon.root.position);
+          ride.syncCamera(engine.camera);
           hud.toast(t('ne.chaseGo'), false, 1800);
         }
         return;
       }
       // ---- flying ----
-      if (phase === 'fly') {
-        const mv = input.move;
-        const [mx, my] = input.consumeLook();
-        const st = THREE.MathUtils.clamp(-mv.x - mx * 0.01, -1.5, 1.5);
-        const inv = input.invertFlight ? -1 : 1;
-        pitch = THREE.MathUtils.clamp(pitch - inv * (mv.y * 1.1 * dt + my * 0.0025), -1.1, 1.1);
-        roll += (st * 0.95 - roll) * Math.min(1, dt * 3.5);
-        yaw += (roll * 1.25 + st * 0.3) * dt;
-        boost = Math.max(0, boost - dt);
-        const target = 18 + (input.run ? -8 : 0) + (boost > 0 ? 12 : 0);
-        spd += (target - spd) * Math.min(1, dt * 1.5);
-      } else spd += (14 - spd) * Math.min(1, dt);
-      const cp = Math.cos(pitch);
-      fwd.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
-      prev.set(x, y, z);
-      x += fwd.x * spd * dt; y += fwd.y * spd * dt; z += fwd.z * spd * dt;
-      const floor = Math.max(1.5, groundH(x, z) + 2);
-      if (y < floor) { y = floor; if (pitch < 0) pitch += dt * 1.5; }
-      if (y > 16) { y = 16; if (pitch > 0) pitch -= dt * 1.2; }
-      const rr = Math.hypot(x - origin.x, z - origin.z);
-      if (rr > 82) { x = origin.x + ((x - origin.x) * 82) / rr; z = origin.z + ((z - origin.z) * 82) / rr; }
-      dragon.root.position.set(x, y, z);
-      dragon.root.rotation.set(pitch, yaw, roll, 'YXZ');
-      dragon.flap(tt, THREE.MathUtils.clamp(-fwd.y * 2 + 0.4, 0, 1));
-      q.setFromEuler(e.set(pitch, yaw, roll));
-      const seat = dragon.seat.clone().applyQuaternion(q).add(dragon.root.position);
-      player.pos.copy(seat);
-      player.yaw = yaw;
-      player.pitch = pitch;
-      player.avatar.root.position.copy(seat);
-      player.avatar.root.quaternion.copy(q);
-      player.avatar.update(dt);
-      const back = new THREE.Vector3(0, 3.6, 10).applyQuaternion(new THREE.Quaternion().setFromEuler(e.set(pitch * 0.5, yaw, 0)));
-      camPos.lerp(back.add(dragon.root.position), Math.min(1, dt * 4));
-      camPos.y = Math.min(17, Math.max(camPos.y, groundH(camPos.x, camPos.z) + 1.5));
-      camLook.lerp(fwd.clone().multiplyScalar(6).add(dragon.root.position), Math.min(1, dt * 6));
-      engine.camera.position.copy(camPos);
-      engine.camera.lookAt(camLook);
-      engine.camera.rotateZ(-roll * 0.25);
-      engine.camera.fov += (70 + (spd - 18) * 0.8 - engine.camera.fov) * Math.min(1, dt * 3);
-      engine.camera.updateProjectionMatrix();
+      if (phase !== 'fly') ride.spd += (14 - ride.spd) * Math.min(1, dt);
+      ride.step(dt, input, phase === 'fly');
+      ride.pose(dragon, player, dt, tt);
+      ride.camera(engine.camera, dt, (c) => { c.y = Math.min(17, Math.max(c.y, groundH(c.x, c.z) + 1.5)); });
 
       // ghasts hunt the dragon
       let gap = 1e9;
@@ -192,10 +155,10 @@ export function ghastChase(ctx: WorldContext, root: THREE.Object3D, ghastProto: 
       }
       const r = rings[idx];
       if (r) {
-        const d1 = v.set(x, y, z).sub(r.pos).dot(r.n), d0 = prev.clone().sub(r.pos).dot(r.n);
+        const d1 = v.copy(P).sub(r.pos).dot(r.n), d0 = ride.prev.clone().sub(r.pos).dot(r.n);
         if (Math.sign(d0) !== Math.sign(d1)) {
-          const lat = v.set(x, y, z).sub(r.pos).addScaledVector(r.n, -d1).length();
-          if (lat < 5.4) { idx++; paint(); ctx.sfx('pickup'); boost = Math.max(boost, 0.8); }
+          const lat = v.copy(P).sub(r.pos).addScaledVector(r.n, -d1).length();
+          if (lat < 5.4) { idx++; paint(); ctx.sfx('pickup'); ride.spd = Math.max(ride.spd, 26); }
           else if (lat < 9 && missT <= 0) { hud.toast(t('fl.miss'), false, 1200); missT = 2; }
         }
         missT -= dt;

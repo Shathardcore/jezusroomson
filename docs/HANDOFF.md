@@ -68,6 +68,7 @@ Done:
 - Every world is ported.
 - Room polish: window view with the dragon, crayon world behind the door, window light.
 - Intro easter egg and menu tagline.
+- Dragon rework (2026-12-20): `game/props/dragon.ts` is one flat-shaded loft rebuilt per frame from an animated spine (neck leans into turns, head looks where you steer, tail swings and waves) + jointed wings (fast downstroke, fold on upstroke, glide in dives) + saddle on a purple cloth. API: `steer(turn, climb)`, `flap(t, k)`, `roar()`, `beat`, `seat` (sit pose = hips 0.48 above it). Flight + Nether ghast chase share `game/props/dragonRide.ts` (speed↔height, nose auto-levels, boost cooldown, offset-smoothed chase cam, wind/wing-beat hiss). Awaiting user playtest.
 - Menu: «Рекорды и достижения» (two tabs; megalodon/korridor get a ▶ Play button once unlocked) and rebindable controls (`engine/Keys.ts`, saved as `jr3.keys`). Registry for both screens: `game/progress.ts`. Dimmed menu panels are now centered cards (they used to stretch full height).
 - Mini-games: 21 and «Чаепитие» (attic), «Желудок мегалодона» (island THE END), «Которидор» (pool glass + hammer).
 - The cat-gates leftover was removed.

@@ -9,7 +9,8 @@ const NG_TRACKS: [number, number, number][][] = [
 ];
 import { Save } from '@/engine/Save';
 import { t } from '@/i18n';
-import { makeDragon } from '@/game/props/dragon';
+import { makeDragon, type Dragon } from '@/game/props/dragon';
+import { DragonRide } from '@/game/props/dragonRide';
 import type { World, WorldFactory } from '@/game/types';
 import { buildFlight, terrainH } from './layout';
 
@@ -35,17 +36,15 @@ const factory: WorldFactory = (ctx) => {
     });
   }
   const dragonAt = new THREE.Vector3();
-  const tape = tapeSpot(ctx, 'flight', F.root, new THREE.Vector3(-22, Math.max(30, terrainH(-22, -52) + 8), -52), { scale: 9, from: () => dragonAt.set(x, y, z) });
+  const tape = tapeSpot(ctx, 'flight', F.root, new THREE.Vector3(-22, Math.max(30, terrainH(-22, -52) + 8), -52), { scale: 9, from: () => dragonAt.copy(ride.pos) });
   // other players' dragons follow their avatars
-  const mounts = new Map<THREE.Object3D, THREE.Group>();
+  const mounts = new Map<THREE.Object3D, Dragon>();
 
-  let x = 1.4, y = 3, z = -6, yaw = 0, pitch = 0.15, roll = 0, spd = 0, time = 0, idx = 0, done = false, doneT = 0, missT = 0;
-  const fwd = new THREE.Vector3();
-  const prev = new THREE.Vector3();
-  const camPos = new THREE.Vector3(1.4, 8, 3);
-  const camLook = new THREE.Vector3();
-  const q = new THREE.Quaternion();
-  const e = new THREE.Euler(0, 0, 0, 'YXZ');
+  const ride = new DragonRide({ floor: (px, pz) => terrainH(px, pz) + 2.2, ceil: 120, center: new THREE.Vector3(), radius: 240 });
+  ride.reset(1.4, 3, -6, 0, 0.15);
+  let time = 0, idx = 0, done = false, doneT = 0, missT = 0;
+  const P = ride.pos;
+  const { x, y, z } = P;
   const best = () => Save.get<number>('best.flight', 0);
 
   const paintRings = () =>
@@ -66,57 +65,18 @@ const factory: WorldFactory = (ctx) => {
 
   const unQuit = input.on('action', (a) => {
     if (a === 'quit') home();
-    if (a === 'use' || a === 'jump') spd = Math.max(spd, 24);
+    if ((a === 'use' || a === 'jump') && !done && ride.boost()) ctx.sfx('whoosh');
   });
   const home = () => ctx.goTo('room', { x: 1.4, z: -1.8, yaw: Math.PI });
 
   const update = (dt: number, tt: number) => {
-    // ---- controls (keyboard, touch joystick, gamepad, mouse) ----
-    const mv = input.move;
-    const [mx, my] = input.consumeLook();
-    // keys: W dives, S climbs (as in the classic game); mouse: up = climb
-    const st = THREE.MathUtils.clamp(-mv.x - mx * 0.01, -1.5, 1.5);
-    const inv = input.invertFlight ? -1 : 1;
-    pitch = THREE.MathUtils.clamp(pitch - inv * (mv.y * 1.1 * dt + my * 0.0025), -1.2, 1.2);
-    roll += (st * 0.95 - roll) * Math.min(1, dt * 3.5);
-    yaw += (roll * 1.25 + st * 0.3) * dt;
-    const target = 18 + (input.run ? -8 : 0) + (spd > 22 ? 6 : 0);
-    spd += (target - spd) * Math.min(1, dt * 1.5);
-    const cp = Math.cos(pitch);
-    fwd.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
-    prev.set(x, y, z);
-    x += fwd.x * spd * dt;
-    y += fwd.y * spd * dt;
-    z += fwd.z * spd * dt;
-    const ground = terrainH(x, z) + 2.2;
-    if (y < ground) { y = ground; if (pitch < 0) pitch += dt * 1.5; }
-    if (y > 120) { y = 120; if (pitch > 0) pitch -= dt * 1.2; }
-    const rr = Math.hypot(x, z);
-    if (rr > 240) { x *= 240 / rr; z *= 240 / rr; }
-    dragon.root.position.set(x, y, z);
-    dragon.root.rotation.set(pitch, yaw, roll, 'YXZ');
-    dragon.flap(tt, THREE.MathUtils.clamp(-fwd.y * 2 + 0.4, 0, 1));
-    // rider
-    q.setFromEuler(e.set(pitch, yaw, roll));
-    const seat = dragon.seat.clone().applyQuaternion(q).add(dragon.root.position);
-    player.pos.copy(seat);
-    player.yaw = yaw;
-    player.pitch = pitch;
-    player.avatar.root.position.copy(seat);
-    player.avatar.root.quaternion.copy(q);
-    player.avatar.update(dt);
-    // chase camera
-    const back = new THREE.Vector3(0, 3.6, 10).applyQuaternion(new THREE.Quaternion().setFromEuler(e.set(pitch * 0.5, yaw, 0)));
-    camPos.lerp(back.add(dragon.root.position), Math.min(1, dt * 4));
-    camLook.lerp(fwd.clone().multiplyScalar(6).add(dragon.root.position), Math.min(1, dt * 6));
-    // keep the chase camera out of the home house and above the snow
-    if (Math.abs(camPos.x) < 5.2 && Math.abs(camPos.z) < 4.4) camPos.y = Math.max(camPos.y, 7.4);
-    camPos.y = Math.max(camPos.y, terrainH(camPos.x, camPos.z) + 2.5);
-    engine.camera.position.copy(camPos);
-    engine.camera.lookAt(camLook);
-    engine.camera.rotateZ(-roll * 0.25);
-    engine.camera.fov += (70 + (spd - 18) * 0.8 - engine.camera.fov) * Math.min(1, dt * 3);
-    engine.camera.updateProjectionMatrix();
+    ride.step(dt, input);
+    ride.pose(dragon, player, dt, tt);
+    // chase camera, kept out of the home house and above the snow
+    ride.camera(engine.camera, dt, (c) => {
+      if (Math.abs(c.x) < 5.2 && Math.abs(c.z) < 4.4) c.y = Math.max(c.y, 7.4);
+      c.y = Math.max(c.y, terrainH(c.x, c.z) + 2.5);
+    });
 
     F.tick(tt, engine.camera.position, dt);
     tape.update(tt);
@@ -127,15 +87,15 @@ const factory: WorldFactory = (ctx) => {
       hud.status(`${t('fl.ring', { n: idx, total: F.rings.length })} · ${t('fl.time', { s: fmt(time) })}`);
       const r = F.rings[idx];
       r.grp.scale.setScalar(ringK * (1 + 0.06 * Math.sin(tt * 5)));
-      const d1 = new THREE.Vector3(x, y, z).sub(r.pos).dot(r.n);
-      const d0 = prev.clone().sub(r.pos).dot(r.n);
+      const d1 = P.clone().sub(r.pos).dot(r.n);
+      const d0 = ride.prev.clone().sub(r.pos).dot(r.n);
       if (Math.sign(d0) !== Math.sign(d1)) {
-        const lat = new THREE.Vector3(x, y, z).sub(r.pos).addScaledVector(r.n, -d1).length();
+        const lat = P.clone().sub(r.pos).addScaledVector(r.n, -d1).length();
         if (lat < 5.8 * ringK) {
           r.grp.scale.setScalar(ringK);
           idx++;
           ctx.sfx('pickup');
-          spd = 30;
+          ride.spd = Math.max(ride.spd, 27);
           paintRings();
           if (idx >= F.rings.length) {
             done = true;
@@ -157,16 +117,16 @@ const factory: WorldFactory = (ctx) => {
 
     // remote players: give each of them a dragon
     const roots = new Set(ctx.net.remoteRoots('flight', 'dragon'));
-    for (const [rt, d] of mounts) if (!roots.has(rt)) { rt.remove(d); mounts.delete(rt); }
+    for (const [rt, d] of mounts) if (!roots.has(rt)) { rt.remove(d.root); mounts.delete(rt); }
     for (const rt of roots) {
       let d = mounts.get(rt);
       if (!d) {
-        const md = makeDragon(0x3a2f4a, 0xb08a60, 0x2a5a8a);
-        d = md.root;
-        d.position.copy(md.seat).negate();
-        rt.add(d);
+        d = makeDragon(0x3d2f52, 0xb08a60, 0x2a5a8a);
+        rt.add(d.root);
         mounts.set(rt, d);
       }
+      d.flap(tt, 0.45);
+      d.root.position.copy(d.seat).negate();
     }
   };
 
@@ -181,7 +141,8 @@ const factory: WorldFactory = (ctx) => {
     update,
     dispose() {
       unQuit();
-      for (const [rt, d] of mounts) rt.remove(d);
+      ride.stopSound();
+      for (const [rt, d] of mounts) rt.remove(d.root);
       player.avatar.sit(false);
       player.avatar.root.quaternion.identity();
       hud.status('');
