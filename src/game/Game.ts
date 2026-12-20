@@ -185,8 +185,8 @@ export class Game {
     const f = this.focus;
     this.hud.prompt(f ? t('it.press', { label: typeof f.label === 'function' ? f.label() : t(f.label) }) : null);
     const p = this.player;
-    const pose: Pose = [this.world.id, p.pos.x, p.pos.y, p.pos.z, p.yaw, p.pitch, p.avatar.state.speed, p.onGround ? 0 : 1, p.flip];
-    this.net.update(dt, pose);
+    const pose: Pose = [this.world.id, p.pos.x, p.pos.y, p.pos.z, p.yaw, p.pitch, p.avatar.state.speed, p.onGround ? 0 : 1, p.flip, p.mount];
+    this.net.update(dt, pose, this.engine.camera.position);
   }
 }
 

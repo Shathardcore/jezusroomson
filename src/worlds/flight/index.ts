@@ -38,6 +38,7 @@ const factory: WorldFactory = (ctx) => {
   hud.toast(t('fl.hint'), false, 6000);
   player.avatar.root.visible = true;
   player.avatar.sit(true);
+  player.mount = 'dragon';
   player.avatar.state.speed = 0;
 
   const unQuit = input.on('action', (a) => {
@@ -125,7 +126,7 @@ const factory: WorldFactory = (ctx) => {
     }
 
     // remote players: give each of them a dragon
-    const roots = new Set(ctx.net.remoteRoots('flight'));
+    const roots = new Set(ctx.net.remoteRoots('flight', 'dragon'));
     for (const [rt, d] of mounts) if (!roots.has(rt)) { rt.remove(d); mounts.delete(rt); }
     for (const rt of roots) {
       let d = mounts.get(rt);

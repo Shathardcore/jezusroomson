@@ -17,6 +17,7 @@ interface Remote {
   avatar: Avatar;
   world: string;
   buf: { t: number; p: Pose }[];
+  mount: string;
 }
 
 type Events = {
@@ -112,7 +113,7 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
     const avatar = new Avatar(info.outfit, info.name);
     avatar.root.visible = false;
     this.scene.add(avatar.root);
-    r = { info, avatar, world: '', buf: [] };
+    r = { info, avatar, world: '', buf: [], mount: '' };
     this.remotes.set(id, r);
     return r;
   }
@@ -128,6 +129,7 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
         const r = this.remote(from);
         if (!r) return;
         r.world = msg.p[0];
+        if ((msg.p[9] ?? '') !== r.mount) { r.mount = msg.p[9] ?? ''; r.avatar.sit(!!r.mount); }
         r.buf.push({ t: performance.now(), p: msg.p });
         if (r.buf.length > 20) r.buf.shift();
         break;
@@ -202,8 +204,8 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
     return this.myWorld === world ? [this.myId, ...ids] : ids;
   }
 
-  remoteRoots(world: string): THREE.Object3D[] {
-    return [...this.remotes.values()].filter((r) => r.world === world).map((r) => r.avatar.root);
+  remoteRoots(world: string, mount?: string): THREE.Object3D[] {
+    return [...this.remotes.values()].filter((r) => r.world === world && (mount === undefined || r.mount === mount)).map((r) => r.avatar.root);
   }
   chat(text: string): void {
     text = text.trim().slice(0, 140);
@@ -221,7 +223,7 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
   /** Clear world-scoped shared state on world change is NOT done: state is per session. */
 
   /** Call every frame with the local pose. */
-  update(dt: number, pose: Pose): void {
+  update(dt: number, pose: Pose, camPos?: THREE.Vector3): void {
     this.myWorld = pose[0];
     if (this.transport) {
       this.sendT -= dt;
@@ -253,6 +255,8 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
       st.air = !!b.p[7];
       st.flip = b.p[8];
       r.avatar.update(dt);
+      // don't render a head right inside the camera
+      if (camPos && Math.hypot(root.position.x - camPos.x, root.position.z - camPos.z) < 0.7 && Math.abs(root.position.y + 1.6 - camPos.y) < 0.6) root.visible = false;
     }
   }
 }

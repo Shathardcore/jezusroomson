@@ -16,6 +16,8 @@ export class Collision {
   /** Outer bounds (player center must stay inside). */
   bounds = { x0: -1e9, z0: -1e9, x1: 1e9, z1: 1e9 };
   radius = 0.25;
+  /** Extra procedural obstacle test (e.g. infinite city): true = blocked. */
+  test?: (x: number, z: number, r: number) => boolean;
   stepHeight = 0.35;
 
   add(x0: number, z0: number, x1: number, z1: number, top = Infinity, id?: string): AABB {
@@ -39,6 +41,7 @@ export class Collision {
     const r = this.radius;
     const B = this.bounds;
     if (x < B.x0 + r || x > B.x1 - r || z < B.z0 + r || z > B.z1 - r) return true;
+    if (this.test?.(x, z, r)) return true;
     for (const b of this.boxes) if (this.hits(b, x, z, r) && b.top > y + this.stepHeight) return true;
     return false;
   }

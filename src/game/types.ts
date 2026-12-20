@@ -65,7 +65,7 @@ export interface NetApi {
   /** Ids of players currently in the given world (including self). */
   playersIn(world: string): string[];
   /** Avatar roots of other players currently in `world` (to attach mounts etc). */
-  remoteRoots(world: string): THREE.Object3D[];
+  remoteRoots(world: string, mount?: string): THREE.Object3D[];
   /** Broadcast my outfit change. */
   setOutfit(o: string): void;
 }

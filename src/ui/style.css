@@ -94,3 +94,7 @@ input[type='range'] { accent-color: var(--accent); flex: 1; }
 a.btn { text-decoration: none; display: inline-block; color: var(--muted); }
 #inv { position: absolute; right: 16px; bottom: 16px; padding: 8px 12px; border-radius: 14px; background: var(--bg); border: 1px solid var(--stroke); font-size: 24px; letter-spacing: 4px; }
 body.touch #inv { bottom: auto; top: 124px; }
+#compass { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); display: grid; justify-items: center; gap: 2px; text-shadow: 0 2px 6px #000; }
+#compass i { font-style: normal; font-size: 30px; color: var(--gold); display: block; transition: transform .1s linear; }
+#compass i { rotate: -90deg; }
+#compass span { font-size: 13px; color: var(--muted); }

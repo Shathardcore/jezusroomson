@@ -40,6 +40,14 @@ export class Hud {
   fade(on: boolean): void {
     this.fadeEl.classList.toggle('on', on);
   }
+  /** Arrow pointing to a target, angle relative to view (0 = straight ahead), or null to hide. */
+  compass(angle: number | null, text = ''): void {
+    const el = $('compass');
+    el.hidden = angle === null;
+    if (angle === null) return;
+    (el.firstElementChild as HTMLElement).style.transform = `rotate(${angle}rad)`;
+    el.lastElementChild!.textContent = text;
+  }
   inventory(icons: string[]): void {
     const el = $('inv');
     el.textContent = icons.join(' ');

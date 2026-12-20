@@ -108,6 +108,10 @@ export class Input extends Emitter<Events> {
     const l = Math.hypot(x, y);
     return l > 1 ? { x: x / l, y: y / l } : { x, y };
   }
+  /** Raw key state by KeyboardEvent.code (vehicles etc). */
+  held(code: string): boolean {
+    return !this.blocked && this.keys.has(code);
+  }
   get run(): boolean {
     return !this.blocked && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || Math.hypot(this.joy.x, this.joy.y) > 0.92);
   }

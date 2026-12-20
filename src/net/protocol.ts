@@ -9,8 +9,8 @@ export interface PeerInfo {
   joinedAt: number;
 }
 
-/** Pose: [world, x, y, z, yaw, pitch, speed, air(0/1), flip] — compact tuple. */
-export type Pose = [string, number, number, number, number, number, number, number, number];
+/** Pose: [world, x, y, z, yaw, pitch, speed, air(0/1), flip, mount] — compact tuple. mount: '' | 'car' | 'dragon' … */
+export type Pose = [string, number, number, number, number, number, number, number, number, string];
 
 export type Msg =
   | { t: 'pose'; p: Pose }

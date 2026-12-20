@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { mat, sphere } from '@/engine/build';
 import { outfitById, type Outfit } from './outfits';
+export type { Outfit };
 
 export const EMOTES = ['wave', 'dance', 'laugh', 'heart', 'angry', 'sit'] as const;
 export type Emote = (typeof EMOTES)[number];
@@ -48,7 +49,7 @@ export class Avatar {
   state: AvatarState = { speed: 0, air: false, flip: 0, emote: null };
   outfitId = 'default';
 
-  constructor(outfit = 'default', name?: string) {
+  constructor(outfit: string | Outfit = 'default', name?: string) {
     this.mats = {
       shirt: mat(0xffffff, { roughness: 0.75 }, false),
       pants: mat(0xffffff, { roughness: 0.85 }, false),
@@ -99,8 +100,8 @@ export class Avatar {
     if (name) this.setName(name);
   }
 
-  setOutfit(id: string): void {
-    const o: Outfit = outfitById(id);
+  setOutfit(id: string | Outfit): void {
+    const o: Outfit = typeof id === 'string' ? outfitById(id) : id;
     this.outfitId = o.id;
     this.mats.shirt.color.setHex(o.shirt);
     this.mats.pants.color.setHex(o.pants);
@@ -146,6 +147,16 @@ export class Avatar {
         this.hat.add(h);
         break;
       }
+      case 'catEars':
+      case 'dogEars':
+        for (const s of [-1, 1]) {
+          const cat = o.hat === 'catEars';
+          const e = new THREE.Mesh(cat ? new THREE.ConeGeometry(0.06, 0.14, 4) : new THREE.CapsuleGeometry(0.045, 0.12, 4, 8), hc);
+          e.position.set(s * (cat ? 0.1 : 0.17), cat ? 0.17 : 0.02, 0);
+          e.rotation.z = cat ? -s * 0.25 : -s * 0.3;
+          this.hat.add(e);
+        }
+        break;
       case 'horns':
         for (const s of [-1, 1]) {
           const h = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.14, 10), hc);

@@ -31,6 +31,8 @@ export class Player {
   fovTarget = Save.get('fov', 72);
   readonly avatar: Avatar;
   world: World | null = null;
+  /** Vehicle/mount id sent to other players ('' = on foot). */
+  mount = '';
 
   constructor(private engine: Engine, private input: Input) {
     this.avatar = new Avatar(Save.get('outfit', 'default'));
@@ -41,7 +43,11 @@ export class Player {
 
   setWorld(w: World): void {
     this.world = w;
+    this.mount = '';
     this.pos.set(w.spawn.x, w.spawn.y ?? 0, w.spawn.z);
+    // small random offset so players joining together don't spawn inside each other
+    const ox = w.spawn.x + (Math.random() - 0.5) * 0.9, oz = w.spawn.z + (Math.random() - 0.5) * 0.9;
+    if (!w.customControl && !w.collision.blocked(ox, oz, this.pos.y)) this.pos.set(ox, this.pos.y, oz);
     this.yaw = w.spawn.yaw;
     this.pitch = 0;
     this.vy = 0;
@@ -53,7 +59,7 @@ export class Player {
     Save.set('tp', this.thirdPerson);
   }
   jump(): void {
-    if (this.frozen) return;
+    if (this.frozen || this.mount) return;
     if (this.onGround) {
       this.vy = 4.6;
       this.onGround = false;
