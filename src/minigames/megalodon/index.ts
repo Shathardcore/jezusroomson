@@ -239,7 +239,9 @@ export function megalodon(ctx: WorldContext): Minigame {
       for (const g of s.gems) { X.fillStyle = g.v >= 5 ? '#ffd24a' : g.v >= 3 ? '#6ad8ff' : '#7dff9a'; X.beginPath(); X.moveTo(g.x, g.y - 6); X.lineTo(g.x + 5, g.y); X.lineTo(g.x, g.y + 6); X.lineTo(g.x - 5, g.y); X.fill(); }
       // enemies
       for (const e of s.E) {
-        const d = ENEMIES[e.type as EKey], sz = Math.round(e.r * 2.1), img = sprite(d.ic, sz);
+        const d = ENEMIES[e.type as EKey], sz = Math.round(e.r * 2.35), img = sprite(d.ic, sz);
+        // dark contact shadow so small enemies never melt into the red stomach wall
+        X.fillStyle = 'rgba(10,0,4,.38)'; X.beginPath(); X.ellipse(e.x, e.y + e.r * 0.55, e.r * 0.95, e.r * 0.42, 0, 0, 7); X.fill();
         X.globalAlpha = e.fl > 0 ? 0.55 : 1;
         X.drawImage(img, e.x - img.width / 2, e.y - img.height / 2);
         X.globalAlpha = 1;

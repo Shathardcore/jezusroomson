@@ -48,7 +48,7 @@ function windowBeam(): THREE.Mesh {
   geo.translate((B0.x + B1.x) / 2, (B0.y + B1.y) / 2, (B0.z + B1.z) / 2);
   const m = new THREE.ShaderMaterial({
     uniforms: {
-      uD: { value: D }, uB0: { value: B0 }, uB1: { value: B1 }, uT: { value: 0 }, uOp: { value: 0.34 },
+      uD: { value: D }, uB0: { value: B0 }, uB1: { value: B1 }, uT: { value: 0 }, uOp: { value: 0.13 },
       uC: { value: new THREE.Color(0x9ec4ff) },
       uOa: { value: OCC.map((o) => new THREE.Vector3(o[0], o[1], o[2])) },
       uOb: { value: OCC.map((o) => new THREE.Vector3(o[3], o[4], o[5])) },
