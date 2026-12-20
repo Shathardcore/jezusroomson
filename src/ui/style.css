@@ -239,6 +239,7 @@ body.touch #inv { bottom: auto; top: 124px; }
 .b21.pri { background: var(--accent); color: #0f1a14; border-color: transparent; }
 .b21:disabled { opacity: .45; cursor: default; }
 .b21 kbd { margin-left: 4px; }
+.b21.mode21.on { border-color: var(--accent); color: var(--accent); }
 .spect { color: var(--muted); }
 /* cards: cream stock, serif numerals, burgundy back with a gold lattice */
 .c21 { position: relative; width: 70px; height: 102px; border-radius: 10px; background: linear-gradient(170deg, #fbf5e8, #e8dcc2); box-shadow: 0 6px 16px rgba(0,0,0,.45), inset 0 0 0 2px rgba(120,90,40,.18); display: grid; place-items: center; }

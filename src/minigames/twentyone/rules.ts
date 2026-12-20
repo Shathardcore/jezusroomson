@@ -45,6 +45,8 @@ export interface T21 {
   /** Seat indices that won the last round / the match. */
   winners: number[];
   losers: number[];
+  /** Players only: the Dealer sits out, the last player with lives wins. */
+  noDealer?: boolean;
 }
 
 export const MAX_HUMANS = 4;
@@ -80,6 +82,7 @@ export function addSeat(st: T21, id: string, name: string): boolean {
 
 export function startRound(st: T21): void {
   st.round++;
+  if (st.round === 1 && st.noDealer) { st.seats[0].out = true; st.seats[0].lives = 0; }
   st.phase = 'play';
   st.deck = shuffle(Array.from({ length: 11 }, (_, i) => i + 1));
   st.target = 21;
@@ -190,10 +193,22 @@ function reveal(st: T21): void {
   log(st, st.losers.length ? 'r.result' : 'r.tie', { p: st.winners.map((i) => st.seats[i].name).join(', '), b: st.bet });
 }
 
-/** After a reveal: is the match decided? Dealer out → players alive win; all players out → dealer wins. */
+/** Players who can sit a match without the Dealer. */
+export const humanCount = (st: T21) => st.seats.filter((s) => !s.bot).length;
+
+/**
+ * After a reveal: is the match decided? Dealer out → players alive win; all players out → dealer wins.
+ * Without the Dealer: the last player with lives wins.
+ */
 export function matchOver(st: T21): boolean {
   const dealer = st.seats[0];
   const humans = st.seats.filter((s) => !s.bot && !s.out);
+  if (st.noDealer) {
+    if (humans.length > 1) return false;
+    st.phase = 'over';
+    st.winners = st.seats.map((s, i) => (!s.bot && !s.out ? i : -1)).filter((i) => i >= 0);
+    return true;
+  }
   if (dealer.out || !humans.length) {
     st.phase = 'over';
     st.winners = dealer.out ? st.seats.map((s, i) => (!s.bot && !s.out ? i : -1)).filter((i) => i >= 0) : [0];

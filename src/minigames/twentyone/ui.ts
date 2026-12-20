@@ -4,7 +4,7 @@
  * Player names are user text, so they only ever go through textContent.
  */
 import { t, type Key } from '@/i18n';
-import { TARGETED, total, openSum, type T21, type TrickId } from './rules';
+import { TARGETED, humanCount, total, openSum, type T21, type TrickId } from './rules';
 import { banner, rulesCard } from './help';
 import { drawTrickCard, trickIconEl, TRICK_COLOR } from './art';
 
@@ -13,6 +13,8 @@ export interface UiHandlers {
   stand(): void;
   trick(i: number, to?: number): void;
   leave(): void;
+  /** Lobby only: play without the Dealer (true) or with him. */
+  mode(noDealer: boolean): void;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: string) => {
@@ -153,7 +155,8 @@ export class T21Ui {
     // round result banner + heart shake
     if (st.phase === 'reveal' && this.lastPhase !== 'reveal') {
       const ws = st.winners.map((i) => (i === mine ? t('tea.you') : st.seats[i]?.name ?? '')).join(', ');
-      if (!st.winners.length) this.show(t('t21.resTie'), t('r.tie'), 'tie');
+      // everyone still in shares the best total: nobody loses anything
+      if (!st.winners.length || !st.losers.length) this.show(t('t21.resTie'), t('r.tie'), 'tie');
       else if (mine >= 0 && st.winners.includes(mine)) this.show(t('t21.resWin'), t('t21.resLoseOthers', { b: st.bet }), 'ok');
       else this.show(t('t21.resOther', { p: ws }), mine >= 0 && st.losers.includes(mine) ? t('t21.resMinus', { b: meSeat?.shield ? Math.max(0, st.bet - 1) : st.bet }) : '', 'bad');
     }
@@ -161,7 +164,11 @@ export class T21Ui {
     let line = '';
     if (st.phase === 'lobby') line = t('t21.wait', { s: Math.max(0, Math.ceil((st.until - Date.now()) / 1000)) });
     else if (st.phase === 'play') line = myTurn ? t('t21.yourTurn') : t('t21.turnOf', { p: st.seats[st.turn]?.name ?? '' });
-    else if (st.phase === 'over') line = mine >= 0 && st.winners.includes(mine) ? t('t21.win') : st.winners.includes(0) ? t('t21.lose') : t('t21.over');
+    else if (st.phase === 'over') {
+      const ws = st.winners.map((i) => st.seats[i]?.name ?? '').join(', ');
+      if (st.noDealer) line = mine >= 0 && st.winners.includes(mine) ? t('t21.winPvp') : ws ? t('t21.wonBy', { p: ws }) : t('t21.over');
+      else line = mine >= 0 && st.winners.includes(mine) ? t('t21.win') : st.winners.includes(0) ? t('t21.lose') : t('t21.over');
+    }
     if (this.pending >= 0) line = t('t21.pick');
     this.mid.append(el('div', 'turn21' + (myTurn ? ' mine' : ''), line));
     const lg = el('div', 'log21');
@@ -213,6 +220,16 @@ export class T21Ui {
     mk(t('t21.draw'), 'E', () => this.h.draw(), true);
     mk(t('t21.stand'), t('key.space'), () => this.h.stand());
     mk(t('t21.leave'), 'Q', () => this.h.leave());
+    if (st.phase === 'lobby') {
+      // with at least two players at the table the Dealer can sit out
+      const b = el('button', 'b21 mode21' + (st.noDealer ? ' on' : ''), t(st.noDealer ? 't21.modePvp' : 't21.modeDealer'));
+      const can = humanCount(st) >= 2;
+      b.disabled = !can;
+      b.title = can ? t('t21.modeHint') : t('t21.modeNeed');
+      b.addEventListener('click', () => this.h.mode(!st.noDealer));
+      btns.append(b);
+      if (!can) this.me.append(el('div', 'spect', t('t21.modeNeed')));
+    }
     this.me.append(btns);
   }
 }

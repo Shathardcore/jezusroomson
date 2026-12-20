@@ -62,6 +62,7 @@ export class TrickFx {
   private shakeT = 0;
   private shakeK = 0;
   private group = new THREE.Group();
+  private lane = 1;
   /** Called at the moment a card hits the felt (world reactions: dealer flinch, chips…). */
   onImpact: ((id: TrickId) => void) | null = null;
 
@@ -82,13 +83,11 @@ export class TrickFx {
     const card = new THREE.Mesh(new THREE.BoxGeometry(CW, CH, 0.006), [edge, edge, edge, edge, front, backM]);
     this.group.add(card);
     const Y = this.tableY;
-    // land just past the middle as seen from this client's camera, so the hand panel never hides it
     const cam = this.ctx.engine.camera.position;
-    const away = new THREE.Vector3(-cam.x, 0, -cam.z);
-    if (away.lengthSq() < 1e-4) away.set(0, 0, -1);
-    away.normalize();
-    const land = away.clone().multiplyScalar(0.6);
-    if (to) land.lerp(to.clone().setY(0), 0.18);
+    // the dealt cards lie in rows along the near and far edges and the target sits in the middle,
+    // so tricks land in the free lanes left/right of the target (alternating, so two never stack)
+    // (the felt rows run along the table's x axis, whatever chair this client sits on)
+    const land = new THREE.Vector3((this.lane = -this.lane) * 0.62, 0, 0.04);
     land.y = Y + 0.004;
     const apex = land.clone().lerp(from.clone().setY(Y), 0.25);
     apex.y = Y + 0.62;

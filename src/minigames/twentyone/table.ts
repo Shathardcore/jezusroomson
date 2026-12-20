@@ -5,7 +5,7 @@
  * `ctx.shared('t21')`, which every client renders. Offline it is the same path with one player.
  */
 import type { WorldContext } from '@/game/types';
-import { act, addSeat, alive, botMove, lobby, matchOver, startRound, type Act, type T21 } from './rules';
+import { act, addSeat, alive, botMove, humanCount, lobby, matchOver, startRound, type Act, type T21 } from './rules';
 
 const KEY = 't21';
 const TURN_MS = 30000;
@@ -24,6 +24,7 @@ export class T21Table {
       ctx.net.onEvent('t21.join', (d, from) => this.master() && this.onJoin(from, String((d as { name?: string })?.name ?? '?'))),
       ctx.net.onEvent('t21.leave', (_d, from) => this.master() && this.onLeave(from)),
       ctx.net.onEvent('t21.act', (d, from) => this.master() && this.onAct(from, d as Act)),
+      ctx.net.onEvent('t21.mode', (d, from) => this.master() && this.onMode(from, !!(d as { off?: boolean })?.off)),
     );
   }
   onChange(fn: (s: T21 | null) => void): () => void { this.fns.add(fn); return () => this.fns.delete(fn); }
@@ -32,6 +33,8 @@ export class T21Table {
   join(name: string): void { this.ctx.net.event('t21.join', { name }); }
   leave(): void { this.ctx.net.event('t21.leave'); }
   send(a: Act): void { this.ctx.net.event('t21.act', a); }
+  /** In the lobby: play with (false) or without (true) the Dealer. */
+  setNoDealer(off: boolean): void { this.ctx.net.event('t21.mode', { off }); }
 
   private master(): boolean {
     const ids = this.ctx.net.playersIn(this.world).slice().sort();
@@ -51,6 +54,14 @@ export class T21Table {
     st.until = Date.now() + (this.ctx.net.online && this.ctx.net.playersIn(this.world).length > 1 ? 6000 : 900);
     this.commit(st);
   }
+  private onMode(id: string, off: boolean): void {
+    const st = this.clone();
+    if (!st || st.phase !== 'lobby' || !st.seats.some((s) => s.id === id)) return;
+    st.noDealer = off;
+    // give everyone a moment to see the switch
+    st.until = Math.max(st.until, Date.now() + 3000);
+    this.commit(st);
+  }
   private onLeave(id: string): void {
     const st = this.clone();
     if (!st) return;
@@ -61,7 +72,7 @@ export class T21Table {
       if (st.phase === 'play' && st.turn === i) act(st, i, { a: 'stand' });
       st.seats[i].out = true;
       st.seats[i].lives = 0;
-      if (st.phase !== 'over' && !st.seats.some((s) => !s.bot && !s.out)) matchOver(st);
+      if (st.phase !== 'over' && (st.noDealer || !st.seats.some((s) => !s.bot && !s.out))) matchOver(st);
     }
     this.commit(st);
   }
@@ -90,7 +101,11 @@ export class T21Table {
     const gone = st0.seats.find((s) => !s.bot && !s.out && !here.has(s.id));
     if (gone) { this.onLeave(gone.id); return; }
     if (st0.phase === 'lobby') {
-      if (now > st0.until && st0.seats.length > 1) { const st = this.clone()!; startRound(st); st.until = now + TURN_MS; this.commit(st); }
+      if (now > st0.until && st0.seats.length > 1) {
+        const st = this.clone()!;
+        // a lone player cannot sit a match without the Dealer
+        if (st.noDealer && humanCount(st) < 2) st.noDealer = false;
+        startRound(st); st.until = now + TURN_MS; this.commit(st); }
       return;
     }
     if (st0.phase === 'reveal') {

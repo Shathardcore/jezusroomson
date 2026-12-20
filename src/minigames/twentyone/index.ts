@@ -48,7 +48,7 @@ export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void,
       const l = st.log[st.log.length - 1];
       if (l?.k === 'r.draw') ctx.sfx('card');
       if (l?.k === 'r.trick') ctx.sfx('pop');
-      if (st.phase === 'reveal' && lastPhase !== 'reveal') ctx.sfx(me >= 0 && st.winners.includes(me) ? 'fix' : me >= 0 && st.losers.includes(me) ? 'hurt' : 'flip');
+      if (st.phase === 'reveal' && lastPhase !== 'reveal') ctx.sfx(!st.losers.length ? 'flip' : me >= 0 && st.winners.includes(me) ? 'fix' : me >= 0 && st.losers.includes(me) ? 'hurt' : 'flip');
       if (st.phase === 'play' && st.turn === me && lastPhase === 'play') ctx.sfx('pickup');
       lastLog = st.log.length;
       lastPhase = st.phase;
@@ -57,9 +57,9 @@ export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void,
       rewarded = st.match;
       Save.set('rec.t21.wins', Save.get('rec.t21.wins', 0) + 1);
       void ctx.wallet.earn('win.t21'); ctx.wallet.track('cards');
-      ctx.flag('ach.t21', true);
       ctx.sfx('win');
-      onWin();
+      // beating friends is its own glory: the Dealer's achievement and the attic prizes need the Dealer
+      if (!st.noDealer) { ctx.flag('ach.t21', true); onWin(); }
     }
   };
   return {
@@ -73,6 +73,7 @@ export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void,
         stand: () => table.send({ a: 'stand' }),
         trick: (i, to) => table.send({ a: 'trick', i, to }),
         leave: () => ctx.stopMinigame(),
+        mode: (off) => table.setNoDealer(off),
       });
       off = table.onChange(() => { react(); render(); });
       addEventListener('keydown', onKey, true);
