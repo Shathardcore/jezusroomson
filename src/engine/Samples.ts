@@ -13,6 +13,7 @@ const N = {
   click: 5, ui: 4, pickup: 2, coin: 1, 'metal-light': 3, latch: 1, boom: 5, 'boom-low': 2, splash: 1, shot: 5,
   pop: 3, hit: 5, kill: 5, 'glass-light': 5, 'glass-heavy': 5, win: 1, fix: 1, over: 1, bad: 1, error: 4,
   thud: 5, zap: 2, chat: 1, join: 1, card: 8, shuffle: 1, chips: 4,
+  spit: 3, drip: 1, bubble: 2, swish: 3, beep: 2,
 } as const;
 type Id = keyof typeof N;
 export type Surface = 'wood' | 'carpet' | 'concrete' | 'grass' | 'snow';
@@ -62,12 +63,18 @@ export const BANK: Partial<Record<SfxName, Layer[]>> = {
   reload: [L('latch', 0.4, [1.05, 1.2]), L('metal-light', 0.22, [1.1, 1.3], 0.28)],
   hitmark: [L('hit', 0.16, [1.7, 2])],
   empty: [L('click', 0.35, [0.6, 0.7])],
+  // Snake Land: soft auto-fire and apples, kept under the music (shots fire several times a second)
+  spit: [L('spit', 0.13, [1.05, 1.35]), L('drip', 0.05, [1.2, 1.5])],
+  eat: [L('bubble', 0.24, [0.95, 1.15]), L('shimmer-short', 0.05)],
+  swish: [L('swish', 0.15, [0.95, 1.15])],
+  lob: [L('spit', 0.15, [0.7, 0.85]), L('swish', 0.06, [0.8, 0.9])],
+  spark: [L('beep', 0.09, [0.9, 1.1]), L('zap', 0.05, [1, 1.15])],
 };
 
 /** What each world plays, preloaded on entry (plus CORE everywhere). */
 const CORE: SfxName[] = ['step', 'jump', 'land', 'flip', 'ui', 'click', 'pickup', 'whoosh', 'portal', 'bad', 'chat', 'join'];
 const WORLD: Record<string, SfxName[]> = {
-  room: ['door', 'boom', 'thud', 'glass', 'crack', 'hurt', 'fix'],
+  room: ['door', 'boom', 'thud', 'glass', 'crack', 'hurt', 'fix', 'spit', 'eat', 'swish', 'lob', 'spark', 'pop', 'coin', 'over'],
   city: ['door', 'thud', 'fix', 'over', 'boom', 'coin', 'gunP', 'reload', 'hitmark', 'hurt', 'glass'],
   arena: ['boom', 'coin', 'gunP', 'gunS', 'gunSG', 'gunR', 'gunL', 'reload', 'hitmark', 'empty', 'hurt', 'win', 'over', 'thud', 'pickup'],
   nether: ['thud', 'over', 'repair'],

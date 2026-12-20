@@ -16,6 +16,7 @@ import './style.css';
 
 export const LANE_COLORS = ['#ff5a5a', '#5b8fd9', '#f2d14a', '#5bd98f'];
 const LANE_KEYS = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
+const VOL = 1.35;
 const MODES = [{ k: 'rh.m0', sp: 1, mul: 1 }, { k: 'rh.m1', sp: 1.3, mul: 1.3 }, { k: 'rh.m2', sp: 1.6, mul: 1.7 }] as const;
 const TAPE_SONGS = 9;
 const UNL = [0, 0, 0, 0, 0, 0, 0, 0, 0, 160000, 210000, 750000, 270000, 330000, 80000, 400000, 480000, 560000, 110000, 650000, 980000, 1120000, 860000, 1300000, 1800000];
@@ -83,8 +84,11 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
     if (!A) return null;
     if (!bus) {
       bus = A.createGain();
-      bus.gain.value = 0.55 * Save.get('vol', 0.8);
-      bus.connect(A.destination);
+      bus.gain.value = VOL * Save.get('vol', 0.8);
+      // louder than before (user: too quiet), a soft compressor keeps the peaks from clipping
+      const comp = A.createDynamicsCompressor();
+      comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
+      bus.connect(comp).connect(A.destination);
       noise = A.createBuffer(1, A.sampleRate, A.sampleRate);
       const d = noise.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -270,7 +274,7 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
     const r = makeChart(SONGS[cur], M.sp);
     chart = r.chart; B = r.built; sp = r.sp; len = B.len * sp;
     bus!.gain.cancelScheduledValues(A.currentTime);
-    bus!.gain.setTargetAtTime(0.55 * Save.get('vol', 0.8), A.currentTime, 0.02);
+    bus!.gain.setTargetAtTime(VOL * Save.get('vol', 0.8), A.currentTime, 0.02);
     t0 = A.currentTime + 0.6; next = t0; step = 0; kicks = [];
     sc = 0; cb = 0; mx = 0; hit = 0; per = 0; miss = 0; hp = 100; pops = []; res = null;
     mode = 'play';

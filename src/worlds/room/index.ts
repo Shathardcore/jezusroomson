@@ -17,6 +17,8 @@ import { kidWorld } from './kidworld';
 
 /** Floor crack to the pool finale: in plain sight, away from the cellar hatch and off the rug. */
 const CRACK = new THREE.Vector3(3.0, 0.02, -0.45);
+/** Torn wallpaper in the corner by the bed: yellow Backrooms wallpaper shows through (entrance). */
+const TEAR = new THREE.Vector3(3.9, 0.85, 2.62);
 const RGB_SETS = [[0x5be3a8, 0x6aa3ff, 0xd98cff], [0xff5a5a, 0xff9a3c, 0xffd23c], [0x3cffd2, 0x3c8cff, 0x7a3cff], [0xffffff, 0xffffff, 0xffffff]];
 
 const factory: WorldFactory = (ctx) => {
@@ -119,7 +121,7 @@ const factory: WorldFactory = (ctx) => {
     ctx.sfx('glass');
     R.shatter();
   };
-  if (windowBroken()) R.glass.visible = false;
+  if (windowBroken()) { R.glass.visible = false; R.brokenFrame(); }
   const meow = { t: 8 };
   const I: Interactable[] = [
     { id: 'snake', label: 'it.snake', at: v3(-3.65, 1.35, 0.1), radius: 1.7, use: () => ctx.startMinigame(snake(ctx, R.screen, (n) => n >= 20 && unlock('ach.snake20'), {
@@ -172,6 +174,10 @@ const factory: WorldFactory = (ctx) => {
       use: () => (ctx.items.has('ring') ? ctx.goTo('attic') : (ctx.sfx('bad'), ctx.hud.toast(t('q.needRing')))),
     },
     {
+      id: 'tear', label: 'it.tear', at: TEAR.clone(), radius: 1.4, noAim: true,
+      use: () => { ctx.sfx('whoosh'); ctx.hud.toast(t('q.tear'), false, 1600); ctx.goTo('backrooms'); },
+    },
+    {
       id: 'crack', label: 'it.crack', at: CRACK.clone(), radius: 1.5,
       use: () => {
         if (!ctx.items.has('hammer')) { ctx.sfx('thud'); ctx.hud.toast(t('q.needHammer')); return; }
@@ -205,6 +211,28 @@ const factory: WorldFactory = (ctx) => {
   crack.position.set(CRACK.x, 0.01, CRACK.z);
   R.root.add(crack);
 
+  // torn wallpaper: a ragged hole in the purple paper, flickering yellow wallpaper behind it
+  const tearTex = canvasTex(256, 320, (c, w, h) => {
+    const r = rng(31);
+    const pts: [number, number][] = [];
+    for (let i = 0; i < 26; i++) { const a = (i / 26) * Math.PI * 2, k = 0.62 + r() * 0.38; pts.push([w / 2 + Math.cos(a) * w * 0.44 * k, h / 2 + Math.sin(a) * h * 0.45 * k]); }
+    const path = () => { c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); };
+    // curled paper edge
+    c.save(); c.translate(w / 2, h / 2); c.scale(1.12, 1.08); c.translate(-w / 2, -h / 2); path(); c.fillStyle = '#e9dcf2'; c.fill(); c.restore();
+    path(); c.save(); c.clip();
+    c.fillStyle = '#c9b45a'; c.fillRect(0, 0, w, h);
+    c.strokeStyle = 'rgba(120,100,30,.45)'; c.lineWidth = 3;
+    for (let y = -20; y < h + 20; y += 22) { c.beginPath(); for (let x = 0; x <= w; x += 16) c.lineTo(x, y + ((x / 16) % 2 ? 8 : 0)); c.stroke(); }
+    const g = c.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, w * 0.6); g.addColorStop(0, 'rgba(255,240,170,.25)'); g.addColorStop(1, 'rgba(40,30,5,.6)');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    c.restore();
+  });
+  const tearM = new THREE.MeshStandardMaterial({ map: tearTex, transparent: true, roughness: 0.9, emissive: 0xfff0a0, emissiveMap: tearTex, emissiveIntensity: 0.25, polygonOffset: true, polygonOffsetFactor: -2 });
+  const tear = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.78), tearM);
+  tear.position.set(3.985, TEAR.y, TEAR.z);
+  tear.rotation.y = -Math.PI / 2;
+  R.root.add(tear);
+
   // ---- per-frame ----
   let bedVy = 0;
   const update = (dt: number, time: number) => {
@@ -214,6 +242,7 @@ const factory: WorldFactory = (ctx) => {
     kids.update(time, ctx.player.pos, ctx.engine.camera.position);
     cats.forEach((c, i) => c.o.visible && animateCat(c.o, time, i * 2));
     R.updateShards(dt);
+    tearM.emissiveIntensity = Math.sin(time * 31) + Math.sin(time * 13.7) > 1.3 ? 0.05 : 0.25 + 0.05 * Math.sin(time * 3);
     if ((meow.t -= dt) <= 0) {
       meow.t = 9 + Math.random() * 8;
       if (catsFound() < 2) ctx.sfx('meow');

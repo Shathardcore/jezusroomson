@@ -1,5 +1,6 @@
 /** «Змеиный край» renderer: chunked tile canvases, 2.5D rocks/trees, y-sorted creatures, minimap with fog. */
 import { BI, type Biome } from './defs';
+import { drawBoss, drawEnemy } from './creatures';
 import { N, type Boss, type Ent, type SnakeLand } from './sim';
 
 const CS = 16, TP = 24;
@@ -10,7 +11,7 @@ const GND = new Map<Biome, { b: string; a: string; t: string }>();
 function gnd(B: Biome) { let g = GND.get(B); if (!g) { const dk = B.lava ? '#16141a' : B.ice ? '#5a6a80' : '#1c2430', b = mixc(B.base, dk, B.ice ? 0.32 : B.lava ? 0.45 : 0.3); g = { b, a: mixc(b, B.alt, 0.3), t: mixc(b, B.tall, 0.35) }; GND.set(B, g); } return g; }
 const rngOf = (seed: number) => () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
-export interface View { X: CanvasRenderingContext2D; w: number; h: number; DPR: number; S: number; mouse: { x: number; y: number; on: boolean }; label: (k: 'nest' | 'boss' | 'portal') => string; useKey: string }
+export interface View { X: CanvasRenderingContext2D; w: number; h: number; DPR: number; S: number; mouse: { x: number; y: number; on: boolean }; label: (k: 'nest' | 'boss' | 'portal') => string }
 
 export class LandDraw {
   cam = { x: N / 2, y: N / 2 };
@@ -99,7 +100,6 @@ export class LandDraw {
         X.fillStyle = '#6a6f80'; X.fillRect(p[0] - S * 0.2, p[1] - S * 0.7, S * 0.4, S * 0.9);
         X.fillStyle = it.open ? '#444' : `hsl(${(s.t * 60) % 360},80%,70%)`; X.beginPath(); X.arc(p[0], p[1] - S * 0.45, S * 0.12, 0, 6.3); X.fill();
       }
-      if (s.near === it) { X.fillStyle = '#fff'; X.font = `bold ${13 * DPR}px system-ui`; X.textAlign = 'center'; X.fillText(v.useKey, p[0], p[1] - S * 0.85); }
     }
     // nests
     for (const n of s.nests) {
@@ -123,7 +123,7 @@ export class LandDraw {
     if (s.boss) L.push(s.boss);
     L.push({ me: true, y: P.y });
     L.sort((a, b) => a.y - b.y);
-    for (const e of L) { if ('me' in e) this.snake(s, v, W2S); else if ('boss' in e && e.boss) this.boss(s, X, S, DPR, W2S, e); else this.enemy(X, S, DPR, W2S, e as Ent); }
+    for (const e of L) { if ('me' in e) this.snake(s, v, W2S); else if ('boss' in e && e.boss) drawBoss(X, S, DPR, W2S, e, s.t); else drawEnemy(X, S, DPR, W2S, e as Ent, s.t); }
     if (P.w.id === 'thorn') for (const p of P.w.pts) { const q = W2S(p.x, p.y); X.fillStyle = '#9ad05a'; X.save(); X.translate(q[0], q[1]); X.rotate(s.t * 8); X.beginPath(); for (let i = 0; i < 4; i++) { X.lineTo(Math.cos(i * 1.57) * S * 0.22, Math.sin(i * 1.57) * S * 0.22); X.lineTo(Math.cos(i * 1.57 + 0.78) * S * 0.08, Math.sin(i * 1.57 + 0.78) * S * 0.08); } X.fill(); X.restore(); }
     // shots
     for (const b of s.B) {
@@ -231,44 +231,6 @@ export class LandDraw {
     X.fillStyle = '#111'; X.beginPath(); X.arc(S * 0.24, -S * 0.14, S * 0.05, 0, 6.3); X.arc(S * 0.24, S * 0.14, S * 0.05, 0, 6.3); X.fill();
     if (Math.sin(s.t * 7) > 0.6) { X.strokeStyle = '#ff3a5a'; X.lineWidth = 2 * DPR; X.beginPath(); X.moveTo(S * 0.44, 0); X.lineTo(S * 0.66, 0); X.lineTo(S * 0.74, -S * 0.06); X.moveTo(S * 0.66, 0); X.lineTo(S * 0.74, S * 0.06); X.stroke(); }
     X.restore(); X.globalAlpha = 1;
-  }
-
-  private enemy(X: CanvasRenderingContext2D, S: number, DPR: number, W2S: (x: number, y: number) => [number, number], e: Ent) {
-    const q = W2S(e.x, e.y), r = e.r * S, fl = e.fl > 0;
-    X.fillStyle = 'rgba(0,0,0,.25)'; X.beginPath(); X.ellipse(q[0], q[1] + r * 0.6, r * 0.9, r * 0.35, 0, 0, 6.3); X.fill();
-    X.strokeStyle = 'rgba(255,60,70,.85)'; X.lineWidth = 2 * DPR; X.beginPath(); X.ellipse(q[0], q[1] + r * 0.6, r * 1.05, r * 0.42, 0, 0, 6.3); X.stroke();
-    let hy = e.fly ? q[1] - S * (0.9 + 0.1 * Math.sin(e.t * 6)) : q[1];
-    if (e.k === 'frog' && (e.hop ?? 0) > 0) hy -= S * 0.25;
-    X.save(); X.translate(q[0], hy); X.rotate(e.k === 'hedge' && e.st === 'roll' ? e.t * 20 : e.a || 0);
-    const col = fl ? '#fff' : e.col;
-    X.fillStyle = col;
-    switch (e.k) {
-      case 'mouse': X.beginPath(); X.ellipse(0, 0, r * 1.1, r * 0.7, 0, 0, 6.3); X.fill(); X.fillStyle = fl ? '#fff' : '#e8a0a8'; X.beginPath(); X.arc(r * 0.6, -r * 0.55, r * 0.3, 0, 6.3); X.arc(r * 0.6, r * 0.55, r * 0.3, 0, 6.3); X.fill(); X.strokeStyle = col; X.lineWidth = 2; X.beginPath(); X.moveTo(-r, 0); X.quadraticCurveTo(-r * 1.8, r * 0.6, -r * 2.2, 0); X.stroke(); break;
-      case 'beetle': X.beginPath(); X.ellipse(0, 0, r, r * 0.8, 0, 0, 6.3); X.fill(); X.strokeStyle = 'rgba(255,255,255,.3)'; X.lineWidth = 2; X.beginPath(); X.moveTo(-r, 0); X.lineTo(r * 0.6, 0); X.stroke(); X.fillStyle = '#111'; X.beginPath(); X.arc(r * 0.9, 0, r * 0.35, 0, 6.3); X.fill(); break;
-      case 'hedge': X.fillStyle = fl ? '#fff' : '#4a3a2a'; for (let i = 0; i < 12; i++) { X.beginPath(); X.moveTo(Math.cos(i * 0.52) * r * 0.6, Math.sin(i * 0.52) * r * 0.6); X.lineTo(Math.cos(i * 0.52 + 0.26) * r * 1.35, Math.sin(i * 0.52 + 0.26) * r * 1.35); X.lineTo(Math.cos(i * 0.52 + 0.52) * r * 0.6, Math.sin(i * 0.52 + 0.52) * r * 0.6); X.fill(); } X.fillStyle = col; X.beginPath(); X.arc(0, 0, r * 0.85, 0, 6.3); X.fill(); X.fillStyle = '#e8c8a0'; X.beginPath(); X.arc(r * 0.7, 0, r * 0.35, 0, 6.3); X.fill(); break;
-      case 'frog': X.beginPath(); X.ellipse(0, 0, r, r * 0.85, 0, 0, 6.3); X.fill(); X.fillStyle = '#fff'; X.beginPath(); X.arc(r * 0.5, -r * 0.5, r * 0.3, 0, 6.3); X.arc(r * 0.5, r * 0.5, r * 0.3, 0, 6.3); X.fill(); X.fillStyle = '#111'; X.beginPath(); X.arc(r * 0.6, -r * 0.5, r * 0.14, 0, 6.3); X.arc(r * 0.6, r * 0.5, r * 0.14, 0, 6.3); X.fill(); if (e.st === 'tongue') { X.strokeStyle = '#ff6a9a'; X.lineWidth = 4 * DPR; X.beginPath(); X.moveTo(r, 0); X.lineTo(5.5 * S * Math.min(1, e.t * 8), 0); X.stroke(); } break;
-      case 'hawk': { const fw = Math.sin(e.t * 12) * r * 0.4; X.beginPath(); X.moveTo(r * 1.1, 0); X.lineTo(-r * 0.3, -r * 2.2 - fw); X.lineTo(-r * 0.7, 0); X.lineTo(-r * 0.3, r * 2.2 + fw); X.closePath(); X.fill(); X.fillStyle = '#e8c24a'; X.beginPath(); X.moveTo(r * 1.4, 0); X.lineTo(r * 1.05, -r * 0.15); X.lineTo(r * 1.05, r * 0.15); X.fill(); break; }
-      case 'scorp': X.beginPath(); X.ellipse(0, 0, r, r * 0.7, 0, 0, 6.3); X.fill(); X.strokeStyle = col; X.lineWidth = 3 * DPR; X.beginPath(); X.moveTo(-r, 0); X.quadraticCurveTo(-r * 2, -r * 1.2, -r * 0.6, -r * 1.4); X.stroke(); X.beginPath(); X.arc(r * 1.1, -r * 0.5, r * 0.3, 0, 6.3); X.arc(r * 1.1, r * 0.5, r * 0.3, 0, 6.3); X.fill(); break;
-      case 'slug': X.beginPath(); X.ellipse(0, 0, r * 1.2, r * 0.7, 0, 0, 6.3); X.fill(); X.strokeStyle = col; X.lineWidth = 2; X.beginPath(); X.moveTo(r, -r * 0.3); X.lineTo(r * 1.5, -r * 0.7); X.moveTo(r, r * 0.3); X.lineTo(r * 1.5, r * 0.7); X.stroke(); break;
-      case 'crab': X.beginPath(); X.ellipse(0, 0, r * 0.9, r * 1.1, 0, 0, 6.3); X.fill(); X.beginPath(); X.arc(r * 0.9, -r * 0.9, r * 0.4, 0, 6.3); X.arc(r * 0.9, r * 0.9, r * 0.4, 0, 6.3); X.fill(); X.fillStyle = '#111'; X.beginPath(); X.arc(r * 0.5, -r * 0.25, r * 0.12, 0, 6.3); X.arc(r * 0.5, r * 0.25, r * 0.12, 0, 6.3); X.fill(); break;
-      case 'shade': X.globalAlpha = 0.85; X.fillStyle = fl ? '#fff' : '#1a0f26'; X.beginPath(); for (let i = 0; i < 10; i++) { const rr = r * (1 + 0.25 * Math.sin(e.t * 8 + i * 2)); X.lineTo(Math.cos(i * 0.628) * rr, Math.sin(i * 0.628) * rr); } X.fill(); X.globalAlpha = 1; X.fillStyle = '#ff3a6a'; X.beginPath(); X.arc(r * 0.35, -r * 0.3, r * 0.15, 0, 6.3); X.arc(r * 0.35, r * 0.3, r * 0.15, 0, 6.3); X.fill(); break;
-      case 'fbug': X.beginPath(); X.arc(0, 0, r, 0, 6.3); X.fill(); X.fillStyle = e.st === 'fuse' && Math.floor(e.t * 14) % 2 ? '#fff' : '#ffd04a'; X.beginPath(); X.arc(-r * 0.2, 0, r * 0.5, 0, 6.3); X.fill(); break;
-    }
-    X.restore();
-    if (e.hp < e.mhp && e.k !== 'mouse') { X.fillStyle = 'rgba(0,0,0,.5)'; X.fillRect(q[0] - r, hy - r - 6 * DPR, r * 2, 3 * DPR); X.fillStyle = '#ff6a4a'; X.fillRect(q[0] - r, hy - r - 6 * DPR, r * 2 * Math.max(0, e.hp / e.mhp), 3 * DPR); }
-  }
-
-  private boss(s: SnakeLand, X: CanvasRenderingContext2D, S: number, DPR: number, W2S: (x: number, y: number) => [number, number], b: Boss) {
-    const q = W2S(b.x, b.y), r = b.r * S, z = b.z * S;
-    X.fillStyle = 'rgba(0,0,0,.3)'; X.beginPath(); X.ellipse(q[0], q[1] + r * 0.5, r * 1.2 * (1 - z / (S * 4)), r * 0.45, 0, 0, 6.3); X.fill();
-    X.save(); X.translate(q[0], q[1] - z); X.rotate(b.a || 0); X.shadowColor = 'rgba(0,0,0,.9)'; X.shadowBlur = 8 * DPR;
-    const col = b.fl > 0 ? '#fff' : b.c;
-    X.fillStyle = col; X.beginPath(); X.ellipse(-r * 0.4, 0, r * 1.2, r * 0.75, 0, 0, 6.3); X.fill();
-    X.fillStyle = b.c2; for (let i = 0; i < 4; i++) { X.beginPath(); X.arc(-r * 1.2 + i * r * 0.5, 0, r * 0.16, 0, 6.3); X.fill(); }
-    X.fillStyle = col; X.beginPath(); X.ellipse(r * 0.75, 0, r * 0.55, r * 0.45, 0, 0, 6.3); X.fill();
-    X.strokeStyle = col; X.lineWidth = r * 0.25; X.beginPath(); X.moveTo(-r * 1.5, 0); X.quadraticCurveTo(-r * 2.2, r * 0.8 * Math.sin(s.t * 3), -r * 2.6, 0); X.stroke();
-    X.fillStyle = b.phase === 2 ? '#ff2a2a' : '#ffd04a'; X.beginPath(); X.arc(r, -r * 0.2, r * 0.11, 0, 6.3); X.arc(r, r * 0.2, r * 0.11, 0, 6.3); X.fill();
-    X.restore();
   }
 
   private minimap(s: SnakeLand) {

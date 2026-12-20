@@ -53,5 +53,10 @@ They were trimmed, peak-normalised and converted to mono MP3 (80 kbps). Credit i
 | `card-1..8.mp3` | Kenney Casino Audio | card-place-1.ogg, card-place-2.ogg, card-place-3.ogg, card-place-4.ogg, card-slide-1.ogg, card-slide-2.ogg, card-slide-3.ogg, card-slide-4.ogg |
 | `shuffle-1..1.mp3` | Kenney Casino Audio | card-shuffle.ogg |
 | `chips-1..4.mp3` | Kenney Casino Audio | chips-stack-1.ogg, chips-stack-2.ogg, chips-stack-3.ogg, chips-stack-4.ogg |
+| `spit-1..3.mp3` | Wyzowl SFX Kit | pop-small-out.flac, pop-medium-out.flac, pop-small-in.flac |
+| `drip-1..1.mp3` | Wyzowl SFX Kit | props-drip.flac (first drop only) |
+| `bubble-1..2.mp3` | Wyzowl SFX Kit | pop-small-bubble.flac, pop-large-bubble.flac |
+| `swish-1..3.mp3` | Wyzowl SFX Kit | swish-soft.flac, swipe-fast-soft.flac, whoosh-fast-soft.flac |
+| `beep-1..2.mp3` | Wyzowl SFX Kit | digital-blip-subtle.flac, digital-blip-clear.flac |
 
 The background music is not here: it is the classic game's own generative score (`src/engine/Music.ts`).

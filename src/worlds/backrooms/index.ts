@@ -19,6 +19,77 @@ const N = 26, CS = 5, WH = 3.1, WT = 0.24;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
+/** Eye texture (top pole = front): fibrous green-hazel iris, limbal ring, veiny wet sclera. */
+function eyeTex(): THREE.CanvasTexture {
+  return canvasTex(1024, 512, (x, w, h) => {
+    const g = x.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#f6efe4'); g.addColorStop(0.5, '#efe0d0'); g.addColorStop(1, '#d9a898');
+    x.fillStyle = g; x.fillRect(0, 0, w, h);
+    const IR = h * 0.12; // iris edge (v)
+    const ig = x.createLinearGradient(0, 0, 0, IR);
+    ig.addColorStop(0, '#2a2010'); ig.addColorStop(0.22, '#b88a38'); ig.addColorStop(0.45, '#6a7a34'); ig.addColorStop(0.85, '#3e5a2a'); ig.addColorStop(1, '#14180c');
+    x.fillStyle = ig; x.fillRect(0, 0, w, IR);
+    for (let i = 0; i < 700; i++) { const u = Math.random() * w; x.strokeStyle = `rgba(${Math.random() < 0.5 ? '230,200,120' : '20,30,10'},${0.15 + Math.random() * 0.3})`; x.lineWidth = 1 + Math.random() * 2; x.beginPath(); x.moveTo(u, h * 0.03); x.lineTo(u + (Math.random() - 0.5) * 8, IR * (0.6 + Math.random() * 0.4)); x.stroke(); }
+    x.fillStyle = 'rgba(10,12,6,.85)'; x.fillRect(0, IR - 6, w, 8);
+    const sh = x.createLinearGradient(0, IR, 0, IR + 26); sh.addColorStop(0, 'rgba(60,30,20,.35)'); sh.addColorStop(1, 'rgba(60,30,20,0)'); x.fillStyle = sh; x.fillRect(0, IR, w, 26);
+    // veins creeping from the back towards the iris
+    for (let k = 0; k < 70; k++) {
+      let u = Math.random() * w, v = h * (0.75 + Math.random() * 0.25), lw = 2.2 + Math.random() * 2;
+      x.strokeStyle = `rgba(${150 + Math.random() * 60},${10 + Math.random() * 25},${15 + Math.random() * 20},${0.5 + Math.random() * 0.4})`;
+      x.lineCap = 'round';
+      while (v > IR + 10 && lw > 0.4) {
+        const nu = u + (Math.random() - 0.5) * 30, nv = v - 8 - Math.random() * 18;
+        x.lineWidth = lw; x.beginPath(); x.moveTo(u, v); x.lineTo(nu, nv); x.stroke();
+        if (Math.random() < 0.12) { x.lineWidth = lw * 0.6; x.beginPath(); x.moveTo(nu, nv); x.lineTo(nu + (Math.random() - 0.5) * 50, nv - 20); x.stroke(); }
+        u = nu; v = nv; lw *= 0.95;
+      }
+    }
+  });
+}
+function lidTex(): THREE.CanvasTexture {
+  return canvasTex(512, 256, (x, w, h) => {
+    x.fillStyle = '#e8c0a8'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 30; i++) { x.strokeStyle = `rgba(110,50,40,${0.08 + Math.random() * 0.12})`; x.lineWidth = 2 + Math.random() * 3; const y = h * (0.55 + Math.random() * 0.4); x.beginPath(); x.moveTo(0, y); for (let u = 0; u <= w; u += 32) x.lineTo(u, y + Math.sin(u * 0.05 + i) * 4); x.stroke(); }
+    const e = x.createLinearGradient(0, h * 0.85, 0, h); e.addColorStop(0, 'rgba(120,40,40,0)'); e.addColorStop(1, 'rgba(120,30,30,.8)'); x.fillStyle = e; x.fillRect(0, h * 0.85, w, h * 0.15);
+  });
+}
+/** Full-screen veins that grow in from the screen edges (shown with the fear level). */
+function veinsOverlay(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  const W = 1280, H = 720;
+  c.width = W; c.height = H;
+  c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+  const x = c.getContext('2d')!;
+  const vg = x.createRadialGradient(W / 2, H / 2, H * 0.28, W / 2, H / 2, W * 0.62);
+  vg.addColorStop(0, 'rgba(60,0,0,0)'); vg.addColorStop(1, 'rgba(70,0,0,.8)');
+  x.fillStyle = vg; x.fillRect(0, 0, W, H);
+  x.lineCap = 'round';
+  const grow = (px: number, py: number, a: number, lw: number, len: number) => {
+    while (lw > 0.5 && len > 0) {
+      const nx = px + Math.cos(a) * 14, ny = py + Math.sin(a) * 14;
+      x.lineWidth = lw; x.beginPath(); x.moveTo(px, py); x.lineTo(nx, ny); x.stroke();
+      a += (Math.random() - 0.5) * 0.7; px = nx; py = ny; lw *= 0.93; len -= 14;
+      if (Math.random() < 0.13) grow(px, py, a + (Math.random() < 0.5 ? 0.7 : -0.7), lw * 0.7, len * 0.6);
+    }
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    x.strokeStyle = pass ? 'rgba(200,20,30,.75)' : 'rgba(40,0,4,.85)';
+    for (let i = 0; i < 46; i++) {
+      const side = i % 4, k = Math.random();
+      const [px, py] = side === 0 ? [k * W, 0] : side === 1 ? [W, k * H] : side === 2 ? [k * W, H] : [0, k * H];
+      const a = Math.atan2(H / 2 - py, W / 2 - px) + (Math.random() - 0.5) * 0.8;
+      grow(px, py, a, (pass ? 3 : 6) + Math.random() * 4, 90 + Math.random() * 190);
+    }
+  }
+  // keep the middle of the screen clear: veins only creep in from the edges
+  x.globalCompositeOperation = 'destination-out';
+  const cg = x.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, H * 0.62);
+  cg.addColorStop(0, 'rgba(0,0,0,1)'); cg.addColorStop(0.55, 'rgba(0,0,0,.85)'); cg.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = cg; x.fillRect(0, 0, W, H);
+  x.globalCompositeOperation = 'source-over';
+  return c;
+}
+
 interface Maze { v: Uint8Array; h: Uint8Array }
 const eW = (M: Maze, x: number, z: number) => M.v[z * (N + 1) + x];
 const sW = (M: Maze, x: number, z: number) => M.h[z * N + x];
@@ -281,28 +352,26 @@ const factory: WorldFactory = (ctx) => {
   }
   root.add(prints);
 
-  // the eye
+  // the eye: wet sclera with veins, fibrous iris, glossy cornea, fleshy lids (no halo behind it)
   const eye = new THREE.Group();
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.9, 32, 24), new THREE.MeshStandardMaterial({ color: 0xf4ecdc, roughness: 0.35, emissive: 0x331a10, emissiveIntensity: 0.3 }));
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.9, 48, 32), new THREE.MeshPhysicalMaterial({ map: eyeTex(), roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08, emissive: 0x2a0806, emissiveIntensity: 0.25 }));
+  ball.rotation.x = Math.PI / 2; // texture's top pole (iris) faces +Z, the direction lookAt points
   eye.add(ball);
-  const iris = new THREE.Mesh(new THREE.SphereGeometry(0.905, 32, 16, 0, Math.PI * 2, 0, 0.42), new THREE.MeshStandardMaterial({ color: 0x5a7a3a, roughness: 0.4 }));
-  iris.rotation.x = Math.PI / 2;
-  eye.add(iris);
-  const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.91, 24, 12, 0, Math.PI * 2, 0, 0.2), new THREE.MeshBasicMaterial({ color: 0x050302 }));
+  const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.906, 32, 12, 0, Math.PI * 2, 0, 0.16), new THREE.MeshBasicMaterial({ color: 0x020101, fog: false }));
   pupil.rotation.x = Math.PI / 2;
   eye.add(pupil);
-  const lidM = new THREE.MeshStandardMaterial({ color: 0x8a5a40, roughness: 0.8, side: THREE.DoubleSide });
+  const cornea = new THREE.Mesh(new THREE.SphereGeometry(0.93, 32, 12, 0, Math.PI * 2, 0, 0.62), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, roughness: 0, clearcoat: 1, clearcoatRoughness: 0, depthWrite: false }));
+  cornea.rotation.x = Math.PI / 2;
+  eye.add(cornea);
+  const lidM = new THREE.MeshStandardMaterial({ map: lidTex(), color: 0xb07a62, roughness: 0.75, side: THREE.DoubleSide });
   const lids = [0, 1].map((i) => {
-    const l = new THREE.Mesh(new THREE.SphereGeometry(0.95, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), lidM);
+    const l = new THREE.Mesh(new THREE.SphereGeometry(0.97, 40, 14, 0, Math.PI * 2, 0, Math.PI / 2), lidM);
     const pv = new THREE.Group();
     pv.add(l);
     if (i) l.rotation.x = Math.PI;
     eye.add(pv);
     return pv;
   });
-  const socket = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.6, 32), new THREE.MeshBasicMaterial({ color: 0x1a0c04, transparent: true, opacity: 0.55, depthWrite: false }));
-  socket.position.z = -0.1;
-  eye.add(socket);
   eye.visible = false;
   root.add(eye);
   const eyeGlow = new THREE.PointLight(0xff3a2a, 0, 8);
@@ -320,7 +389,8 @@ const factory: WorldFactory = (ctx) => {
 
   // ---------- overlay: fear vignette + caption ----------
   const fear = document.createElement('div');
-  fear.style.cssText = 'position:fixed;inset:0;pointer-events:none;opacity:0;z-index:20;background:radial-gradient(ellipse at 50% 50%,transparent 20%,rgba(120,0,0,.75) 100%);transition:opacity .3s';
+  fear.style.cssText = 'position:fixed;inset:0;pointer-events:none;opacity:0;z-index:20;transition:opacity .3s';
+  fear.append(veinsOverlay());
   const cap = document.createElement('div');
   cap.style.cssText = 'position:fixed;left:50%;top:44%;transform:translate(-50%,-50%);font:700 15px "Bricolage Grotesque",system-ui;letter-spacing:.3em;color:rgba(40,30,5,.85);text-transform:uppercase;opacity:0;transition:opacity 1.2s;pointer-events:none;z-index:21';
   cap.textContent = t('br.level');
@@ -354,6 +424,18 @@ const factory: WorldFactory = (ctx) => {
     [220, 233, 311, 466].forEach((f) => { const os = A.createOscillator(), g = A.createGain(); os.type = 'sawtooth'; os.frequency.setValueAtTime(f, n); os.frequency.exponentialRampToValueAtTime(f * 0.45, n + 1.3); g.gain.setValueAtTime(0.08, n); g.gain.exponentialRampToValueAtTime(0.0001, n + 1.4); os.connect(g).connect(A.destination); os.start(n); os.stop(n + 1.45); });
   };
   const beat = () => { ctx.sfx('thud'); setTimeout(() => ctx.sfx('kick'), 180); };
+  /** Something far away: a knock, a dragged scrape or a low groan, panned to one side. */
+  const distant = () => {
+    if (!A) return;
+    const n = A.currentTime, pan = A.createStereoPanner(), g = A.createGain();
+    pan.pan.value = rnd(-1, 1);
+    g.connect(pan).connect(A.destination);
+    const v = 0.05 * Save.get('vol', 0.8), k = Math.random();
+    if (k < 0.4) for (let i = 0; i < 3; i++) { const o = A.createOscillator(), og = A.createGain(); o.frequency.setValueAtTime(90, n + i * 0.32); o.frequency.exponentialRampToValueAtTime(40, n + i * 0.32 + 0.12); og.gain.setValueAtTime(v * 1.6, n + i * 0.32); og.gain.exponentialRampToValueAtTime(0.0001, n + i * 0.32 + 0.18); o.connect(og).connect(g); o.start(n + i * 0.32); o.stop(n + i * 0.32 + 0.2); }
+    else if (k < 0.75) { const len = A.sampleRate * 1.6, b = A.createBuffer(1, len, A.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (0.5 + 0.5 * Math.sin(i / 900)); const src = A.createBufferSource(), f = A.createBiquadFilter(); src.buffer = b; f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 3; g.gain.setValueAtTime(0.0001, n); g.gain.exponentialRampToValueAtTime(v, n + 0.5); g.gain.exponentialRampToValueAtTime(0.0001, n + 1.6); src.connect(f).connect(g); src.start(n); }
+    else { const o = A.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(70, n); o.frequency.linearRampToValueAtTime(52, n + 2.4); const f = A.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 260; g.gain.setValueAtTime(0.0001, n); g.gain.exponentialRampToValueAtTime(v * 0.9, n + 0.9); g.gain.exponentialRampToValueAtTime(0.0001, n + 2.5); o.connect(f).connect(g); o.start(n); o.stop(n + 2.6); }
+  };
+  let distT = rnd(6, 12);
 
   // ---------- logic ----------
   const hitWall = (x: number, z: number) => col.blocked(x, z, 1);
@@ -385,7 +467,7 @@ const factory: WorldFactory = (ctx) => {
     eye.position.copy(cam.position).addScaledVector(fw, 1.5);
     eye.lookAt(cam.position);
     lids[0].rotation.x = -1.1; lids[1].rotation.x = 1.2;
-    pupil.scale.set(0.5, 0.5, 1);
+    pupil.scale.set(0.5, 1, 0.5);
     fear.style.transition = 'opacity .05s';
     fear.style.opacity = '1';
     scream();
@@ -408,8 +490,9 @@ const factory: WorldFactory = (ctx) => {
     root,
     collision: col,
     spawn: { x: sp.x, z: sp.z, yaw: Math.random() * 6.28, y: 4.5 },
-    env: { background: 0x1a1608, fog: { color: 0x8f7d3a, density: 0.055 }, envIntensity: 0.2, grade: 'backrooms' },
+    env: { background: 0x1a1608, fog: { color: 0x7d6c30, density: 0.068 }, envIntensity: 0.2, grade: 'backrooms' },
     music: null,
+    dev: { 'Глаз перед тобой': () => { const p = ctx.player.pos; let best = 0, bd = 0; for (let a = 0; a < 8; a++) { const yy = (a / 8) * Math.PI * 2; let d = 0; while (d < 12 && !hitWall(p.x - Math.sin(yy) * d, p.z - Math.cos(yy) * d)) d += 0.5; if (d > bd) { bd = d; best = yy; } } ctx.player.yaw = best; ctx.player.pitch = 0; fw.set(-Math.sin(best), 0, -Math.cos(best)); eye.position.copy(cam.position).addScaledVector(fw, Math.min(bd - 1, 7)); eye.position.y = 1.7; eye.visible = true; ES.life = 12; ES.watch = 0; } },
     ceiling: 1.2,
     interactables: [
       { id: 'brDoor', label: 'br.door', at: D.p.clone().setY(1.1), radius: 1.9, use: () => { ctx.sfx('door'); leaving = 0; } },
@@ -433,15 +516,16 @@ const factory: WorldFactory = (ctx) => {
         if (Math.abs(tg - L.b) > 0.02) { L.b = tg; lampMesh.setColorAt(i, new THREE.Color(L.b, L.b, L.b * 0.92)); dirty = true; }
       }
       if (dirty) lampMesh.instanceColor!.needsUpdate = true;
-      pl.intensity += ((dark > 2 ? 3 : 14) - pl.intensity) * Math.min(1, dt * 4);
+      pl.intensity += ((dark > 2 ? 2.5 : 11) - pl.intensity) * Math.min(1, dt * 4);
       if (hum && A) hum.o[1].frequency.value = 120 + Math.sin(time * 0.7) * 0.6;
       // soft footsteps on the carpet
       const mv = ctx.input.move;
       if ((mv.x || mv.y) && ctx.player.onGround && (stepT -= dt) <= 0) { stepT = ctx.input.run ? 0.3 : 0.45; ctx.sfx('step'); }
       prints.visible = T > 75;
+      if ((distT -= dt) <= 0) { distT = rnd(9, 22); distant(); }
       if (leaving >= 0) {
         leaving += dt;
-        fear.style.background = '#fff';
+        fear.replaceChildren(); fear.style.background = '#fff';
         fear.style.opacity = String(Math.min(1, leaving));
         if (leaving > 1.1 && leaving < 50) { leaving = 99; goHome(true); }
         return;
@@ -473,7 +557,7 @@ const factory: WorldFactory = (ctx) => {
         lids[0].rotation.x = -op; lids[1].rotation.x = op * 1.1;
         const ps = watching ? 0.55 : 1;
         pupil.scale.x += (ps - pupil.scale.x) * Math.min(1, dt * 3);
-        pupil.scale.y = pupil.scale.x;
+        pupil.scale.z = pupil.scale.x; // local Y is the cap's axis: scale across it only
         eyeGlow.position.copy(eye.position).addScaledVector(tv, -1.6);
         eyeGlow.intensity = 2 + 5 * Math.min(1, ES.watch / 2.2);
         if (!watching && vis && ed > 1) { eye.position.addScaledVector(tv, -dt * Math.min(1.3, 0.5 + T / 220)); eye.position.y = 1.7; }

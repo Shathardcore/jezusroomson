@@ -81,6 +81,15 @@ Needs a real playtest: megalodon, korridor, mine and Snake Land balance (tuned w
 ## Backlog by block (one thread per block)
 1. **Mini-games**
    - Mine and both snakes: done, waiting for the user's playtest feedback.
+   - Snakes polish 2026-12-20 (user feedback): PC snake — camera glides onto the monitor (`screenCam` in `minigames/snake.ts`, also used by Big Snake; the player is turned to face the screen on exit), queued turns (W then A both land), edges wrap, monitor stand moved behind/under the panel. Big Snake — jump is drawn as a 3D arc: every piece inside an active arc (`arcs` in `bigsnake/index.ts`) is a lifted cube and is skipped on the canvas, so there is no flat duplicate and the head dives back into the screen on the landing cell. Snake Land — chests/shrines open by crawling onto them (sim `update`, no E), creatures redrawn (`snakeland/creatures.ts`: outlined, shaded, animated legs/wings, new boss lizard), shots/apples use soft samples under the music (`spit`, `eat`, `swish`, `lob`, `spark` in `engine/Samples.ts`, Wyzowl CC0 files).
+   - **Kotoridor rework** (2026-12-20, after the user's feedback «can't lose»): endless used to keep giving level-ups until every rune was maxed. Now:
+     - Endless = damage check: no XP / level-ups (XP bar hidden), dog HP ×1.12 per 10 s (`EK` in `sim.ts`, ≈ ×2 per minute), spawn +0.03/s per s, rocks deal 2 hearts, leak bar 5→3. Tier 3: dog HP ×1.6, spawns ×1.35, leak bar 5, more double rocks (`S3HP`, `S3SP`). Cryo can't freeze-lock (2.6 s refreeze cooldown `fcd`). Fixed: the boss dying to a frame's shots let the spawner add dogs to a cleared tier (run hung).
+     - Bot: `.bot/kbot.ts` (gitignored; `node .bot/kbot.cjs N skill [god] [EK,S3HP,S3SP]`). `god` = only leaks/bites hurt, i.e. a pure DPS check; endless lasts ~1.5–8 min for a perfect dodger.
+     - Cat faces the camera; the weapon is held by its tail (claws / yarn ball / laser pen), shots and beams start at the tail tip (`TAILX`), tip glows on each shot. Kittens mirror their tails outwards.
+     - Coin crate: plank box with iron bands; knocks, wobble and glowing seams while hit; on break splinters + gold fountain + shockwave ring + light pop + camera kick + floating «+4».
+     - Sound: `korridor/sfx.ts` mixer (per-sound gain + min gap + voice cap, ducks during drops); armor tink, lightning crackle, crate knock/crunch are small synths. Music drop: high-pass sweep through the build, the last beat is silent, then sub drop + crash + wide saw chords + louder bus; screen flash and kick-synced red edge.
+     - Shop cards dim (greyed, red price) when you can't afford them; «Свиток руны» explains itself. All emoji in the game UI → drawn icons (`korridor/art.ts`). `progress.ts` menu icons are still emoji (deferred records rework).
+     - Needs the user's playtest: tier 3 and endless feel, volume balance, drop.
 2. ~~**Classic story leftovers**~~ done 2026-12-20:
    - **Rhythm game** (`minigames/rhythm/`): room speaker, 25 original songs (`songs.ts`, verbatim), lanes D F J K, modes normal/×1.3/×1.7, auto-restart, versus via shared `rh.race`. Record `rec.rh`. Songs 0–8 open with 1+ cassette, the rest by points (sum of bests + cassettes×25000). Rank A/S → `ach.simon10`.
    - **Golden cassettes** (`game/tapes.ts`, Save `tapes`): room shelf, Nether peak, city (-60,-120), flight (sky, from dragon), pool rack, island beach, table (flawless shells), attic (3 wins at 21).
@@ -126,3 +135,7 @@ Needs a real playtest: megalodon, korridor, mine and Snake Land balance (tuned w
 - Records: sort them, add a record for every activity, and clicking a record opens that activity's leaderboard.
 - Achievements: drop the trivial ones, keep only interesting ones; show them as a showcase of badges with names instead of a vertical list.
 - Keeper («симс») mode: parked. The Nether crystal only goes into the inventory (item `crystal`); the mode stays reachable from the dev panel. Decide later what the crystal does.
+- «Чаепитие»: clearer UI, understandable rules text, more animation. «Двадцать одно»: make it clearer what is happening. (user, 2026-12-20, later)
+
+## Icons instead of emoji
+`src/ui/icons.ts` (installed first thing in `main.ts`) swaps every known emoji for a drawn SVG icon, both in DOM text (MutationObserver) and in canvas `fillText`. Keep writing emoji in content; for a new one, add an SVG line to `SVG` there, otherwise it shows as the system emoji.

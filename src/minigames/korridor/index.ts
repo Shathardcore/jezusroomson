@@ -5,31 +5,32 @@
  * The 3D stage is rendered through the engine's own post chain via engine.setView().
  */
 import { Save } from '@/engine/Save';
-import type { SfxName } from '@/engine/Audio';
 import { t, type Key } from '@/i18n';
 import type { Minigame, WorldContext } from '@/game/types';
-import { HW, RUNES, SHOP, STAGES, WEAPONS, leakMax, needXp, Sim, type RKey, type SKey, type WKind } from './sim';
+import { HW, RUNES, STAGES, leakMax, needXp, Sim, type RKey, type SKey, type WKind } from './sim';
 import { KScene } from './scene';
 import { KMusic } from './music';
+import { KSfx } from './sfx';
+import { badgeUrl, iconUrl, img } from './art';
 
 interface Racer { name: string; score: number; st: number; hp: number; over: string }
 const RACE = 'korr.race';
-const SFX: Record<string, SfxName | null> = {
-  pew: 'shot', yarn: 'thud', beam: null, hit: null, clang: 'crack', break: 'glass', die: 'kill', boom: 'boom', hurt: 'hurt', dash: 'whoosh',
-  spit: 'pop', howl: 'roar', roll: 'thud', slam: 'boom', boss: 'roar', chest: 'fix', coin: 'pickup', zap: 'blip', bounce: 'pop',
-};
 
 export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void): Minigame {
   const root = document.createElement('div');
   root.id = 'korr';
   const hud = el('div', 'kr-hud'), bossBar = el('div', 'kr-boss'), msg = el('div', 'kr-msg'), hurtEl = el('div', 'kr-hurt'), tip = el('div', 'kr-tip', t('kr.tip'));
-  const xpBar = el('div', 'kr-xp'), card = el('div', 'meg-card'), board = el('div', 'meg-board'), dashBtn = el('button', 'kr-dash', '💨');
+  const xpBar = el('div', 'kr-xp'), card = el('div', 'meg-card'), board = el('div', 'meg-board'), dashBtn = el('button', 'kr-dash');
+  const flash = el('div', 'kr-flash'), pops = el('div', 'kr-pops');
+  dashBtn.append(img(iconUrl('dash', 96)));
   bossBar.append(el('b'), el('i'));
   xpBar.append(el('i'));
-  root.append(hurtEl, hud, xpBar, bossBar, msg, tip, board, dashBtn, card);
+  root.append(hurtEl, flash, pops, hud, xpBar, bossBar, msg, tip, board, dashBtn, card);
   card.hidden = true; board.hidden = true; bossBar.hidden = true;
   const scn = new KScene();
   let music: KMusic | null = null;
+  let snd: KSfx | null = null;
+  let dropSeen = 0;
   let sim: Sim | null = null;
   let mode: 'pick' | 'play' | 'card' | 'pause' | 'end' = 'pick';
   let seed = (Math.random() * 1e9) | 0, raceStart = 0, sendT = 0, raf = 0, last = 0, won = false;
@@ -42,16 +43,20 @@ export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void): Mi
 
   function el(tag: string, cls = '', text?: string): HTMLElement { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   const size = () => { scn.resize(innerWidth, innerHeight); };
-  const sfx = (n: string) => { const s = SFX[n]; if (s) ctx.sfx(s); };
+  const sfx = (n: string) => snd?.play(n);
 
   // ---------- cards ----------
-  const showCard = (title: string, sub: string, items: { ic: string; nm: string; ds: string; tag?: string; off?: boolean }[], pick: (i: number) => void, skip?: () => void) => {
+  const showCard = (title: string, sub: string, items: { ic: string; nm: string; ds: string; tag?: string; price?: number; off?: boolean }[], pick: (i: number) => void, skip?: () => void) => {
     card.replaceChildren(el('div', 'meg-t', title), el('div', 'meg-s', sub));
     const row = el('div', 'meg-ch');
     items.forEach((it, i) => {
       const b = el('button') as HTMLButtonElement;
-      b.append(el('i', '', it.ic), el('b', '', it.nm), el('small', '', it.ds), el('em', '', String(i + 1) + (it.tag ? ' · ' + it.tag : '')));
+      const ico = el('i'); ico.append(img(badgeUrl(it.ic, 112)));
+      const em = el('em', '', String(i + 1) + (it.tag ? ' · ' + it.tag : ''));
+      if (it.price !== undefined) { em.append(' · ', img(iconUrl('coin', 32), 'kr-ci'), ' ' + it.price); }
+      b.append(ico, el('b', '', it.nm), el('small', '', it.ds), em);
       b.disabled = !!it.off;
+      if (it.off) { b.classList.add('poor'); b.title = t('kr.poor'); }
       b.addEventListener('click', () => { if (!b.disabled) pick(i); });
       row.append(b);
     });
@@ -62,13 +67,14 @@ export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void): Mi
     cardN = items.length; cardSkip = skip ?? null;
   };
   const closeCard = () => { card.hidden = true; cardPick = null; cardSkip = null; mode = 'play'; last = performance.now(); music?.sync(sim!.t); };
-  const runeItem = (k: RKey) => ({ ic: RUNES[k].ic, nm: t(('kr.r.' + k) as Key), ds: t(('kr.rd.' + k) as Key), tag: RUNES[k].evo ? t('kr.evo') : k === 'fish' ? '' : t('kr.lv', { n: sim!.R[k] + 1 }) });
+  const runeItem = (k: RKey) => ({ ic: k as string, nm: t(('kr.r.' + k) as Key), ds: t(('kr.rd.' + k) as Key), tag: RUNES[k].evo ? t('kr.evo') : k === 'fish' ? '' : t('kr.lv', { n: sim!.R[k] + 1 }) });
   const firstPick = () => {
     mode = 'pick';
     const ws: WKind[] = ['claw', 'yarn', 'laser'];
-    showCard(t('kr.pickW'), t('kr.pickWs'), ws.map((w) => ({ ic: WEAPONS[w].ic, nm: t(('kr.w.' + w) as Key), ds: t(('kr.wd.' + w) as Key) })), (i) => {
+    showCard(t('kr.pickW'), t('kr.pickWs'), ws.map((w) => ({ ic: w as string, nm: t(('kr.w.' + w) as Key), ds: t(('kr.wd.' + w) as Key) })), (i) => {
       sim = new Sim(seed, ws[i]);
       sim.onSfx = sfx;
+      snd?.stop(); snd = new KSfx(); dropSeen = 0;
       sim.say('start', 2.2);
       scn.reset();
       won = false;
@@ -94,7 +100,7 @@ export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void): Mi
     const s = sim!;
     mode = 'card';
     const list = s.shopOffer();
-    showCard(t('kr.shop'), t('kr.coins', { n: s.coins }), list.map((k: SKey) => ({ ic: SHOP[k].ic, nm: t(('kr.s.' + k) as Key), ds: t(('kr.sd.' + k) as Key), tag: '🪙 ' + s.price(k), off: s.coins < s.price(k) })),
+    showCard(t('kr.shop'), t('kr.coins', { n: s.coins }), list.map((k: SKey) => ({ ic: k as string, nm: t(('kr.s.' + k) as Key), ds: t(('kr.sd.' + k) as Key), price: s.price(k), off: s.coins < s.price(k) })),
       (i) => { if (s.buy(list[i])) { ctx.sfx('pickup'); shopCard(); } },
       () => { s.nextStage(); closeCard(); });
   };
@@ -161,19 +167,36 @@ export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void): Mi
     const s = sim;
     if (!s) { hud.replaceChildren(); return; }
     const runes = RKEYS_OWNED(s);
-    const key = [s.hp, s.max, s.coins, s.dashCd > 0, s.leak, s.mult(), runes, s.stage, s.boss ? 1 : 0, s.final(), s.sec, s.endless, s.purrOn].join('|');
+    const key = [s.hp, s.max, s.coins, s.dashCd > 0, s.leak, s.mult(), runes.map((k) => k + s.R[k]).join(), s.stage, s.boss ? 1 : 0, s.final(), s.sec, s.endless, s.purrOn].join('|');
     if (key !== hudKey) {
       hudKey = key;
       const hp = el('span', 'kr-hp');
-      for (let j = 0; j < s.max; j++) hp.append(el('span', j < s.hp ? '' : 'off', '❤'));
+      for (let j = 0; j < s.max; j++) hp.append(img(iconUrl(j < s.hp ? 'heart' : 'heartOff', 40)));
       const lk = el('span', 'kr-lk');
-      for (let j = 0; j < leakMax(s.endless, s.eT); j++) lk.append(el('i', j < s.leak ? 'on' : ''));
+      lk.title = t('kr.leakT');
+      for (let j = 0; j < leakMax(s.endless, s.eT, s.stage); j++) lk.append(el('i', j < s.leak ? 'on' : ''));
       const sec = el('span', 'kr-sec ' + s.sec, t(('kr.sec.' + s.sec) as Key));
-      hud.replaceChildren(hp, el('span', '', '🪙 ' + s.coins), el('span', s.dashCd > 0 ? 'off' : '', '💨'), lk,
-        ...(s.mult() > 1 ? [el('span', 'kr-cb', '×' + s.mult())] : []), el('span', 'kr-rn', runes), sec,
+      const coins = el('span', 'kr-co'); coins.append(img(iconUrl('coin', 40)), String(s.coins));
+      const dash = el('span', 'kr-ds' + (s.dashCd > 0 ? ' off' : '')); dash.append(img(iconUrl('dash', 40)));
+      const rn = el('span', 'kr-rn');
+      for (const k of runes) { const r = el('span'); r.append(img(badgeUrl(k, 48))); if (s.R[k] > 1) r.append(el('b', '', String(s.R[k]))); rn.append(r); }
+      hud.replaceChildren(hp, coins, dash, lk,
+        ...(s.mult() > 1 ? [el('span', 'kr-cb', '×' + s.mult())] : []), rn, sec,
         el('span', 'kr-t', (s.endless ? '∞' : t('kr.tier', { n: s.stage, m: STAGES })) + ' · ' + s.final()));
     }
     (xpBar.firstChild as HTMLElement).style.width = `${(s.xp / needXp(s.lv)) * 100}%`;
+    xpBar.hidden = s.endless;
+    // drop: white flash on entry, the screen edge pulses with the kick
+    if (s.dropN !== dropSeen) { dropSeen = s.dropN; flash.classList.remove('on'); void flash.offsetWidth; flash.classList.add('on'); }
+    root.style.setProperty('--kick', s.dropping ? String(Math.exp(-((s.bar * 4) % 1) * 6)) : '0');
+    snd?.duck(s.dropping);
+    for (const p of s.pops) {
+      const [px, py] = scn.project(p.x, 0.8, p.z, innerWidth, innerHeight);
+      const f = el('div', 'kr-pop'); f.append(img(iconUrl('coin', 40)), p.txt);
+      f.style.left = px + 'px'; f.style.top = py + 'px';
+      pops.append(f); setTimeout(() => f.remove(), 1100);
+    }
+    s.pops.length = 0;
     bossBar.hidden = !s.boss;
     if (s.boss) {
       bossBar.firstChild!.textContent = t(('kr.boss' + s.bossIdx) as Key);
@@ -188,7 +211,9 @@ export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void): Mi
     } else msg.style.opacity = '0';
     root.classList.toggle('dropping', s.dropping);
   };
-  const RKEYS_OWNED = (s: Sim) => (Object.keys(s.R) as RKey[]).filter((k) => s.R[k] && k !== 'fish').map((k) => RUNES[k].ic + (s.R[k] > 1 ? s.R[k] : '')).join(' ');
+  // dev server only: lets a headless check reach the running sim
+  if (import.meta.env.DEV) (window as unknown as { korr?: unknown }).korr = { get sim() { return sim; }, scn };
+  const RKEYS_OWNED = (s: Sim) => (Object.keys(s.R) as RKey[]).filter((k) => s.R[k] && k !== 'fish' && RUNES[k]);
 
   // ---------- input ----------
   const DIG: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4, Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3, Numpad5: 4 };
@@ -227,7 +252,7 @@ export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void): Mi
       const mv = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
       if (mv) ptr = null;
       s.step(dt, mv, ptr);
-      music?.update(s.t, s.sec, s.stage, !!s.boss);
+      music?.update(s.t, s.sec, s.stage, !!s.boss, s.secK);
       if (s.stageClear && !s.D.length && s.Cn.length === 0) {
         if (s.stage >= STAGES) { s.over = 'win'; finish(); }
         else shopCard();
@@ -271,6 +296,7 @@ export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void): Mi
     stop() {
       cancelAnimationFrame(raf);
       music?.stop();
+      snd?.stop();
       removeEventListener('resize', size);
       removeEventListener('keydown', kd, true);
       removeEventListener('keyup', ku, true);

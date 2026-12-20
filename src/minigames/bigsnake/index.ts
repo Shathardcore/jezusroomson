@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { Save } from '@/engine/Save';
 import { t, type Key } from '@/i18n';
 import type { Minigame, WorldContext } from '@/game/types';
+import { screenCam } from '../snake';
 import { BigSnake, EK, MAXHP, W, H } from './sim';
 
 const VW = 320, VH = 192, RACE = 'bsn.race';
@@ -19,28 +20,42 @@ export function bigSnake(ctx: WorldContext, screen: Screen, onEnd?: (b: BigSnake
   let B: BigSnake | null = null, seed = (Math.random() * 1e9) | 0, raceStart = 0, sendT = 0, banked = false;
   const racers = new Map<string, Racer>();
   const offs: (() => void)[] = [];
+  const view = screenCam(ctx, screen.mesh);
 
-  // ---------- 3D: the head jumping out of the monitor ----------
+  // ---------- 3D: the jump arcs out of the monitor ----------
+  // A jump is an arc over three cells. Every piece of the snake whose (interpolated) position lies
+  // inside an active arc is drawn as a 3D cube lifted off the screen and skipped on the canvas, so
+  // the head, then the body, rise out of the monitor and dive back into it on the landing cell.
+  interface Arc { fx: number; fy: number; dx: number; dy: number; seen: boolean; age: number }
+  const arcs: Arc[] = [];
   const popG = new THREE.Group();
-  popG.visible = false;
-  const pm = new THREE.MeshBasicMaterial({ color: 0x5be3a8, toneMapped: false }), pd = new THREE.MeshBasicMaterial({ color: 0x0d0b16 });
-  const pHead = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), pm);
-  const pEye1 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.05), pd), pEye2 = pEye1.clone();
+  const pm = new THREE.MeshLambertMaterial({ color: 0x5be3a8, emissive: 0x2f9a72 }), pd = new THREE.MeshBasicMaterial({ color: 0x0d0b16 });
+  const unit = new THREE.BoxGeometry(1, 1, 1), eyeG = new THREE.BoxGeometry(0.18, 0.18, 0.05);
+  const pHead = new THREE.Mesh(unit, pm);
+  const pEye1 = new THREE.Mesh(eyeG, pd), pEye2 = pEye1.clone();
   pHead.add(pEye1, pEye2);
-  popG.add(pHead);
-  const pTrail = [0, 1, 2].map((i) => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x5be3a8, transparent: true, opacity: 0.7 - i * 0.2, toneMapped: false })); popG.add(m); return m; });
+  const pbm = new THREE.MeshLambertMaterial({ color: 0x46c491, emissive: 0x1c6e50 });
+  const pBody = Array.from({ length: 6 }, () => new THREE.Mesh(unit, pbm));
+  popG.add(pHead, ...pBody);
   screen.mesh?.add(popG);
-  const pop3d = (C: number) => {
-    if (!B || !(B.jStep > 0)) { popG.visible = false; return; }
-    const f = Math.min(1, (B.jStep - 1 + B.sf) / 3), z = Math.sin(f * Math.PI), cs = (1.12 / VW) * C, d = B.dir;
-    popG.visible = true;
-    pHead.scale.setScalar(cs * 0.9 * (1 + z * 0.5));
-    pHead.position.set(0, 0, 0.01 + z * 0.16);
-    pHead.rotation.set(-d.y * z * 0.6, d.x * z * 0.6, 0);
-    pEye1.position.set(d.x * 0.2 + (d.y ? -0.2 : 0), -d.y * 0.2 + (d.x ? 0.2 : 0), 0.46);
-    pEye2.position.set(d.x * 0.2 + (d.y ? 0.2 : 0), -d.y * 0.2 + (d.x ? -0.2 : 0), 0.46);
-    pTrail.forEach((m, i) => { const k = (i + 1) * 0.8; m.position.set(-d.x * cs * k, d.y * cs * k, 0.01 + z * 0.16 * Math.max(0, 1 - (i + 1) * 0.3)); m.scale.setScalar(cs * 0.8 * (1 + z * 0.3 * (1 - i * 0.3))); });
+  const LIFT = 0.13, SW = 1.12, SH = 0.66;
+  /** Arc height (0..1) of a piece at grid position (x, y), or -1 if it isn't inside a jump. */
+  const arcK = (x: number, y: number, px: number, py: number): number => {
+    for (const a of arcs) {
+      const along = (x - a.fx) * a.dx + (y - a.fy) * a.dy, side = Math.abs((x - a.fx) * a.dy - (y - a.fy) * a.dx);
+      const pAlong = (px - a.fx) * a.dx + (py - a.fy) * a.dy, pSide = Math.abs((px - a.fx) * a.dy - (py - a.fy) * a.dx);
+      if (side < 0.01 && pSide < 0.01 && along > 0.001 && along < 2.999 && pAlong <= along) { a.seen = true; return Math.sin((along / 3) * Math.PI); }
+    }
+    return -1;
   };
+  const place3d = (m: THREE.Mesh, cx: number, cy: number, cs: number, z: number, grow: number) => {
+    const lift = z * LIFT, depth = cs * (0.25 + 0.75 * Math.min(1, z * 3));
+    m.visible = true;
+    m.scale.set(cs * grow, cs * grow, depth);
+    m.position.set((cx / VW - 0.5) * SW, (0.5 - cy / VH) * SH, lift + depth * 0.5 - cs * 0.12);
+  };
+  const hide3d = () => { pHead.visible = false; pBody.forEach((m) => (m.visible = false)); };
+  hide3d();
 
   // ---------- draw ----------
   const draw = () => {
@@ -96,10 +111,27 @@ export function bigSnake(ctx: WorldContext, screen: Screen, onEnd?: (b: BigSnake
       X.fillRect(cx + C * 0.9 + 3 + lk, cy + C * 1.3 + 3, 4, 4); X.fillRect(cx + C * 2.4 + 3 + lk, cy + C * 1.3 + 3, 4, 4);
       if (o.caps) { X.fillStyle = '#ffd24a'; X.fillRect(cx + 4, cy + 4 * C - 6, 4 * C - 8, 2); }
     }
-    // snake, strictly on cells
+    // snake, strictly on cells; pieces inside a jump arc are drawn in 3D instead
     const n = b.s.length, blink = b.inv > 0 && Math.floor(b.inv * 12) % 2;
+    hide3d();
+    for (const a of arcs) { a.seen = false; }
+    const cs3 = (SW / VW) * C;
+    let used = 0;
+    const visAt = (i: number): [number, number, number, number] => {
+      const cur = b.s[i], prev = i + 1 < n ? b.s[i + 1] : b.lastTail ?? cur;
+      return [prev.x + (cur.x - prev.x) * sf, prev.y + (cur.y - prev.y) * sf, prev.x, prev.y];
+    };
+    const airborne: { i: number; x: number; y: number; z: number }[] = [];
+    for (let i = 0; i < n && arcs.length; i++) {
+      const [vx, vy, px, py] = i === 0 ? [vhx, vhy, h1.x, h1.y] : visAt(i);
+      const z = arcK(vx, vy, px, py);
+      if (z >= 0) airborne.push({ i, x: vx, y: vy, z });
+    }
+    const air = new Set(airborne.map((p) => p.i));
+    for (let i = arcs.length - 1; i >= 0; i--) { const a = arcs[i]; a.age += 1; if ((a.seen === false && a.age > 3 && !b.air) || a.age > 600) arcs.splice(i, 1); }
     if (!blink) {
       for (let i = n - 1; i >= 1; i--) {
+        if (air.has(i)) continue;
         const sg = b.s[i], k = 1 - (i / Math.max(8, n)) * 0.55;
         const bc = b.over && !b.win ? '#8a8aa0' : `rgba(91,227,168,${k})`;
         if (i === n - 1 && b.lastTail && sf < 1 && n > 1) {
@@ -108,14 +140,33 @@ export function bigSnake(ctx: WorldContext, screen: Screen, onEnd?: (b: BigSnake
           X.fillStyle = bc; X.fillRect(Math.round(ox + x0 * C) + 1, Math.round(oy + y0 * C) + 1, Math.round((x1 - x0) * C) - 2, Math.round((y1 - y0) * C) - 2);
         } else cell(sg.x, sg.y, 1, bc);
       }
-      const lift = jA ? Math.sin(jk * Math.PI) * C * 0.45 : 0, hs = sx(h.x + 1) - sx(h.x), sc = 1 + (jA ? Math.sin(jk * Math.PI) * 0.35 : 0), hw = (hs - 2) * sc;
-      if (jA) { const shk = 1 - Math.sin(jk * Math.PI) * 0.45; X.fillStyle = `rgba(0,0,0,${0.28 * shk})`; X.beginPath(); X.ellipse(hcx + hs / 2, hcy + hs / 2 + 2, hs * 0.42 * shk, hs * 0.26 * shk, 0, 0, 7); X.fill(); }
-      const hx = Math.round(hcx + hs / 2 - hw / 2), hy = Math.round(hcy + hs / 2 - hw / 2 - lift);
-      X.fillStyle = b.over && !b.win ? '#8a8aa0' : '#5be3a8'; X.fillRect(hx, hy, Math.round(hw), Math.round(hw));
-      const d = b.dir, e1 = Math.max(2, Math.round(hw * 0.16)), ex2 = d.x ? (d.x > 0 ? hw * 0.62 : hw * 0.2) : hw * 0.24, ey2 = d.y ? (d.y > 0 ? hw * 0.62 : hw * 0.2) : hw * 0.24;
-      X.fillStyle = '#0d0b16';
-      X.fillRect(Math.round(hx + ex2), Math.round(hy + ey2), e1, e1);
-      X.fillRect(Math.round(hx + (d.x ? ex2 : hw * 0.62)), Math.round(hy + (d.y ? ey2 : hw * 0.62)), e1, e1);
+      if (!air.has(0)) {
+        const hs = sx(h.x + 1) - sx(h.x), hw = hs - 2;
+        const hx = Math.round(hcx + 1), hy = Math.round(hcy + 1);
+        X.fillStyle = b.over && !b.win ? '#8a8aa0' : '#5be3a8'; X.fillRect(hx, hy, Math.round(hw), Math.round(hw));
+        const d = b.dir, e1 = Math.max(2, Math.round(hw * 0.16)), ex2 = d.x ? (d.x > 0 ? hw * 0.62 : hw * 0.2) : hw * 0.24, ey2 = d.y ? (d.y > 0 ? hw * 0.62 : hw * 0.2) : hw * 0.24;
+        X.fillStyle = '#0d0b16';
+        X.fillRect(Math.round(hx + ex2), Math.round(hy + ey2), e1, e1);
+        X.fillRect(Math.round(hx + (d.x ? ex2 : hw * 0.62)), Math.round(hy + (d.y ? ey2 : hw * 0.62)), e1, e1);
+      }
+      // airborne pieces: shadow on the screen + a lifted cube
+      for (const p of airborne) {
+        const cx = ox + (p.x + 0.5) * C, cy = oy + (p.y + 0.5) * C, sh = 1 - p.z * 0.5;
+        X.fillStyle = `rgba(0,0,0,${0.35 * sh})`; X.beginPath(); X.ellipse(cx, cy, C * 0.45 * sh, C * 0.45 * sh, 0, 0, 7); X.fill();
+        X.strokeStyle = `rgba(91,227,168,${0.25 * sh})`; X.lineWidth = 1; X.strokeRect(cx - C / 2 + 1, cy - C / 2 + 1, C - 2, C - 2);
+        if (p.i === 0) {
+          place3d(pHead, cx, cy, cs3, p.z, 0.92 * (1 + p.z * 0.25));
+          const d = b.dir, z = p.z;
+          const tilt = z * 0.5 * (1 - 2 * jk);
+          pHead.rotation.set(-d.y * tilt, -d.x * tilt, 0);
+          pEye1.position.set(d.x * 0.2 + (d.y ? -0.2 : 0), -d.y * 0.2 + (d.x ? 0.2 : 0), 0.52);
+          pEye2.position.set(d.x * 0.2 + (d.y ? 0.2 : 0), -d.y * 0.2 + (d.x ? -0.2 : 0), 0.52);
+        } else if (used < pBody.length) {
+          const m = pBody[used++];
+          m.rotation.set(0, 0, 0);
+          place3d(m, cx, cy, cs3, p.z, 0.86 * (1 + p.z * 0.15));
+        }
+      }
     }
     for (const q of b.fx) { X.globalAlpha = 1 - q.t / q.l; X.fillStyle = q.c; const sz = q.big ? C * 2 : 3; X.fillRect(Math.round(ox + q.x * C) - sz / 2, Math.round(oy + q.y * C) - sz / 2, sz, sz); }
     X.globalAlpha = 1;
@@ -153,7 +204,7 @@ export function bigSnake(ctx: WorldContext, screen: Screen, onEnd?: (b: BigSnake
     }
     X.textBaseline = 'alphabetic';
     screen.tex.needsUpdate = true;
-    pop3d(C);
+    if (blink) hide3d();
   };
   const tr = (k: string) => (k.startsWith('bs.') ? t(k as Key) : k);
 
@@ -181,6 +232,7 @@ export function bigSnake(ctx: WorldContext, screen: Screen, onEnd?: (b: BigSnake
   };
   const begin = () => {
     racers.clear();
+    arcs.length = 0;
     joinRace();
     B = new BigSnake(seed, ctx.net.online);
     banked = false;
@@ -192,9 +244,9 @@ export function bigSnake(ctx: WorldContext, screen: Screen, onEnd?: (b: BigSnake
       switch (e) {
         case 'eat': ctx.sfx('blip'); break;
         case 'bonus': ctx.sfx('pickup'); break;
-        case 'hurt': ctx.sfx('bad'); break;
+        case 'hurt': ctx.sfx('bad'); if (!b.air && b.jStep === 0) arcs.length = 0; break; // crashed on landing: drop back onto the screen
         case 'over': ctx.sfx('over'); bank(); break;
-        case 'jump': ctx.sfx('jump'); break;
+        case 'jump': ctx.sfx('jump'); arcs.push({ fx: b.jumpFrom.x, fy: b.jumpFrom.y, dx: b.dir.x, dy: b.dir.y, seen: false, age: 0 }); break;
         case 'land': ctx.sfx('land'); break;
         case 'deny': ctx.sfx('click'); break;
         case 'ring': ctx.sfx('gate'); break;
@@ -215,7 +267,7 @@ export function bigSnake(ctx: WorldContext, screen: Screen, onEnd?: (b: BigSnake
     id: 'bigsnake',
     fov: 46,
     wantsDirs: true,
-    start() { begin(); draw(); },
+    start() { view.start(); begin(); draw(); },
     action(a) {
       if (!B) return false;
       switch (a) {
@@ -229,6 +281,7 @@ export function bigSnake(ctx: WorldContext, screen: Screen, onEnd?: (b: BigSnake
       return false;
     },
     update(dt) {
+      view.update(dt);
       if (!B) return;
       B.update(dt);
       events();
@@ -239,7 +292,8 @@ export function bigSnake(ctx: WorldContext, screen: Screen, onEnd?: (b: BigSnake
       if (B && !B.over && B.score > 0) bank();
       offs.forEach((f) => f());
       popG.removeFromParent();
-      pHead.geometry.dispose(); pEye1.geometry.dispose(); pTrail.forEach((m) => m.geometry.dispose());
+      unit.dispose(); eyeG.dispose(); pm.dispose(); pbm.dispose(); pd.dispose();
+      view.end();
       ctx.hud.status('');
     },
   };
