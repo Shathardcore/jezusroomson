@@ -77,14 +77,15 @@ export class Engine {
   applyQuality(q: Quality): void {
     this.quality = q;
     Save.set('quality', q);
-    const dpr = Math.min(devicePixelRatio, q === 'high' ? 2 : q === 'medium' ? 1.5 : 1);
+    const dpr = Math.min(devicePixelRatio, q === 'high' ? 1.5 : q === 'medium' ? 1.25 : 1);
     this.renderer.setPixelRatio(dpr);
     this.renderer.shadowMap.enabled = q !== 'low';
     this.renderer.shadowMap.needsUpdate = true;
     this.bloom.intensity = q === 'low' ? 0 : 1.1;
     this.ao.enabled = q !== 'low';
     this.ao.setQualityMode(q === 'high' ? 'Medium' : 'Performance');
-    this.ao.configuration.halfRes = q !== 'high';
+    // half-res AO: full-res was ~40% of the frame (measured)
+    this.ao.configuration.halfRes = true;
     this.scene.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.Material | undefined;
       if (m) m.needsUpdate = true;
