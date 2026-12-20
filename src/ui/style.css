@@ -229,3 +229,28 @@ body.touch #inv { bottom: auto; top: 124px; }
 .tea-pop.bad { color: #ff5a7a; }
 .tea-pop.ok { color: #5be3a8; }
 @keyframes teaPop { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.8); } 15% { opacity: 1; transform: translate(-50%, -50%) scale(1.05); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -70%); } }
+
+/* ---- «Желудок мегалодона» ---- */
+#meg { position: fixed; inset: 0; z-index: 80; background: #1a0610; font-family: 'Bricolage Grotesque', system-ui, sans-serif; color: #f3eefa; touch-action: none; }
+#meg canvas { position: absolute; inset: 0; }
+.meg-card { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; background: rgba(12,4,10,.62); backdrop-filter: blur(4px); text-align: center; padding: 20px; }
+.meg-card[hidden] { display: none; }
+.meg-t { font-size: clamp(28px, 5vw, 48px); font-weight: 800; }
+.meg-s { color: #c9c3dc; }
+.meg-big { font: 800 56px/1 Georgia, serif; color: #ffd24a; }
+.meg-ch { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; max-width: 980px; }
+.meg-ch button, .meg-btns button { font: inherit; color: inherit; cursor: pointer; border-radius: 16px; border: 1px solid rgba(255,255,255,.16); background: rgba(30,14,28,.92); }
+.meg-ch button { width: 200px; display: grid; justify-items: center; gap: 6px; padding: 16px 12px; transition: transform .12s, border-color .12s; }
+.meg-ch button:hover { transform: translateY(-3px); border-color: #ffd24a; }
+.meg-ch i { font-style: normal; font-size: 34px; }
+.meg-ch b { font-size: 17px; }
+.meg-ch small { color: #c9c3dc; font-size: 13px; min-height: 34px; }
+.meg-ch em { font-style: normal; color: #ffd24a; font-size: 12px; }
+.meg-btns { display: flex; gap: 10px; }
+.meg-btns button { padding: 12px 24px; font-weight: 700; background: #5be3a8; color: #10241c; border: 0; }
+.meg-btns button.alt { background: rgba(255,255,255,.08); color: #fff; border: 1px solid rgba(255,255,255,.2); }
+.meg-board { position: absolute; right: 16px; top: 70px; min-width: 190px; padding: 10px 12px; border-radius: 14px; background: rgba(12,4,10,.6); font-size: 14px; display: grid; gap: 3px; }
+.meg-board[hidden] { display: none; }
+.meg-bt { font-weight: 800; color: #ffd24a; }
+.meg-br.me b { color: #5be3a8; }
+.meg-br.dead { opacity: .45; text-decoration: line-through; }

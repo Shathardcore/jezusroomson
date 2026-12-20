@@ -18,7 +18,7 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | closet | 8770–8883 | Outfit menu + achievement outfits | 🟡 `game/outfits.ts`, closet cycles outfits |
 | god | 8884–9030 | Nether green crystal → "keeper mode" (top-down camera) | ⬜ |
 | webhero | 9031–9350 | City: gothic church, mirrors + laser, web-slinger, rooftops, bone mission | ⬜ |
-| vs-bonus | 9351–9620 | "Megalodon stomach" vampire-survivors bonus | ⬜ |
+| vs-bonus | 9351–9620 | "Megalodon stomach" vampire-survivors bonus | ✅ `minigames/megalodon` (sim.ts rules, defs.ts tables; fusions scale with both weapons; +garland, +bubbles, +megaphone; versus = same seed + live board). Started from THE END "resist" button |
 | fixes, ghastfix, relock, winfix-js | 9621–9659, 12156–12165, 14193–14202 | Bug patches for other modules | 🗑 (fix in the ported code instead) |
 | parkour | 9660–9690 | Shift run, slide, running jump, landing roll | 🟡 run ✅, slide/roll ⬜ |
 | flightworld | 9691–9727 | Flight terrain: mountains, forest | ✅ `worlds/flight` (ring flight on a dragon; ghast escape variant ⬜) |

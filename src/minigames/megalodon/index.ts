@@ -1,0 +1,327 @@
+/**
+ * «Желудок мегалодона» shell: full-screen canvas, keyboard / touch stick, upgrade cards, and the
+ * versus mode. Versus = everyone in the session who starts within 20 s of the first runner gets
+ * the same seed (same waves); a 1 Hz status event feeds a live scoreboard; best result wins.
+ * Cheap on the network (no per-enemy sync), fair (same spawns), works offline as a solo run.
+ */
+import { Save } from '@/engine/Save';
+import { t, type Key } from '@/i18n';
+import type { Minigame, WorldContext } from '@/game/types';
+import { ENEMIES, MAX_LV, P_SLOTS, PASSIVES, RUN_SECONDS, WEAPONS, WKEYS, need, sprite, stomach, type EKey, type WKey } from './defs';
+import { Sim, type Choice } from './sim';
+
+interface Racer { name: string; t: number; score: number; hp: number; lv: number; over: string; at: number }
+const RACE = 'meg.race';
+
+export function megalodon(ctx: WorldContext): Minigame {
+  const root = document.createElement('div');
+  root.id = 'meg';
+  const cv = document.createElement('canvas');
+  const card = document.createElement('div');
+  card.className = 'meg-card';
+  const board = document.createElement('div');
+  board.className = 'meg-board';
+  root.append(cv, card, board);
+  const X = cv.getContext('2d')!;
+  let W = 0, H = 0, DPR = 1, SC = 1;
+  let sim: Sim | null = null;
+  let mode: 'pick' | 'play' | 'card' | 'pause' | 'end' = 'pick';
+  let seed = (Math.random() * 1e9) | 0;
+  const keys = new Set<string>();
+  let stick: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
+  const racers = new Map<string, Racer>();
+  let raceStart = 0, sendT = 0, raf = 0, last = 0;
+  let pat: CanvasPattern | null = null;
+  const offs: (() => void)[] = [];
+
+  const size = () => {
+    W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2);
+    cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    SC = Math.max(0.62, Math.min(1.25, Math.min(W, H) / 620));
+  };
+  const sfx = (n: string) => {
+    const map: Record<string, Parameters<typeof ctx.sfx>[0]> = { shot: 'click', hit: 'click', kill: 'pop', gem: 'pickup', hurt: 'hurt', slam: 'jump', beat: 'click', boss: 'bad', win: 'win', die: 'bad', dash: 'jump', zap: 'click', bubble: 'pop', pop: 'pop', lvl: 'fix' };
+    const s = map[n];
+    if (!s || n === 'hit' || n === 'gem' || n === 'beat') return; // the swarm would spam these
+    ctx.sfx(s);
+  };
+  const el = (tag: string, cls = '', text?: string) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+  // ---------- cards ----------
+  const showCard = (title: string, sub: string, items: { ic: string; nm: string; ds: string; tag?: string }[], pick: (i: number) => void) => {
+    card.replaceChildren();
+    card.append(el('div', 'meg-t', title), el('div', 'meg-s', sub));
+    const row = el('div', 'meg-ch');
+    items.forEach((it, i) => {
+      const b = el('button');
+      b.append(el('i', '', it.ic), el('b', '', it.nm), el('small', '', it.ds), el('em', '', String(i + 1) + (it.tag ? ' · ' + it.tag : '')));
+      b.addEventListener('click', () => pick(i));
+      row.append(b);
+    });
+    card.append(row);
+    card.hidden = false;
+    cardPick = pick;
+    cardN = items.length;
+    ctx.sfx('fix');
+  };
+  let cardPick: ((i: number) => void) | null = null, cardN = 0;
+  const closeCard = () => { card.hidden = true; cardPick = null; mode = sim?.over ? 'end' : 'play'; last = performance.now(); };
+  const wItem = (k: WKey, lv: number) => ({ ic: WEAPONS[k].ic, nm: t(('mw.' + k) as Key), ds: t(('mwd.' + k + (lv + 1)) as Key), tag: lv ? t('meg.lv', { n: lv + 1 }) : t('meg.new') });
+  const firstPick = () => {
+    mode = 'pick';
+    const offer = WKEYS.slice();
+    showCard(t('meg.pickW'), t('meg.pickWs'), offer.map((k) => wItem(k, 0)), (i) => {
+      sim = new Sim(seed, offer[i]);
+      sim.onSfx = sfx;
+      sim.say('start', 3);
+      closeCard();
+    });
+  };
+  const nextCard = (): boolean => {
+    const s = sim!;
+    if (s.fusePend > 0 && s.fuseCarriers().length) {
+      s.fusePend--;
+      const carriers = s.fuseCarriers();
+      showCard(t('meg.fuse'), t('meg.fuse1'), carriers.map((k) => ({ ic: WEAPONS[k].ic, nm: t(('mw.' + k) as Key), ds: t('meg.fuseC') })), (i) => {
+        const c = carriers[i], pays = s.fusePayloads(c);
+        showCard(t('meg.fuse'), t('meg.fuse2', { w: t(('mw.' + c) as Key) }), pays.map((p) => ({ ic: WEAPONS[c].ic + '+' + WEAPONS[p].ic, nm: t(('mw.' + p) as Key), ds: t(('mf.' + p) as Key) })), (j) => {
+          s.F.push({ c, p: pays[j] });
+          s.say('fused', 2.5);
+          closeCard();
+        });
+      });
+      return true;
+    }
+    if (s.fusePend > 0) { s.fusePend--; s.p.hp = s.maxHp(); s.say('fuseNone', 2.5); }
+    if (s.pend > 0) {
+      s.pend--;
+      if (s.wantsWeapon()) {
+        const offer = s.weaponOffer();
+        showCard(t('meg.newW'), t('meg.newWs'), offer.map((k) => wItem(k, 0)), (i) => { s.W[offer[i]].lv = 1; closeCard(); });
+        return true;
+      }
+      const ch = s.choices();
+      if (!ch.length) return false;
+      showCard(t('meg.level', { n: s.lv }), t('meg.levelS', { n: s.pOwned().length, m: P_SLOTS }), ch.map((c: Choice) => {
+        if (c.kind === 'w') return wItem(c.k, s.W[c.k].lv);
+        if (c.kind === 'p') return { ic: PASSIVES[c.k], nm: t(('mp.' + c.k) as Key), ds: t(('mpd.' + c.k) as Key), tag: t('meg.lv', { n: s.P[c.k] + 1 }) };
+        return { ic: '🍊', nm: t('meg.heal'), ds: '+40 ♥' };
+      }), (i) => { s.apply(ch[i]); closeCard(); });
+      return true;
+    }
+    return false;
+  };
+  const pause = (on: boolean) => {
+    if (on && mode === 'play') {
+      mode = 'pause';
+      card.replaceChildren(el('div', 'meg-t', t('meg.pause')), el('div', 'meg-s', sim ? `${fmt(sim.t)} · ${t('meg.lv', { n: sim.lv })} · ${t('meg.kills', { n: sim.kills })}` : ''));
+      const row = el('div', 'meg-btns');
+      const r = el('button', '', t('meg.resume')); r.addEventListener('click', () => pause(false));
+      const q = el('button', 'alt', t('meg.quit')); q.addEventListener('click', () => ctx.stopMinigame());
+      row.append(r, q);
+      card.append(row);
+      card.hidden = false;
+    } else if (!on && mode === 'pause') { card.hidden = true; mode = 'play'; last = performance.now(); }
+  };
+  const finish = () => {
+    const s = sim!;
+    mode = 'end';
+    const fin = s.final(), best = Save.get('rec.meg', 0), bestT = Save.get('rec.megT', 0);
+    if (fin > best) Save.set('rec.meg', fin);
+    if (s.t > bestT) Save.set('rec.megT', Math.floor(s.t));
+    if (s.over === 'win') ctx.flag('ach.meg', true);
+    sendStatus(true);
+    card.replaceChildren(el('div', 'meg-t', t(s.over === 'win' ? 'meg.win' : 'meg.dead')), el('div', 'meg-s', `${fmt(s.t)} · ${t('meg.kills', { n: s.kills })} · ${t('meg.lv', { n: s.lv })}`),
+      el('div', 'meg-big', String(fin)), el('div', 'meg-s', fin > best ? t('meg.newBest') : t('meg.best', { n: Math.max(best, fin) })));
+    const row = el('div', 'meg-btns');
+    const a = el('button', '', t('meg.again')); a.addEventListener('click', () => { seed = (Math.random() * 1e9) | 0; racers.clear(); joinRace(); firstPick(); });
+    const q = el('button', 'alt', t('meg.quit')); q.addEventListener('click', () => ctx.stopMinigame());
+    row.append(a, q);
+    card.append(row);
+    card.hidden = false;
+  };
+
+  // ---------- versus ----------
+  const joinRace = () => {
+    if (!ctx.net.online) return;
+    const r = ctx.shared.get<{ seed: number; at: number } | null>(RACE, null);
+    if (r && Date.now() - r.at < 20000) { seed = r.seed; raceStart = r.at; }
+    else { raceStart = Date.now(); ctx.shared.set(RACE, { seed, at: raceStart }); ctx.net.event('meg.open', { name: ctx.net.nameOf(ctx.net.myId) }); }
+  };
+  const sendStatus = (force = false) => {
+    if (!ctx.net.online || !sim) return;
+    ctx.net.event('meg.st', { s: raceStart, t: Math.floor(sim.t), score: sim.final(), hp: Math.round(sim.p.hp), lv: sim.lv, over: sim.over, f: force ? 1 : 0 });
+  };
+  offs.push(
+    ctx.net.onEvent('meg.st', (d, from) => {
+      const v = d as { s: number; t: number; score: number; hp: number; lv: number; over: string };
+      if (v.s !== raceStart) return;
+      racers.set(from, { name: ctx.net.nameOf(from), t: v.t, score: v.score, hp: v.hp, lv: v.lv, over: v.over, at: Date.now() });
+    }),
+    ctx.net.onEvent('meg.open', (d, from) => { if (from !== ctx.net.myId) ctx.hud.toast(t('meg.raceOpen', { p: String((d as { name?: string }).name ?? '') }), false, 5000); }),
+  );
+  const drawBoard = () => {
+    if (!ctx.net.online || racers.size < 2) { board.hidden = true; return; }
+    board.hidden = false;
+    board.replaceChildren(el('div', 'meg-bt', t('meg.race')));
+    [...racers.entries()].sort((a, b) => b[1].score - a[1].score).forEach(([id, r], i) => {
+      const row = el('div', 'meg-br' + (id === ctx.net.myId ? ' me' : '') + (r.over === 'dead' ? ' dead' : ''));
+      row.append(el('span', '', `${i + 1}. `), el('b', '', r.name), el('span', '', ` ${fmt(r.t)} · ${r.score}`));
+      board.append(row);
+    });
+  };
+
+  // ---------- input ----------
+  const DIG: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4, Digit6: 5, Digit7: 6, Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3, Numpad5: 4 };
+  const onKey = (e: KeyboardEvent, down: boolean) => {
+    if (down) keys.add(e.code); else keys.delete(e.code);
+    if (!down) return;
+    if (cardPick && DIG[e.code] !== undefined && DIG[e.code] < cardN) { cardPick(DIG[e.code]); e.preventDefault(); e.stopPropagation(); return; }
+    if ((e.code === 'Space' || e.code.startsWith('Shift')) && mode === 'play') { sim?.tryDash(); e.preventDefault(); }
+    if (e.code === 'Escape' || e.code === 'KeyP') { if (mode === 'play') pause(true); else if (mode === 'pause') pause(false); e.preventDefault(); e.stopPropagation(); }
+    if (/^(Arrow|Space|Key[WASDQE])/.test(e.code)) { e.preventDefault(); e.stopPropagation(); }
+  };
+  const kd = (e: KeyboardEvent) => onKey(e, true), ku = (e: KeyboardEvent) => onKey(e, false);
+  cv.addEventListener('pointerdown', (e) => { if (mode === 'play') { stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 }; cv.setPointerCapture(e.pointerId); } });
+  cv.addEventListener('pointermove', (e) => {
+    if (!stick || e.pointerId !== stick.id) return;
+    const dx = e.clientX - stick.x, dy = e.clientY - stick.y, l = Math.hypot(dx, dy);
+    if (l > 60) { stick.x += (dx / l) * (l - 60); stick.y += (dy / l) * (l - 60); }
+    stick.dx = dx; stick.dy = dy;
+  });
+  const sEnd = (e: PointerEvent) => { if (stick && e.pointerId === stick.id) stick = null; };
+  cv.addEventListener('pointerup', sEnd);
+  cv.addEventListener('pointercancel', sEnd);
+  const onVis = () => { if (document.hidden) pause(true); };
+
+  // ---------- frame ----------
+  const frame = (now: number) => {
+    raf = requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (sim && mode === 'play') {
+      let mx = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+      let my = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
+      if (stick) { const sl = Math.hypot(stick.dx, stick.dy); if (sl > 8) { mx = stick.dx / Math.max(sl, 40); my = stick.dy / Math.max(sl, 40); } }
+      sim.step(dt, mx, my, Math.hypot(W, H) / SC);
+      if (sim.over) finish();
+      else if (!cardPick) { if (nextCard()) mode = 'card'; }
+      if ((sendT += dt) > 1) { sendT = 0; sendStatus(); if (ctx.net.online) racers.set(ctx.net.myId, { name: ctx.net.nameOf(ctx.net.myId), t: Math.floor(sim.t), score: sim.final(), hp: sim.p.hp, lv: sim.lv, over: sim.over, at: Date.now() }); drawBoard(); }
+    }
+    draw();
+  };
+  const draw = () => {
+    X.setTransform(DPR, 0, 0, DPR, 0, 0);
+    if (!pat) pat = X.createPattern(stomach(), 'repeat');
+    const s = sim;
+    const px = s?.p.x ?? 0, py = s?.p.y ?? 0;
+    const sh = s?.shake ? (Math.random() - 0.5) * s.shake * 16 : 0;
+    const camx = px - W / 2 / SC, camy = py - H / 2 / SC;
+    X.save();
+    X.translate(sh, sh); X.scale(SC, SC); X.translate(-camx, -camy);
+    X.fillStyle = pat!; X.fillRect(camx - 20, camy - 20, W / SC + 40, H / SC + 40);
+    if (s) {
+      // trail
+      for (const q of s.trail) { X.fillStyle = `rgba(160,255,120,${0.25 * (1 - q.t / q.l)})`; X.beginPath(); X.arc(q.x, q.y, 16 + s.P.trail * 2, 0, 7); X.fill(); }
+      // aura
+      if (s.W.aura.lv) { const R = s.W.aura.R, g = X.createRadialGradient(px, py, R * 0.2, px, py, R); g.addColorStop(0, 'rgba(255,90,160,0)'); g.addColorStop(1, `rgba(255,90,160,${0.16 + s.pulse * 0.12})`); X.fillStyle = g; X.beginPath(); X.arc(px, py, R, 0, 7); X.fill(); }
+      // gems
+      for (const g of s.gems) { X.fillStyle = g.v >= 5 ? '#ffd24a' : g.v >= 3 ? '#6ad8ff' : '#7dff9a'; X.beginPath(); X.moveTo(g.x, g.y - 6); X.lineTo(g.x + 5, g.y); X.lineTo(g.x, g.y + 6); X.lineTo(g.x - 5, g.y); X.fill(); }
+      // enemies
+      for (const e of s.E) {
+        const d = ENEMIES[e.type as EKey], sz = Math.round(e.r * 2.1), img = sprite(d.ic, sz);
+        X.globalAlpha = e.fl > 0 ? 0.55 : 1;
+        X.drawImage(img, e.x - img.width / 2, e.y - img.height / 2);
+        X.globalAlpha = 1;
+        if (e.boss) { X.fillStyle = 'rgba(0,0,0,.5)'; X.fillRect(e.x - 40, e.y - e.r - 14, 80, 6); X.fillStyle = '#ff5a7a'; X.fillRect(e.x - 40, e.y - e.r - 14, 80 * Math.max(0, e.hp / e.max), 6); }
+      }
+      // shots
+      for (const b of s.B) {
+        if (b.k === 'orange') { const img = sprite('🍊', Math.round(b.r * 2.4)); X.drawImage(img, b.x - img.width / 2, b.y - img.height / 2); }
+        else if (b.k === 'tape') { X.save(); X.translate(b.x, b.y); X.rotate(b.age * 14); const img = sprite('📼', Math.round(b.r * 2.2)); X.drawImage(img, -img.width / 2, -img.height / 2); X.restore(); }
+        else if (b.k === 'bubbles') { X.strokeStyle = 'rgba(200,240,255,.9)'; X.fillStyle = 'rgba(160,220,255,.18)'; X.lineWidth = 2; X.beginPath(); X.arc(b.x, b.y, b.r, 0, 7); X.fill(); X.stroke(); X.fillStyle = 'rgba(255,255,255,.8)'; X.beginPath(); X.arc(b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.22, 0, 7); X.fill(); }
+      }
+      for (const b of s.EB) { X.fillStyle = '#c9f'; X.beginPath(); X.arc(b.x, b.y, b.r, 0, 7); X.fill(); }
+      // cats
+      if (s.W.cats.lv) { const img = sprite('🐈', 26); for (const q of s.W.cats.pos) X.drawImage(img, q.x - img.width / 2, q.y - img.height / 2); }
+      // fx
+      for (const f of s.fx) {
+        const k = 1 - f.t / f.l;
+        if (f.kind === 'ring') { X.strokeStyle = f.c ?? `rgba(255,220,160,${k})`; X.globalAlpha = k; X.lineWidth = 4; X.beginPath(); X.arc(f.x, f.y, (f.R ?? 50) * (0.4 + 0.6 * (1 - k)), 0, 7); X.stroke(); X.globalAlpha = 1; }
+        else if (f.kind === 'pop') { X.strokeStyle = `rgba(200,240,255,${k})`; X.lineWidth = 3; X.beginPath(); X.arc(f.x, f.y, (f.R ?? 40) * (1 - k * 0.6), 0, 7); X.stroke(); }
+        else if (f.kind === 'zap') { X.strokeStyle = `rgba(255,240,140,${k})`; X.lineWidth = 3; X.beginPath(); X.moveTo(f.x, f.y); const mx2 = (f.x + f.x2!) / 2 + (Math.random() - 0.5) * 16, my2 = (f.y + f.y2!) / 2 + (Math.random() - 0.5) * 16; X.lineTo(mx2, my2); X.lineTo(f.x2!, f.y2!); X.stroke(); }
+        else if (f.c && f.c.length > 1 && !f.c.startsWith('#')) { const img = sprite(f.c, 16); X.drawImage(img, f.x - img.width / 2, f.y - img.height / 2); }
+        else { X.fillStyle = f.c ?? '#fff'; X.globalAlpha = k; X.fillRect(f.x + (1 - k) * 30 * Math.cos(f.t * 40 + f.x), f.y + (1 - k) * 30 * Math.sin(f.t * 40 + f.y), 3, 3); X.globalAlpha = 1; }
+      }
+      // player (classic: little figure with a bob)
+      const bob = Math.sin(s.p.walk) * 2;
+      X.globalAlpha = s.p.inv > 0 && Math.floor(s.p.inv * 20) % 2 ? 0.4 : 1;
+      X.fillStyle = '#2a2040'; X.beginPath(); X.ellipse(px, py + 14, 12, 4, 0, 0, 7); X.fill();
+      X.fillStyle = '#5be3a8'; X.fillRect(px - 8, py - 6 + bob, 16, 16);
+      X.fillStyle = '#f2c9a0'; X.beginPath(); X.arc(px, py - 12 + bob, 9, 0, 7); X.fill();
+      X.fillStyle = '#111'; X.fillRect(px + s.p.face * 3 - 1, py - 14 + bob, 2, 3);
+      X.globalAlpha = 1;
+      // damage numbers
+      X.font = '700 13px Bricolage Grotesque, system-ui'; X.textAlign = 'center';
+      for (const n of s.nums) { X.fillStyle = `rgba(255,255,255,${1 - n.t / 0.6})`; X.fillText(String(n.v), n.x, n.y); }
+    }
+    X.restore();
+    // vignette pulse
+    const g = X.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.7);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(40,0,10,${0.55 + (s?.pulse ?? 0) * 0.15})`);
+    X.fillStyle = g; X.fillRect(0, 0, W, H);
+    if (!s) return;
+    // HUD: time, hp, xp, level, weapons
+    X.textAlign = 'center'; X.fillStyle = '#fff'; X.font = '800 28px Bricolage Grotesque, system-ui';
+    X.fillText(fmt(Math.max(0, RUN_SECONDS - s.t)), W / 2, 40);
+    X.fillStyle = 'rgba(0,0,0,.45)'; X.fillRect(0, 0, W, 6);
+    X.fillStyle = '#7dff9a'; X.fillRect(0, 0, (W * s.xp) / need(s.lv), 6);
+    X.fillStyle = 'rgba(0,0,0,.45)'; X.fillRect(20, H - 30, 200, 12);
+    X.fillStyle = '#ff5a7a'; X.fillRect(20, H - 30, (200 * s.p.hp) / s.maxHp(), 12);
+    X.textAlign = 'left'; X.fillStyle = '#fff'; X.font = '700 15px Bricolage Grotesque, system-ui';
+    X.fillText(`${t('meg.lv', { n: s.lv })} · ${t('meg.kills', { n: s.kills })} · ${s.final()}`, 20, H - 40);
+    let ix = 20;
+    for (const k of s.owned()) { X.fillText(WEAPONS[k].ic + (s.W[k].lv >= MAX_LV ? '★' : String(s.W[k].lv)), ix, 30); ix += 46; }
+    for (const f of s.F) { X.fillText(WEAPONS[f.c].ic + '+' + WEAPONS[f.p].ic, ix, 30); ix += 56; }
+    ix = 20;
+    for (const k of s.pOwned()) { X.fillText(PASSIVES[k] + s.P[k], ix, 54); ix += 42; }
+    if (s.msgT > 0) {
+      X.textAlign = 'center'; X.globalAlpha = Math.min(1, s.msgT); X.font = '800 26px Bricolage Grotesque, system-ui';
+      const [k, arg] = s.msg.split(':');
+      X.fillText(t(('meg.m.' + k) as Key, { b: arg ? t(('me.' + arg) as Key) : '' }), W / 2, H * 0.22);
+      X.globalAlpha = 1;
+    }
+  };
+
+  return {
+    id: 'megalodon',
+    start() {
+      ctx.input.unlock();
+      ctx.input.blocked = true;
+      ctx.engine.hidden = true;
+      document.body.append(root);
+      size();
+      addEventListener('resize', size);
+      addEventListener('keydown', kd, true);
+      addEventListener('keyup', ku, true);
+      document.addEventListener('visibilitychange', onVis);
+      joinRace();
+      firstPick();
+      last = performance.now();
+      raf = requestAnimationFrame(frame);
+    },
+    action: () => true,
+    stop() {
+      cancelAnimationFrame(raf);
+      removeEventListener('resize', size);
+      removeEventListener('keydown', kd, true);
+      removeEventListener('keyup', ku, true);
+      document.removeEventListener('visibilitychange', onVis);
+      offs.forEach((f) => f());
+      ctx.input.blocked = false;
+      ctx.engine.hidden = false;
+      root.remove();
+    },
+  };
+}
