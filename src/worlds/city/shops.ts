@@ -1,7 +1,7 @@
 /**
  * Shop fronts near the plaza, ready for the economy block: weapons, car dealer + tuning garage,
- * pet shop, clothes. For now each has a neon sign and a closed door ("opening soon").
- * `SHOP_SPOTS` is the contract for the economy block: door position, outward normal, the building.
+ * pet shop, clothes. Each has a neon sign and a door; E opens the shop panel (worlds/city/store.ts).
+ * `shopSpots()`: door position, outward normal, the building (the car dealer's lot is in front of its door).
  */
 import * as THREE from 'three';
 import { box, mat } from '@/engine/build';
@@ -64,7 +64,7 @@ function neon(text: string, color: string): THREE.Mesh {
 export class Shops {
   readonly spots = shopSpots();
   readonly interactables: Interactable[] = [];
-  constructor(ctx: WorldContext, root: THREE.Object3D) {
+  constructor(ctx: WorldContext, root: THREE.Object3D, open: (id: ShopId) => void) {
     for (const s of this.spots) {
       const g = new THREE.Group();
       g.position.copy(s.door);
@@ -81,8 +81,8 @@ export class Shops {
       box(3.2, 0.12, 1.4, mat(0x3a3440, { roughness: 0.6 }), { parent: g, y: 3.0, z: 0.7 });
       this.interactables.push({
         id: 'shop.' + s.id, radius: 2.4, at: s.door.clone().addScaledVector(s.n, 0.2).setY(1.3),
-        label: () => `${s.icon} ${t(s.name)} · ${t('sh.soon')}`,
-        use: () => { ctx.sfx('click'); ctx.hud.toast(t('sh.soonLong', { name: t(s.name) }), false, 3500); },
+        label: () => `${s.icon} ${t('sh.enter', { name: t(s.name) })}`,
+        use: () => { ctx.sfx('door'); open(s.id); },
       });
     }
   }

@@ -19,6 +19,7 @@ interface Remote {
   buf: { t: number; p: Pose }[];
   mount: string;
   pitch: number;
+  gear: string;
 }
 
 type Events = {
@@ -40,6 +41,7 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
   private stateFns = new Map<string, Set<(v: unknown) => void>>();
   private evFns = new Map<string, Set<(d: unknown, from: string) => void>>();
   private sendT = 0;
+  private pendingInfo = new Map<string, Msg>();
   private lastPose = '';
   room = '';
   me: PeerInfo;
@@ -114,8 +116,10 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
     const avatar = new Avatar(info.outfit, info.name, info.look);
     avatar.root.visible = false;
     this.scene.add(avatar.root);
-    r = { info, avatar, world: '', buf: [], mount: '', pitch: 0 };
+    r = { info, avatar, world: '', buf: [], mount: '', pitch: 0, gear: '' };
     this.remotes.set(id, r);
+    const pend = this.pendingInfo.get(id);
+    if (pend) { this.pendingInfo.delete(id); this.onMsg({ from: id, msg: pend }); }
     return r;
   }
   private removeRemote(r: Remote): void {
@@ -131,12 +135,14 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
         if (!r) return;
         r.world = msg.p[0];
         if ((msg.p[9] ?? '') !== r.mount) { r.mount = msg.p[9] ?? ''; r.avatar.sit(!!r.mount && !/^(web|glide|fall)/.test(r.mount)); r.avatar.state.pose = r.mount.startsWith('web') ? 'swing' : r.mount === 'glide' ? 'glide' : null; }
+        r.gear = typeof msg.p[10] === 'string' ? msg.p[10].slice(0, 16) : '';
         r.buf.push({ t: performance.now(), p: msg.p });
         if (r.buf.length > 20) r.buf.shift();
         break;
       }
       case 'hello':
         this.lastPose = '';
+        this.send({ t: 'info', o: this.me.outfit, l: this.me.look, p: this.me.pet, u: this.me.uid });
         if (this.isHost) this.send({ t: 'snap', to: from, s: Object.fromEntries(this.state) });
         break;
       case 'snap':
@@ -164,6 +170,25 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
       case 'outfit': {
         const r = this.remote(from);
         if (r) { r.info.outfit = msg.o; r.avatar.setOutfit(msg.o); }
+        break;
+      }
+      case 'info': {
+        const r = this.remote(from);
+        if (!r) { this.pendingInfo.set(from, msg); break; }
+        if (typeof msg.o === 'string' && msg.o !== r.info.outfit) { r.info.outfit = msg.o; r.avatar.setOutfit(msg.o); }
+        if (typeof msg.l === 'string' && msg.l !== r.info.look) { r.info.look = msg.l.slice(0, 24); r.avatar.setLook(r.info.look); }
+        if (typeof msg.p === 'string') r.info.pet = msg.p.slice(0, 12);
+        if (typeof msg.u === 'string') r.info.uid = msg.u.slice(0, 40);
+        break;
+      }
+      case 'pet': {
+        const r = this.remote(from);
+        if (r && typeof msg.p === 'string') r.info.pet = msg.p.slice(0, 12);
+        break;
+      }
+      case 'uid': {
+        const r = this.remote(from);
+        if (r && typeof msg.u === 'string') r.info.uid = msg.u.slice(0, 40);
         break;
       }
       case 'look': {
@@ -214,8 +239,8 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
     return this.myWorld === world ? [this.myId, ...ids] : ids;
   }
 
-  others(world: string): { id: string; root: THREE.Object3D; mount: string; pitch: number }[] {
-    return [...this.remotes.values()].filter((r) => r.world === world && r.buf.length).map((r) => ({ id: r.info.id, root: r.avatar.root, mount: r.mount, pitch: r.pitch }));
+  others(world: string): { id: string; root: THREE.Object3D; mount: string; pitch: number; gear: string; avatar: Avatar }[] {
+    return [...this.remotes.values()].filter((r) => r.world === world && r.buf.length).map((r) => ({ id: r.info.id, root: r.avatar.root, mount: r.mount, pitch: r.pitch, gear: r.gear, avatar: r.avatar }));
   }
   /** World hook that places remote avatars after interpolation (passenger seats, vehicle tilt). */
   placer: ((id: string, mount: string, root: THREE.Object3D, pitch: number) => void) | null = null;
@@ -241,6 +266,23 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
   setLook(l: string): void {
     this.me.look = l;
     this.send({ t: 'look', l });
+  }
+  setPet(p: string): void {
+    this.me.pet = p;
+    this.send({ t: 'pet', p });
+  }
+  setUid(u: string): void {
+    this.me.uid = u;
+    this.send({ t: 'uid', u });
+  }
+  petOf(id: string): string {
+    if (id === this.myId) return this.me.pet ?? '';
+    return this.remotes.get(id)?.info.pet ?? this.peers.find((p) => p.id === id)?.pet ?? '';
+  }
+  /** Account id of a player (self-declared), '' for guests. */
+  uidOf(id: string): string {
+    if (id === this.myId) return this.me.uid ?? '';
+    return this.remotes.get(id)?.info.uid ?? this.peers.find((p) => p.id === id)?.uid ?? '';
   }
   /** Clear world-scoped shared state on world change is NOT done: state is per session. */
 
@@ -282,6 +324,7 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
       st.speed = L(a.p[6], b.p[6], k);
       st.air = !!b.p[7];
       st.flip = b.p[8];
+      st.aim = r.gear && !r.mount ? r.pitch : null;
       this.placer?.(r.info.id, r.mount, root, r.pitch);
       r.avatar.update(dt);
       // don't render a head right inside the camera

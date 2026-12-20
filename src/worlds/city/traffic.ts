@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { CELL, cityHit } from './gen';
 import type { CityFx } from './fx';
 import { buildVehicle, circlesOf, COLORS, VDEFS, Vehicle, VKINDS, type VKind } from './vehicles';
+import type { Rim } from '@/game/economy';
 
 const LANE = 2.3;
 const KERB = 3.9;
@@ -56,8 +57,9 @@ export class Fleet {
   mine: Car | null = null;
   constructor(private root: THREE.Object3D, private fx: CityFx, private hooks: FleetHooks) {}
 
-  add(kind: VKind, color: number, x: number, z: number, h: number, role: Role): Car {
-    const v = new Vehicle(kind, color, buildVehicle(kind, color));
+  add(kind: VKind, color: number, x: number, z: number, h: number, role: Role, rim: Rim = 'steel'): Car {
+    const v = new Vehicle(kind, color, buildVehicle(kind, color, rim));
+    v.rim = rim;
     v.x = x; v.z = z; v.heading = h;
     v.place(0, false);
     this.root.add(v.mesh.root);

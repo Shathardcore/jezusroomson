@@ -117,7 +117,31 @@ export class Destruct {
     }
     this.debs.push(d);
     while (this.debs.length > 18) { const o = this.debs.shift()!; this.root.remove(o.g); }
-    if (send) this.ctx.net.event('city.brk', { k: b.key, vx: Math.round(vx), vz: Math.round(vz) });
+    if (send) { this.ctx.net.event('city.brk', { k: b.key, vx: Math.round(vx), vz: Math.round(vz) }); this.ctx.wallet.track('props'); }
+  }
+
+  /** Gunfire: nearest breakable prop along a ray (vertical cylinders). Small props break on any hit, trees and lamps need a heavy one. */
+  ray(o: THREE.Vector3, d: THREE.Vector3, max: number): { d: number; hit: (dmg: number) => void } | null {
+    let best = max, hitB: Brk | null = null;
+    const H: Record<Brk['type'], number> = { t: 4.5, l: 4.8, u: 1.1, n: 1, h: 0.9, b: 1.2 };
+    for (const b of this.C0.breakables) {
+      const ex = b.x - o.x, ez = b.z - o.z;
+      if (Math.abs(ex) > max + 2 || Math.abs(ez) > max + 2) continue;
+      const a = d.x * d.x + d.z * d.z;
+      if (a < 1e-6) continue;
+      const r = RAD[b.type] * (b.type === 't' ? 0.7 : 1.1);
+      const bb = -2 * (ex * d.x + ez * d.z), c = ex * ex + ez * ez - r * r;
+      const disc = bb * bb - 4 * a * c;
+      if (disc < 0) continue;
+      const t0 = (-bb - Math.sqrt(disc)) / (2 * a);
+      if (t0 <= 0 || t0 >= best) continue;
+      const y = o.y + d.y * t0;
+      if (y < 0 || y > H[b.type] * (b.s || 1)) continue;
+      best = t0; hitB = b;
+    }
+    if (!hitB) return null;
+    const b = hitB;
+    return { d: best, hit: (dmg) => { if (b.type === 't' || b.type === 'l' ? dmg >= 40 : true) this.breakIt(b, d.x * 6, d.z * 6); } };
   }
 
   /** Smash a shop window on the wall at (x, z) facing (nx, nz). */

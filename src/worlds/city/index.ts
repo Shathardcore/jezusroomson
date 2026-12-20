@@ -23,13 +23,18 @@ import { Shops } from './shops';
 import { Fleet, type Car, type Proxy } from './traffic';
 import { buildVehicle, VDEFS, type VKind, type VMesh } from './vehicles';
 import { WebSwing } from './web';
+import { garage, openStore, tuneLevel, TUNE_FX } from './store';
+import { Gunplay, type GunTarget } from '@/game/gunplay';
+import { WEAPON_IDS } from '@/game/weapons';
+import type { Rim, WeaponId } from '@/game/economy';
+import { RIMS } from '@/game/economy';
 
 const DAY = { fog: 0xa6b4c6, bg: 0xa6b4c6, hemi: 0xe4ecf6, ground: 0x5e5c58 };
 const DARK = { fog: 0x52123a, bg: 0x52123a, hemi: 0xc0508e, ground: 0x2a0a18 };
 const UP = new THREE.Vector3(0, 1, 0);
 
 interface Thrown { a: Avatar; vx: number; vz: number; vy: number; st: 'fly' | 'lie' | 'up' | 'run'; t: number; spin: number; hd: number }
-interface RemoteCar { mesh: VMesh; kind: VKind; color: number; lx: number; lz: number; vx: number; vz: number; seat: THREE.Vector3 }
+interface RemoteCar { mesh: VMesh; kind: VKind; color: number; rim: Rim; lx: number; lz: number; vx: number; vz: number; seat: THREE.Vector3 }
 
 const factory: WorldFactory = (ctx) => {
   const C = buildCity();
@@ -106,7 +111,106 @@ const factory: WorldFactory = (ctx) => {
   const plane = new PlaneCtl(ctx, C.root, fx);
   plane.bindWeb(web);
   const races = new Races(ctx, C.root, { web, plane, car: () => drive?.v ?? null, fleet });
-  const shops = new Shops(ctx, C.root);
+  const shops = new Shops(ctx, C.root, (id) => openStore(ctx, id, {
+    deliver: (k) => deliver(k),
+    equip: (w) => guns.select(w),
+    repaint: (k) => { if (myCar && myCar.v.kind === k && myCar !== drive) deliver(k); },
+  }));
+  // ---- my own cars: delivered to the dealer lot, tuned
+  let myCar: Car | null = null;
+  const dealer = shops.spots.find((s) => s.id === 'cars')!;
+  const deliver = (k: VKind) => {
+    if (!ctx.wallet.owns('car.' + k)) return;
+    if (myCar && myCar !== drive) { fleet.remove(myCar); myCar = null; }
+    if (myCar === drive && drive) { hud.toast(t('st.inCar')); return; }
+    const look = garage().cars[k] ?? { c: 0x2a9a9a, rim: 'steel' as Rim };
+    const tx = dealer.n.z, tz = -dealer.n.x; // along the shop front
+    const h = Math.atan2(-tx, -tz);
+    for (const off of [4.5, -4.5, 9, -9, 0, 13]) {
+      const x = dealer.door.x + dealer.n.x * 4.6 + tx * off, z = dealer.door.z + dealer.n.z * 4.6 + tz * off;
+      if (cityHit(x, z, 1.4) || fleet.nearest(x, z, 3.2)) continue;
+      const c = fleet.add(k, look.c, x, z, h, 'parked', look.rim);
+      c.keep = true;
+      c.v.own = true;
+      myCar = c;
+      ctx.sfx('door');
+      hud.toast(t('st.delivered', { car: t(('st.car.' + k) as never) }), true);
+      return;
+    }
+    hud.toast(t('st.lotFull'));
+  };
+  const applyTune = (c: Car) => {
+    const own = (i: string) => ctx.wallet.owns(i);
+    if (!c.v.own) { c.v.power = 1; c.v.gripK = 1; nitroMax = 3; return; }
+    const k = c.v.kind;
+    c.v.power = TUNE_FX.eng(tuneLevel(own, k, 'eng'));
+    c.v.gripK = TUNE_FX.hand(tuneLevel(own, k, 'hand'));
+    nitroMax = TUNE_FX.nitro(tuneLevel(own, k, 'nitro'));
+  };
+  let nitroMax = 3;
+  let driveDist = 0;
+
+  // ---- guns (open world: only players who have a gun out can hurt each other)
+  const gunTargets: GunTarget[] = [];
+  const guns = new Gunplay(ctx, {
+    fxRoot: C.root,
+    wallDist: (o, dir, max) => {
+      for (let s = 0.3; s < max; s += 0.3) {
+        const x = o.x + dir.x * s, y = o.y + dir.y * s, z = o.z + dir.z * s;
+        if (y <= 0.02 || C.col.blocked(x, z, y)) return s;
+      }
+      return max;
+    },
+    targets: () => {
+      gunTargets.length = 0;
+      if (!guns.drawn) return gunTargets;
+      for (const r of net.others('city')) if (r.gear && !r.mount) gunTargets.push({ id: r.id, pos: r.root.position });
+      return gunTargets;
+    },
+    props: (o, dir, max) => {
+      let best: { d: number; hit: (dmg: number) => void } | null = destruct.ray(o, dir, max);
+      for (const c of fleet.cars) {
+        const dx = c.v.x - o.x, dz = c.v.z - o.z;
+        if (dx * dx + dz * dz > (max + 6) ** 2) continue;
+        // ray vs the car's box in its local frame
+        const s = Math.sin(c.v.heading), co = Math.cos(c.v.heading);
+        const lx = -dx * co + dz * s, lz = -dx * s - dz * co, ldx = dir.x * co - dir.z * s, ldz = dir.x * s + dir.z * co;
+        const hw = c.v.def.wid / 2, hl = c.v.def.len / 2;
+        let t0 = 0, t1 = best ? best.d : max;
+        for (const [p0, dd, lim] of [[lx, ldx, hw], [lz, ldz, hl]] as const) {
+          if (Math.abs(dd) < 1e-6) { if (Math.abs(p0) > lim) { t1 = -1; break; } continue; }
+          let a = (-lim - p0) / dd, b = (lim - p0) / dd;
+          if (a > b) [a, b] = [b, a];
+          t0 = Math.max(t0, a); t1 = Math.min(t1, b);
+        }
+        const hy = o.y + dir.y * t0;
+        if (t1 > t0 && t0 > 0 && hy < 1.9 && hy > 0) best = { d: t0, hit: (dmg) => { fleet.damage(c, dmg * 0.35, null); if (c.driver && c.role === 'ai' && Math.random() < 0.5) { c.cruise *= 1.6; } } };
+      }
+      return best;
+    },
+    blast: (p) => {
+      for (const c of fleet.cars) { const d = Math.hypot(c.v.x - p.x, c.v.z - p.z); if (d < 5) { fleet.damage(c, (5 - d) * 14, null); c.v.vx += (c.v.x - p.x) * 2; c.v.vz += (c.v.z - p.z) * 2; c.v.stun = 0.8; } }
+      for (let i = 0; i < 6; i++) { const r = destruct.ray(p.clone().add(new THREE.Vector3(Math.cos(i) * 4, 0, Math.sin(i) * 4)), new THREE.Vector3(-Math.cos(i), 0, -Math.sin(i)), 4); r?.hit(99); }
+      shakeK = Math.max(shakeK, 0.6);
+    },
+    allowed: () => !drive && !ride && !web.active && !plane.active,
+  }, {
+    owned: () => WEAPON_IDS.filter((w) => ctx.wallet.owns('w.' + w)),
+    regen: true,
+    onDeath: () => {
+      hud.toast(t('gp.down', { n: 3 }), false, 3000);
+      player.avatar.state.emote = null;
+      player.frozen = true;
+      setTimeout(() => { if (disposed) return; player.frozen = false; player.pos.set(0, 0, -1.5); player.yaw = Math.PI; guns.heal(); guns.refill(); guns.select(null); }, 3000);
+    },
+  });
+  let disposed = false;
+  let pvpHinted = false;
+  const offKo = net.onEvent('gun.ko', (d) => {
+    const e = d as { v: string; by: string; w: WeaponId };
+    if (!e?.v) return;
+    hud.toast(e.v === e.by ? t('gp.koSelf', { a: net.nameOf(e.v) }) : t('gp.ko', { a: net.nameOf(e.by), b: net.nameOf(e.v) }));
+  });
   plane.blockExit = () => races.wantsUse();
 
   // ---- getting in and out ----
@@ -119,7 +223,9 @@ const factory: WorldFactory = (ctx) => {
     c.keep = true;
     fleet.mine = c;
     c.v.mesh.root.add(headL, headL.target);
-    player.mount = `v:${c.v.kind}:${c.v.color.toString(16)}`;
+    applyTune(c);
+    nitro = nitroMax;
+    player.mount = `v:${c.v.kind}:${c.v.color.toString(16)}:${c.v.rim}`;
     player.avatar.sit(true);
     ctx.sfx('door');
     hud.toast(t('ci.drive'), false, 5000);
@@ -220,10 +326,10 @@ const factory: WorldFactory = (ctx) => {
   };
 
   // ---- other players' cars, passengers, web lines ----
-  const parseV = (m: string): { kind: VKind; color: number } | null => {
+  const parseV = (m: string): { kind: VKind; color: number; rim: Rim } | null => {
     if (!m.startsWith('v:')) return null;
-    const [, k, c] = m.split(':');
-    return k in VDEFS ? { kind: k as VKind, color: parseInt(c, 16) || 0x3a6ad0 } : null;
+    const [, k, c, r] = m.split(':');
+    return k in VDEFS ? { kind: k as VKind, color: parseInt(c, 16) || 0x3a6ad0, rim: (RIMS as readonly string[]).includes(r) ? (r as Rim) : 'steel' } : null;
   };
   /** Car origin of a remote driver from their (seat) avatar root. */
   const carOf = (root: THREE.Object3D, kind: VKind, out: THREE.Vector3) => {
@@ -240,13 +346,13 @@ const factory: WorldFactory = (ctx) => {
       if (pv) {
         seen.add(r.id);
         let rc = remoteCars.get(r.id);
-        if (rc && (rc.kind !== pv.kind || rc.color !== pv.color)) { r.root.remove(rc.mesh.root); remoteCars.delete(r.id); rc = undefined; }
+        if (rc && (rc.kind !== pv.kind || rc.color !== pv.color || rc.rim !== pv.rim)) { r.root.remove(rc.mesh.root); remoteCars.delete(r.id); rc = undefined; }
         if (!rc) {
-          const mesh = buildVehicle(pv.kind, pv.color);
+          const mesh = buildVehicle(pv.kind, pv.color, pv.rim);
           const st = VDEFS[pv.kind].seats[0];
           mesh.root.position.set(-st.x, -st.y, -st.z);
           r.root.add(mesh.root);
-          rc = { mesh, kind: pv.kind, color: pv.color, lx: r.root.position.x, lz: r.root.position.z, vx: 0, vz: 0, seat: new THREE.Vector3(st.x, st.y, st.z) };
+          rc = { mesh, kind: pv.kind, color: pv.color, rim: pv.rim, lx: r.root.position.x, lz: r.root.position.z, vx: 0, vz: 0, seat: new THREE.Vector3(st.x, st.y, st.z) };
           remoteCars.set(r.id, rc);
         }
         const o = carOf(r.root, rc.kind, tmpV);
@@ -419,12 +525,16 @@ const factory: WorldFactory = (ctx) => {
     if (ride && !seatOf(ride.id, ride.seat, tmpV)) { leaveRide(); hud.toast(t('ci.rideEnd')); }
     shakeK = Math.max(0, shakeK - dt * 2.5);
     let px = player.pos.x, pz = player.pos.z;
-    const webKey = input.held('KeyF') || input.held('Mouse2') || input.held('Pad7');
+    const webKey = input.held('KeyF') || (!guns.drawn && (input.held('Mouse2') || input.held('Pad7')));
+    guns.update(dt);
+    if (guns.drawn && !pvpHinted) { pvpHinted = true; if (net.online) hud.toast(t('gp.pvpHint'), false, 5000); }
     const webOn = web.update(dt, webKey, !!(drive || ride || plane.active || input.blocked));
     if (drive) {
       const v = drive.v;
       const mv = input.move;
-      if (input.run && nitro > 0 && !v.wrecked) { v.nitro = 0.1; nitro -= dt; } else nitro = Math.min(3, nitro + dt * (races.boost() ? 0.6 : 0.25));
+      if (input.run && nitro > 0 && !v.wrecked) { v.nitro = 0.1; nitro -= dt; } else nitro = Math.min(nitroMax, nitro + dt * (races.boost() ? 0.6 : 0.25) * (nitroMax / 3));
+      driveDist += Math.abs(v.speed) * dt;
+      if (driveDist > 100) { ctx.wallet.track('drive', Math.floor(driveDist)); driveDist %= 1; }
       const impact = v.drive(dt, mv.y, -mv.x, input.held('Space'), (x, z) => cityHit(x, z, 0.05));
       if (impact > 4) {
         fleet.damage(drive, (impact - 5) * 4, v.speed > 0);
@@ -509,7 +619,24 @@ const factory: WorldFactory = (ctx) => {
       return night ? 'night' as const : 'city' as const;
     },
     update,
+    petSeat: (ownerId, out) => {
+      if (ownerId === net.myId) {
+        if (!drive) return null;
+        const i = drive.v.petSeat;
+        return i < 0 ? null : { pos: drive.v.seatWorld(i, out), yaw: drive.v.heading };
+      }
+      const r = net.others('city').find((q) => q.id === ownerId);
+      const rc = remoteCars.get(ownerId);
+      if (!r || !rc) return null;
+      const i = VDEFS[rc.kind].seats.findIndex((q) => q.pet);
+      if (i < 0) return null;
+      const o = carOf(r.root, rc.kind, out);
+      const st = VDEFS[rc.kind].seats[i], h = r.root.rotation.y, s = Math.sin(h), c = Math.cos(h);
+      return { pos: out.set(o.x + st.x * c + st.z * s, st.y, o.z - st.x * s + st.z * c), yaw: h };
+    },
     dev: {
+      '+1000 ◈ (гость)': () => { if (!ctx.wallet.signedIn) { const w = JSON.parse(localStorage.getItem('jr3.wallet') ?? '{}'); w.bal = (w.bal ?? 0) + 1000; localStorage.setItem('jr3.wallet', JSON.stringify(w)); void ctx.wallet.refresh(); } },
+      'К магазинам': () => { const s = shops.spots[0]; player.pos.set(s.door.x + s.n.x * 3, 0, s.door.z + s.n.z * 3); },
       'Паутина 🧤': () => giveWeb(),
       'Решить храм': () => { player.pos.set(16, 0, 15); church.devSolve(); },
       'К Паутинщику': () => { player.pos.set(15.8, 0, 13.6); player.yaw = -Math.PI / 2 - 0.25; },
@@ -526,6 +653,10 @@ const factory: WorldFactory = (ctx) => {
       Audio.hiss('wind', 0, 500);
     },
     dispose() {
+      if (disposed === false && guns.dead) player.frozen = false;
+      disposed = true;
+      guns.dispose();
+      offKo();
       net.setPlacer(null);
       offKeys(); offHorn(); offBump();
       web.stop();
@@ -546,7 +677,7 @@ const factory: WorldFactory = (ctx) => {
     },
   };
   // handle for headless tests and the browser console (jr.game.world.dbg)
-  Object.assign(world, { dbg: { fleet, races, web, plane, church, destruct, C, get drive() { return drive; } } });
+  Object.assign(world, { dbg: { fleet, races, web, plane, church, destruct, C, guns, get drive() { return drive; } } });
   return world;
 };
 export default factory;

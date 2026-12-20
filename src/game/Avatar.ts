@@ -22,6 +22,8 @@ export interface AvatarState {
   emote: Emote | null;
   /** Special body pose: hanging on a web line, gliding with arms spread. */
   pose?: 'swing' | 'glide' | null;
+  /** Holding a gun: look pitch (rad) to aim the arms; null = not aiming. */
+  aim?: number | null;
 }
 export interface Look { style: BodyStyle; body: number; hair?: HairStyle }
 export const DEFAULT_LOOK: Look = { style: 'soft', body: 0.25 };
@@ -244,6 +246,12 @@ export class Avatar {
       tg[B.thighL].set(-0.2, 0, -0.28); tg[B.thighR].set(-0.2, 0, 0.28);
       tg[B.shinL].x = tg[B.shinR].x = -0.2;
       tg[B.spine].x = -0.25; tg[B.head].x = -0.45;
+    }
+    if (s.aim !== undefined && s.aim !== null && !s.pose) {
+      const p = THREE.MathUtils.clamp(s.aim, -1.1, 1.1);
+      tg[B.armR].set(1.5 + p, -0.15, 0.12); tg[B.foreR].set(0.08, 0, 0);
+      tg[B.armL].set(1.35 + p, 0.55, -0.45); tg[B.foreL].set(0.5, 0, 0);
+      tg[B.chest].y = -0.12; tg[B.head].x = -p * 0.5;
     }
     // ---- emotes
     if (s.emote) {

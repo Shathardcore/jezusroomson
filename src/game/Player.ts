@@ -33,6 +33,8 @@ export class Player {
   world: World | null = null;
   /** Vehicle/mount id sent to other players ('' = on foot). */
   mount = '';
+  /** Gun in hand for other players ("<weapon>:<firing>"), '' = none. */
+  gear = '';
 
   constructor(private engine: Engine, private input: Input) {
     this.avatar = new Avatar(Save.get('outfit', 'default'), undefined, Save.get('look', ''));
@@ -44,6 +46,8 @@ export class Player {
   setWorld(w: World): void {
     this.world = w;
     this.mount = '';
+    this.gear = '';
+    this.avatar.state.aim = null;
     this.pos.set(w.spawn.x, w.spawn.y ?? 0, w.spawn.z);
     // small random offset so players joining together don't spawn inside each other
     const ox = w.spawn.x + (Math.random() - 0.5) * 0.9, oz = w.spawn.z + (Math.random() - 0.5) * 0.9;

@@ -472,3 +472,49 @@ body.touch #inv { bottom: auto; top: 124px; }
 .coins i.down { color: #ff7a8a; }
 @keyframes coinPop { 40% { transform: scale(1.14); } }
 @keyframes coinFly { from { opacity: 1; transform: translateY(2px); } to { opacity: 0; transform: translateY(22px); } }
+/* city shops */
+.panel.shop { width: min(920px, 100%); max-height: calc(100vh - 40px); }
+.shop-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.shop-hd h2 { text-shadow: 0 0 18px currentColor; letter-spacing: .04em; }
+.shop-bal { padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(255,210,74,.45); color: var(--gold); font-weight: 800; font-size: 18px; text-shadow: 0 0 12px rgba(255,210,74,.4); }
+.shop-grid { display: grid; grid-template-columns: 320px 1fr; gap: 18px; min-height: 0; }
+.shop-left { display: grid; gap: 10px; align-content: start; }
+.shop-view { width: 320px; height: 240px; border-radius: 16px; background: radial-gradient(70% 60% at 50% 55%, rgba(180,107,255,.24), rgba(20,16,32,.92)); border: 1px solid var(--stroke); cursor: grab; touch-action: none; }
+.shop-info { display: grid; gap: 8px; }
+.shop-name { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font-size: 18px; }
+.shop-price { color: var(--gold); font-weight: 800; }
+.shop-own { color: var(--accent); font-weight: 700; font-size: 14px; }
+.shop-stats { display: grid; grid-template-columns: 110px 1fr; gap: 5px 10px; align-items: center; font-size: 13px; color: var(--muted); }
+.shop-bar { height: 7px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; }
+.shop-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--gold)); }
+.shop-msg { min-height: 1.2em; color: var(--gold); }
+.shop-right { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.shop-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; max-height: min(470px, calc(100vh - 220px)); overflow-y: auto; padding-right: 4px; scrollbar-width: thin; scrollbar-color: var(--stroke) transparent; }
+.shop-item { display: grid; grid-template-columns: 36px 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; text-align: left; padding: 9px 12px; border-radius: 14px; border: 1px solid var(--stroke); background: rgba(255,255,255,.03); color: var(--text); font: inherit; cursor: pointer; transition: border-color .15s, background .15s; }
+.shop-item:hover { border-color: var(--accent); }
+.shop-item[aria-pressed='true'] { border-color: var(--gold); background: linear-gradient(90deg, rgba(255,210,74,.1), transparent 80%); }
+.shop-ic { grid-row: span 2; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-size: 24px; }
+.shop-it { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shop-item small { color: var(--gold); font-size: 12px; }
+.shop-item.own small { color: var(--accent); }
+.shop-item.act { box-shadow: inset 0 0 0 1px rgba(91,227,168,.5); }
+.shop-sw { display: flex; flex-wrap: wrap; gap: 4px; }
+.shop-sw button { width: 24px; height: 24px; border-radius: 7px; border: 2px solid transparent; cursor: pointer; }
+.shop-sw button[aria-pressed='true'] { border-color: #fff; }
+@media (max-width: 760px) { .shop-grid { grid-template-columns: 1fr; } .shop-view { width: 100%; height: 200px; } }
+/* guns */
+.gun-hud { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s; }
+.gun-hud.on { opacity: 1; }
+.gh-ammo { position: absolute; right: 22px; bottom: 76px; display: grid; justify-items: end; text-shadow: 0 2px 8px #000; }
+.gh-ammo b { font-size: 30px; font-weight: 800; letter-spacing: .02em; }
+.gh-ammo small { color: var(--muted); font-size: 13px; }
+.gh-hp { position: absolute; left: 22px; bottom: 22px; width: 220px; height: 14px; border-radius: 99px; background: rgba(0,0,0,.45); border: 1px solid var(--stroke); overflow: hidden; }
+.gh-hp i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), #8affd0); transition: width .15s; }
+.gh-hp b { position: absolute; right: 8px; top: -2px; font-size: 12px; text-shadow: 0 1px 3px #000; }
+.gh-mark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -52%) scale(.6); font-size: 26px; font-weight: 800; color: #fff; opacity: 0; transition: opacity .05s, transform .1s; text-shadow: 0 0 6px #000; }
+.gh-mark.on { opacity: 1; transform: translate(-50%, -52%) scale(1); }
+.gh-hurt { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(255,30,60,.55) 100%); }
+.gh-scope { position: absolute; inset: 0; opacity: 0; transition: opacity .12s; background: radial-gradient(circle at center, transparent 0 28vmin, rgba(0,0,0,.92) 28.5vmin); }
+.gh-scope::after { content: ''; position: absolute; left: 50%; top: 50%; width: 56vmin; height: 56vmin; transform: translate(-50%, -50%); background: linear-gradient(transparent calc(50% - .5px), rgba(255,90,58,.8) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)), linear-gradient(90deg, transparent calc(50% - .5px), rgba(255,90,58,.8) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)); }
+.gh-scope.on { opacity: 1; }
+body.touch .gh-ammo { bottom: 200px; }

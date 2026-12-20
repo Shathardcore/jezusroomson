@@ -83,6 +83,48 @@ export function buildHat(kind: HatKind, color: number, r: number): THREE.Group {
         e.scale.z = 0.45;
       }
       break;
+    case 'tophat': {
+      const m = M(color, { roughness: 0.45 });
+      mesh(new THREE.CylinderGeometry(r * 1.35, r * 1.35, r * 0.06, 32), m, g, 0, r * 0.62, 0);
+      mesh(new THREE.CylinderGeometry(r * 0.82, r * 0.86, r * 1.05, 32), m, g, 0, r * 1.15, 0);
+      mesh(new THREE.CylinderGeometry(r * 0.865, r * 0.865, r * 0.18, 32, 1, true), M(0x8a1a2a, { roughness: 0.6, side: THREE.DoubleSide }), g, 0, r * 0.76, 0);
+      break;
+    }
+    case 'cowboy': {
+      const m = M(color, { roughness: 0.85 });
+      const brim = mesh(new THREE.CylinderGeometry(r * 1.75, r * 1.75, r * 0.05, 36), m, g, 0, r * 0.62, 0);
+      brim.scale.z = 0.85;
+      const crown = mesh(new THREE.SphereGeometry(r * 0.88, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), m, g, 0, r * 0.62, 0);
+      crown.scale.set(1, 1.05, 1.1);
+      const dent = mesh(new THREE.BoxGeometry(r * 0.25, r * 0.2, r * 1.2), M(shade(color, 0.8), { roughness: 0.85 }), g, 0, r * 1.5, 0);
+      dent.castShadow = false;
+      mesh(new THREE.CylinderGeometry(r * 0.9, r * 0.9, r * 0.14, 28, 1, true), M(0x3a2216, { roughness: 0.7, side: THREE.DoubleSide }), g, 0, r * 0.72, 0);
+      for (const s of [-1, 1]) { const curl = mesh(new THREE.TorusGeometry(r * 0.2, r * 0.03, 6, 12, Math.PI), m, g, s * r * 1.55, r * 0.74, 0); curl.rotation.set(Math.PI / 2, 0, s > 0 ? 0 : Math.PI); }
+      break;
+    }
+    case 'wizard': {
+      const m = M(color, { roughness: 0.9 });
+      mesh(new THREE.CylinderGeometry(r * 1.45, r * 1.45, r * 0.05, 32), m, g, 0, r * 0.62, 0);
+      const tip = mesh(new THREE.ConeGeometry(r * 0.9, r * 2.0, 28, 4), m, g, 0, r * 1.6, r * 0.12);
+      tip.rotation.x = 0.22;
+      const star = M(0xffe58a, { emissive: 0xffd24a, emissiveIntensity: 1.6 });
+      for (let i = 0; i < 5; i++) {
+        const a = i * 1.3 + 0.4, y = 0.85 + (i % 3) * 0.35;
+        const k = (1 - (y - 0.6) / 2) * 0.92;
+        mesh(new THREE.OctahedronGeometry(r * 0.08), star, g, Math.sin(a) * r * k, r * y, Math.cos(a) * r * k + r * 0.05);
+      }
+      break;
+    }
+    case 'party': {
+      const c = mesh(new THREE.ConeGeometry(r * 0.45, r * 1.1, 24), M(color, { roughness: 0.5 }), g, r * 0.25, r * 1.35, 0);
+      c.rotation.z = -0.25;
+      for (let i = 0; i < 3; i++) {
+        const band = mesh(new THREE.TorusGeometry(r * (0.37 - i * 0.11), r * 0.035, 6, 20), M([0xffd24a, 0x5be3a8, 0xff4fa3][i], { roughness: 0.5 }), g, r * (0.3 + i * 0.07), r * (1.05 + i * 0.27), 0);
+        band.rotation.set(Math.PI / 2, 0.25, 0);
+      }
+      mesh(new THREE.SphereGeometry(r * 0.13, 10, 8), M(0xffffff, { roughness: 1 }), g, r * 0.48, r * 1.9, 0);
+      break;
+    }
     case 'none':
       break;
   }
@@ -143,6 +185,35 @@ export function buildAcc(kind: AccKind, color: number, r: number): { head: THREE
       const c = mesh(new THREE.TorusGeometry(0.1, 0.008, 6, 40), m, neck, 0, -0.06, -0.035);
       c.rotation.x = Math.PI / 2 - 0.85;
       mesh(new THREE.OctahedronGeometry(0.022), m, neck, 0, -0.14, -0.105);
+      break;
+    }
+    case 'bowtie': {
+      const m = M(color, { roughness: 0.5 });
+      for (const s of [-1, 1]) {
+        const w = mesh(new THREE.ConeGeometry(0.03, 0.06, 4), m, neck, s * 0.032, -0.04, -0.085);
+        w.rotation.set(0, Math.PI / 4, s * Math.PI / 2);
+      }
+      mesh(new THREE.SphereGeometry(0.014, 8, 6), m, neck, 0, -0.04, -0.09);
+      break;
+    }
+    case 'monocle': {
+      const m = M(color, { metalness: 0.9, roughness: 0.25 });
+      mesh(new THREE.TorusGeometry(r * 0.27, r * 0.035, 8, 28), m, head, ex, ey, ez - r * 0.05);
+      const gl = mesh(new THREE.CircleGeometry(r * 0.26, 24), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, roughness: 0.05 }), head, ex, ey, ez - r * 0.06);
+      gl.rotation.y = Math.PI;
+      const ch = new THREE.QuadraticBezierCurve3(new THREE.Vector3(ex + r * 0.2, ey - r * 0.2, ez), new THREE.Vector3(ex + r * 0.5, ey - r * 0.9, ez + r * 0.2), new THREE.Vector3(r * 0.5, -r * 1.3, -r * 0.4));
+      mesh(new THREE.TubeGeometry(ch, 16, r * 0.012, 4), m, head);
+      break;
+    }
+    case 'mask': {
+      const m = M(color, { roughness: 0.55 });
+      const band = mesh(new THREE.CylinderGeometry(r * 1.03, r * 1.03, r * 0.42, 32, 1, true, Math.PI * 0.55, Math.PI * 0.9), M(color, { roughness: 0.55, side: THREE.DoubleSide }), head, 0, ey + r * 0.03, 0);
+      band.rotation.y = Math.PI;
+      for (const s of [-1, 1]) {
+        const hole = mesh(new THREE.SphereGeometry(r * 0.17, 12, 8), M(0x0a0810, { roughness: 1 }), head, s * ex, ey + r * 0.02, -r * 1.0);
+        hole.scale.set(1.2, 0.8, 0.25);
+      }
+      void m;
       break;
     }
     case 'none':

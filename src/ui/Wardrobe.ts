@@ -11,6 +11,7 @@ import {
   ACCS, BOTTOMS, HATS, OUTFITS, SHOES, TOPS, fitFromOutfit, fitFromStr, fitToStr, pieceSource, pieceUnlocked, type Fit,
 } from '@/game/outfits';
 import { t, type Key } from '@/i18n';
+import { Wallet } from '@/game/wallet';
 
 type El = HTMLElement;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {}, ...kids: (El | string)[]): HTMLElementTagNameMap[K] {
@@ -94,7 +95,7 @@ export function wardrobePanel(o: WardrobeOpts): HTMLElement {
         const ok = unlocked(k);
         const b = h('button', { class: 'chip', textContent: (ok ? '' : '🔒 ') + kindName(slot, k), disabled: !ok });
         b.setAttribute('aria-pressed', String(cur() === k));
-        if (!ok) { const n = lockName?.(k); if (n) b.title = t('wd.locked', { name: n }); }
+        if (!ok) { const n = lockName?.(k); b.title = n ? t('wd.locked', { name: n }) + ' · ' + t('wd.shop') : t('wd.shop'); }
         b.onclick = () => { Audio.sfx('ui'); set(k); refresh(); draw(); };
         return b;
       }));
@@ -130,7 +131,7 @@ export function wardrobePanel(o: WardrobeOpts): HTMLElement {
   };
   const tabClothes = (): HTMLElement => {
     type S = 'top' | 'bottom' | 'shoe' | 'hat' | 'acc';
-    const ok = (s: S) => (k: string) => pieceUnlocked(s, k, flagOf);
+    const ok = (s: S) => (k: string) => pieceUnlocked(s, k, flagOf, (i) => Wallet.owns(i));
     const src = (s: S) => (k: string) => pieceSource(s, k)?.name;
     const slot = <T extends string>(s: S, label: Key, list: readonly T[], cc: 'topC' | 'bottomC' | 'shoeC' | 'hatC' | 'accC', noColor: (k: T) => boolean = () => false): HTMLElement[] => [
       row(label, chips(s, list, () => fit[s] as T, (v) => { (fit[s] as string) = v; }, ok(s), src(s))),

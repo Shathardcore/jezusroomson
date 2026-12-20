@@ -93,6 +93,15 @@ const SFX = {
   web: () => { nz(0.13, 'bandpass', 2600, 3, 0.26, 7000); osc('triangle', 1500, 380, 0.09, 0.06); },
   webHit: () => { osc('sine', 150, 80, 0.1, 0.1); nz(0.06, 'lowpass', 900, 0.8, 0.08); },
   noGrip: () => osc('square', 220, 140, 0.08, 0.04),
+  // guns (recorded layers in Samples.ts; these are the fallbacks while loading)
+  gunP: () => { nz(0.12, 'lowpass', 2600, 0.7, 0.32, 300); osc('square', 220, 60, 0.08, 0.06); },
+  gunS: () => { nz(0.07, 'lowpass', 3200, 0.7, 0.22, 500); osc('square', 260, 80, 0.05, 0.04); },
+  gunSG: () => { nz(0.3, 'lowpass', 1500, 0.6, 0.5, 120); osc('sine', 110, 35, 0.25, 0.2); },
+  gunR: () => { nz(0.35, 'lowpass', 2200, 0.6, 0.45, 150); osc('sawtooth', 180, 40, 0.2, 0.08); },
+  gunL: () => { nz(0.5, 'bandpass', 700, 0.6, 0.3, 2600); osc('sine', 90, 50, 0.3, 0.15); },
+  reload: () => { osc('square', 900, 700, 0.03, 0.05); osc('square', 600, 500, 0.04, 0.05, 0.22); },
+  hitmark: () => osc('square', 1900, 1700, 0.03, 0.05),
+  empty: () => osc('square', 1300, 1200, 0.015, 0.04),
   coin: () => { osc('sine', 2093, 2093, 0.18, 0.06); osc('sine', 2637, 2637, 0.3, 0.05, 0.07); },
 } satisfies Record<string, () => void>;
 export type SfxName = keyof typeof SFX;

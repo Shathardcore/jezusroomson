@@ -68,9 +68,10 @@ export class Input extends Emitter<Events> {
     addEventListener('mouseup', (e) => { if (e.button === 2) this.keys.delete('Mouse2'); });
     canvas.addEventListener('mousedown', (e) => {
       if (e.button !== 0 || this.blocked || this.noLock) return;
-      if (this.locked) this.emit('action', 'use');
+      if (this.locked) { this.keys.add('Mouse0'); if (this.mouseUse) this.emit('action', 'use'); }
       else this.lock();
     });
+    addEventListener('mouseup', (e) => { if (e.button === 0) this.keys.delete('Mouse0'); });
     if (this.touch) this.setupTouch();
   }
 
@@ -92,6 +93,8 @@ export class Input extends Emitter<Events> {
 
   /** NG+ mirror cycle: the picture is flipped, so left/right input is flipped too. */
   mirror = false;
+  /** Left click also means "use" (E). Off while a gun is drawn: the click shoots instead. */
+  mouseUse = true;
   /** Keeper (top-down) view: clicks don't grab the mouse. */
   noLock = false;
   /** Autopilot / keeper movement, overrides the keys when set. */
@@ -143,6 +146,7 @@ export class Input extends Emitter<Events> {
     this.addLook(dz(gp.axes[2]) * 900 * dt, dz(gp.axes[3]) * 900 * dt);
     // triggers/bumpers held like keys ('Pad7' = right trigger or RB: web line)
     if (gp.buttons[7]?.pressed || gp.buttons[5]?.pressed) this.keys.add('Pad7'); else this.keys.delete('Pad7');
+    if (gp.buttons[6]?.pressed) this.keys.add('Pad6'); else this.keys.delete('Pad6');
     const map: [number, Action][] = [[0, 'jump'], [2, 'use'], [1, 'quit'], [3, 'view'], [9, 'menu'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right'], [4, 'emote']];
     for (const [i, a] of map) {
       const p = !!gp.buttons[i]?.pressed;

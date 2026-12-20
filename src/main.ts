@@ -64,6 +64,7 @@ function boot() {
     net.me.name = nick;
     net.me.outfit = Save.get('outfit', 'default');
     net.me.look = Save.get('look', lookToStr(DEFAULT_LOOK));
+    net.me.uid = Account.user?.id ?? '';
     menu.connecting();
     try {
       await net.connect(code, await transportFor());
@@ -129,6 +130,7 @@ function boot() {
     // losing pointer lock on desktop (Esc) opens the pause menu unless an overlay took it
     if (!locked && !input.touch && game.running && !input.blocked && !game.overlay) pause();
   });
+  Account.on((u) => { if (net.online) net.setUid(u?.id ?? ''); });
   onLang(() => menu.open && !game.running && menu.main());
   addEventListener('pointerdown', () => Audio.unlock(), { once: true });
 
@@ -147,7 +149,7 @@ function boot() {
   void Account.init().then(() => {
     if ((Account.recovery || Account.redirectError || Account.justConfirmed) && !game.running) menu.account();
   });
-  (window as unknown as { jr: unknown }).jr = { engine, game, net, Avatar };
+  (window as unknown as { jr: unknown }).jr = { engine, game, net, Avatar, menu };
   // tester panel: ?dev in the URL (remembered until ?dev=0)
   const dev = params.get('dev');
   if (dev !== null) Save.set('dev', dev !== '0');

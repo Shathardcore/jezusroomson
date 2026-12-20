@@ -54,13 +54,22 @@ export const BANK: Partial<Record<SfxName, Layer[]>> = {
   shuffle: [L('shuffle', 0.5)],
   chips: [L('chips', 0.45, [0.95, 1.05])],
   coin: [L('coin', 0.35, [0.95, 1.1])],
+  gunP: [L('boom', 0.22, [1.9, 2.2]), L('kill', 0.16, [1.5, 1.7])],
+  gunS: [L('boom', 0.13, [2.4, 2.8])],
+  gunSG: [L('boom', 0.42, [1.15, 1.3]), L('boom-low', 0.25, [1.7, 1.9])],
+  gunR: [L('boom', 0.36, [1.45, 1.6]), L('boom-low', 0.22, [2.1, 2.3]), L('metal-light', 0.08, [0.7, 0.8], 0.45)],
+  gunL: [L('whoosh-big', 0.45, [1.2, 1.3]), L('boom-low', 0.14, [2.4, 2.6])],
+  reload: [L('latch', 0.4, [1.05, 1.2]), L('metal-light', 0.22, [1.1, 1.3], 0.28)],
+  hitmark: [L('hit', 0.16, [1.7, 2])],
+  empty: [L('click', 0.35, [0.6, 0.7])],
 };
 
 /** What each world plays, preloaded on entry (plus CORE everywhere). */
 const CORE: SfxName[] = ['step', 'jump', 'land', 'flip', 'ui', 'click', 'pickup', 'whoosh', 'portal', 'bad', 'chat', 'join'];
 const WORLD: Record<string, SfxName[]> = {
   room: ['door', 'boom', 'thud', 'glass', 'crack', 'hurt', 'fix'],
-  city: ['door', 'thud', 'fix', 'over', 'boom'],
+  city: ['door', 'thud', 'fix', 'over', 'boom', 'coin', 'gunP', 'reload', 'hitmark', 'hurt', 'glass'],
+  arena: ['boom', 'coin', 'gunP', 'gunS', 'gunSG', 'gunR', 'gunL', 'reload', 'hitmark', 'empty', 'hurt', 'win', 'over', 'thud', 'pickup'],
   nether: ['thud', 'over', 'repair'],
   island: ['boom', 'water', 'shot', 'hit', 'kill', 'fix', 'hurt', 'over', 'coin'],
   pool: ['glass', 'water', 'shot', 'thud', 'crack', 'kill', 'boom', 'hurt', 'pop', 'fix', 'blip', 'over', 'coin'],

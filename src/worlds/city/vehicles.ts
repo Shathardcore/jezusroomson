@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import { box, mat } from '@/engine/build';
+import type { Rim } from '@/game/economy';
 
 export type VKind = 'sedan' | 'hatch' | 'taxi' | 'sport' | 'van' | 'pickup' | 'bus';
 export const VKINDS: VKind[] = ['sedan', 'hatch', 'taxi', 'sport', 'van', 'pickup', 'bus'];
@@ -77,7 +78,15 @@ export const charM = mat(0x1a1614, { roughness: 1, metalness: 0.2 });
 /** Paint is shared per colour (cached), so 20 cars of 10 colours cost 10 materials. */
 const paintOf = (c: number) => mat(c, { roughness: 0.28, metalness: 0.5, physical: true, clearcoat: 1, clearcoatRoughness: 0.12 } as never);
 
-export function buildVehicle(kind: VKind, color: number): VMesh {
+/** Rim materials (tuning garage). */
+const RIM_M: Record<Rim, THREE.Material> = {
+  steel: mat(0xb8bcc8, { metalness: 0.9, roughness: 0.3 }),
+  chrome: mat(0xf2f4ff, { metalness: 1, roughness: 0.06 }),
+  black: mat(0x18181e, { metalness: 0.7, roughness: 0.35 }),
+  gold: mat(0xffc24a, { metalness: 1, roughness: 0.18 }),
+  neon: mat(0x3af0ff, { metalness: 0.3, roughness: 0.3, emissive: 0x3af0ff, emissiveIntensity: 2.2 }),
+};
+export function buildVehicle(kind: VKind, color: number, rim: Rim = 'steel'): VMesh {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
@@ -173,7 +182,7 @@ export function buildVehicle(kind: VKind, color: number): VMesh {
     root.add(g);
     const w = new THREE.Mesh(wheelGeo, tireM);
     w.castShadow = true;
-    w.add(new THREE.Mesh(hubGeo, rimM));
+    w.add(new THREE.Mesh(hubGeo, RIM_M[rim] ?? rimM));
     g.add(w);
     wheels.push(w);
     if (z < 0) fr.push(g);
@@ -225,8 +234,13 @@ export class Vehicle {
   slip = 0;
   /** remote/AI bookkeeping */
   tag = '';
-  /** engine sound / power multiplier (tuning hook for the economy block) */
+  /** engine sound / power multiplier (tuning: engine level) */
   power = 1;
+  /** lateral grip multiplier (tuning: handling level) */
+  gripK = 1;
+  rim: Rim = 'steel';
+  /** this is one of my bought cars (tuning applies, it never despawns) */
+  own = false;
 
   constructor(readonly kind: VKind, readonly color: number, readonly mesh: VMesh) {
     this.def = VDEFS[kind];
@@ -260,10 +274,10 @@ export class Vehicle {
     // steering: less lock at speed so the car stays controllable
     const lock = d.steer / (1 + Math.max(0, Math.abs(f) - 8) * 0.035);
     this.steer += (steerIn * lock - this.steer) * Math.min(1, dt * 7);
-    const grip = (handbrake ? 1.4 : d.grip) * (this.stun > 0 ? 0.35 : 1);
+    const grip = (handbrake ? 1.4 : d.grip * this.gripK) * (this.stun > 0 ? 0.35 : 1);
     l *= Math.exp(-dt * grip);
     this.slip = Math.abs(l);
-    const want = (f / d.wb) * Math.tan(this.steer) * (handbrake ? 1.45 : 1);
+    const want = (f / d.wb) * Math.tan(this.steer) * (handbrake ? 1.45 : 1) * (0.85 + this.gripK * 0.15);
     this.yawV += (want - this.yawV) * Math.min(1, dt * (this.stun > 0 ? 1.5 : 9));
     this.vx = fx * f + rx * l;
     this.vz = fz * f + rz * l;
@@ -356,7 +370,7 @@ export class Vehicle {
       this.wrecked = true;
       this.mesh.root.traverse((o) => {
         const mm = o as THREE.Mesh;
-        if (mm.isMesh && mm.material !== tireM && mm.material !== rimM) mm.material = charM;
+        if (mm.isMesh && mm.material !== tireM && !Object.values(RIM_M).includes(mm.material as THREE.Material)) mm.material = charM;
       });
       for (const g of this.mesh.glass) g.visible = false;
       return true;

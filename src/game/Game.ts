@@ -23,11 +23,14 @@ import { applyCycle } from './cycle';
 import { Keeper, setKeeper } from './keeper';
 import { fmtTok } from './economy';
 import { Wallet } from './wallet';
+import { Pets, type PetOwner } from './pet';
 
 export class Game {
   readonly player: Player;
   private readonly keeper: Keeper;
   readonly ctx: WorldContext;
+  readonly pets: Pets;
+  private myPet = Save.get('pet', '');
   world: World | null = null;
   private minigame: Minigame | null = null;
   private focus: Interactable | null = null;
@@ -41,6 +44,8 @@ export class Game {
 
   constructor(readonly engine: Engine, readonly input: Input, readonly hud: Hud, readonly net: NetSession) {
     this.player = new Player(engine, input);
+    this.pets = new Pets(engine.scene);
+    net.me.pet = this.myPet;
     this.keeper = setKeeper(new Keeper(engine, input, this.player, hud));
     Music.resolve = () => this.musicMood();
     const sfx = (n: SfxName) => Audio.sfx(n);
@@ -52,6 +57,11 @@ export class Game {
       openWardrobe: () => this.onWardrobe(),
       openPanel: (b, c) => this.onPanel(b, c),
       wallet: Wallet,
+      pet: {
+        get: () => this.myPet,
+        set: (k) => { this.myPet = k; Save.set('pet', k); net.setPet(k); },
+        cheer: () => this.pets.cheer(net.myId),
+      },
       items: {
         has: (id) => Items.has(id),
         give: (id) => {
@@ -181,6 +191,7 @@ export class Game {
   }
   doEmote(e: Emote): void {
     this.player.avatar.emote(e);
+    if (e === 'wave' || e === 'heart' || e === 'dance') this.pets.cheer(this.net.myId);
     this.net.emote(e);
     this.world?.onEmote?.(e);
     if (!this.player.thirdPerson) this.hud.toast(t(`emote.${e}` as never));
@@ -236,8 +247,11 @@ export class Game {
     const f = this.focus;
     this.hud.prompt(f ? t('it.press', { key: bindName('use'), label: typeof f.label === 'function' ? f.label() : t(f.label) }) : null);
     const p = this.player;
-    const pose: Pose = [this.world.id, p.pos.x, p.pos.y, p.pos.z, p.yaw, p.pitch, p.avatar.state.speed, p.onGround ? 0 : 1, p.flip, p.mount];
+    const pose: Pose = [this.world.id, p.pos.x, p.pos.y, p.pos.z, p.yaw, p.pitch, p.avatar.state.speed, p.onGround ? 0 : 1, p.flip, p.mount, p.gear];
     this.net.update(dt, pose, this.engine.camera.position);
+    const owners: PetOwner[] = [{ id: this.net.myId, kind: this.myPet, root: p.avatar.root, mount: p.mount, world: this.world.id }];
+    for (const r of this.net.others(this.world.id)) owners.push({ id: r.id, kind: this.net.petOf(r.id), root: r.root, mount: r.mount, world: this.world.id });
+    this.pets.update(dt, owners, this.world);
   }
 }
 

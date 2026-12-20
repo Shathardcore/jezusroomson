@@ -11,6 +11,7 @@ import type { SfxName } from '@/engine/Audio';
 import type { Key } from '@/i18n';
 import type { Hud } from '@/ui/Hud';
 import type { Player } from './Player';
+import type { Avatar } from './Avatar';
 import type { ItemId } from './items';
 import type { MusicMood } from '@/engine/Music';
 
@@ -54,6 +55,8 @@ export interface World {
   update?(dt: number, t: number): void;
   /** Cosmetic animation that also runs behind the main menu (world shown but game not running). */
   ambient?(dt: number, t: number): void;
+  /** Where a pet of this owner rides while the owner is mounted (car pet seat), or null to wait hidden. */
+  petSeat?(ownerId: string, out: THREE.Vector3): { pos: THREE.Vector3; yaw: number } | null;
   /** The local player played an emote (wave, dance…). */
   onEmote?(e: string): void;
   dispose?(): void;
@@ -80,13 +83,15 @@ export interface NetApi {
   /** Avatar roots of other players currently in `world` (to attach mounts etc). */
   remoteRoots(world: string, mount?: string): THREE.Object3D[];
   /** Other players in `world` with their mount string and look pitch. */
-  others(world: string): { id: string; root: THREE.Object3D; mount: string; pitch: number }[];
+  others(world: string): { id: string; root: THREE.Object3D; mount: string; pitch: number; gear: string; avatar: Avatar }[];
   /** Hook that places remote avatars every frame after interpolation (seats, tilt); null to clear. */
   setPlacer(fn: ((id: string, mount: string, root: THREE.Object3D, pitch: number) => void) | null): void;
   /** Broadcast my outfit change. */
   setOutfit(o: string): void;
   /** Broadcast my body look ("style:body%"). */
   setLook(l: string): void;
+  /** Broadcast my pet ('' = none). */
+  setPet(p: string): void;
 }
 
 export interface Minigame {
@@ -124,6 +129,8 @@ export interface WorldContext {
   flag(name: string, value?: boolean): boolean;
   /** Open the character screen (pauses offline). */
   openWardrobe(): void;
+  /** My pet ('' = none): shown to everyone and following me in every world. */
+  pet: { get(): string; set(kind: string): void; cheer(): void };
   /** Tokens (◈) and shop ownership. Server-side for signed-in players, local for guests. */
   wallet: WalletApi;
   /** Show a modal UI panel (shops, lobbies): frees the mouse, pauses offline. `build` gets a close callback. */

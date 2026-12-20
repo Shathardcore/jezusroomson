@@ -6,8 +6,8 @@
 export const TOPS = ['tee', 'long', 'hoodie', 'tank', 'jacket', 'apron', 'robe'] as const;
 export const BOTTOMS = ['jeans', 'joggers', 'shorts', 'skirt'] as const;
 export const SHOES = ['sneakers', 'boots', 'bare'] as const;
-export const HATS = ['none', 'cap', 'beanie', 'crown', 'halo', 'horns', 'catEars', 'dogEars'] as const;
-export const ACCS = ['none', 'glasses', 'shades', 'headphones', 'scarf', 'chain'] as const;
+export const HATS = ['none', 'cap', 'beanie', 'crown', 'halo', 'horns', 'catEars', 'dogEars', 'tophat', 'cowboy', 'wizard', 'party'] as const;
+export const ACCS = ['none', 'glasses', 'shades', 'headphones', 'scarf', 'chain', 'bowtie', 'monocle', 'mask'] as const;
 export type TopKind = (typeof TOPS)[number];
 export type BottomKind = (typeof BOTTOMS)[number];
 export type ShoeKind = (typeof SHOES)[number];
@@ -78,9 +78,9 @@ const FREE: Record<string, true> = {
   'hat.none': true, 'hat.cap': true, 'hat.beanie': true,
   'acc.none': true, 'acc.glasses': true, 'acc.shades': true, 'acc.headphones': true, 'acc.scarf': true,
 };
-/** Is a piece (`slot.kind`, e.g. "hat.crown") available, given a flag lookup? */
-export function pieceUnlocked(slot: 'top' | 'bottom' | 'shoe' | 'hat' | 'acc', kind: string, flag: (f: string) => boolean): boolean {
-  if (FREE[`${slot}.${kind}`]) return true;
+/** Is a piece (`slot.kind`, e.g. "hat.crown") available, given a flag lookup and shop ownership (`cl.hat.crown`)? */
+export function pieceUnlocked(slot: 'top' | 'bottom' | 'shoe' | 'hat' | 'acc', kind: string, flag: (f: string) => boolean, owns: (item: string) => boolean = () => false): boolean {
+  if (FREE[`${slot}.${kind}`] || owns(`cl.${slot}.${kind}`)) return true;
   return OUTFITS.some((o) => (!o.unlock || flag(o.unlock)) && fitFromOutfit(o)[slot] === kind);
 }
 /** Which preset unlocks a piece (for the lock hint). */

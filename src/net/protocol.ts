@@ -8,11 +8,16 @@ export interface PeerInfo {
   outfit: string;
   /** Body look "style:body%" (see Avatar.lookToStr). Optional for older clients. */
   look?: string;
+  /** Pet kind following this player ('' = none). */
+  pet?: string;
+  /** Supabase account id when signed in (self-declared; the server re-checks stakes). */
+  uid?: string;
   joinedAt: number;
 }
 
-/** Pose: [world, x, y, z, yaw, pitch, speed, air(0/1), flip, mount] — compact tuple. mount: '' | 'car' | 'dragon' … */
-export type Pose = [string, number, number, number, number, number, number, number, number, string];
+/** Pose: [world, x, y, z, yaw, pitch, speed, air(0/1), flip, mount, gear] — compact tuple. mount: '' | 'car' | 'dragon' …;
+ *  gear: '' or the gun in hand "<weapon>:<firing 0/1>" (game/gunplay.ts). */
+export type Pose = [string, number, number, number, number, number, number, number, number, string, string?];
 
 export type Msg =
   | { t: 'pose'; p: Pose }
@@ -24,7 +29,11 @@ export type Msg =
   | { t: 'chat'; text: string }
   | { t: 'emote'; e: string }
   | { t: 'outfit'; o: string }
-  | { t: 'look'; l: string };
+  | { t: 'look'; l: string }
+  | { t: 'pet'; p: string }
+  | { t: 'uid'; u: string }
+  /** Sent to a newcomer (on its hello): my current outfit / look / pet / account (presence holds only the join-time values). */
+  | { t: 'info'; o: string; l?: string; p?: string; u?: string };
 
 /** Envelope added by the transport. */
 export interface Incoming {
