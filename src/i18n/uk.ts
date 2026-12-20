@@ -26,6 +26,7 @@ export const uk: Partial<Dict> = {
   'mp.connected': 'Кімната {code}',
   'set.quality': 'Графіка',
   'set.volume': 'Гучність',
+  'set.music': 'Музика',
   'set.lang': 'Мова',
   'start.click': 'Натисни, щоб увійти',
   'loading': 'Завантаження…',

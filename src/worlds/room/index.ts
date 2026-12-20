@@ -1,6 +1,6 @@
 /** The starting room: wires interactables, shared state and mini-games to the layout. */
 import * as THREE from 'three';
-import { canvasTex } from '@/engine/build';
+import { canvasTex, rng } from '@/engine/build';
 import { Save } from '@/engine/Save';
 import { t } from '@/i18n';
 import { OUTFITS } from '@/game/outfits';
@@ -16,6 +16,8 @@ import { buildRoom } from './layout';
 import { windowVista } from './vista';
 import { kidWorld } from './kidworld';
 
+/** Floor crack to the pool finale: in plain sight, away from the cellar hatch and off the rug. */
+const CRACK = new THREE.Vector3(3.0, 0.02, -0.45);
 const RGB_SETS = [[0x5be3a8, 0x6aa3ff, 0xd98cff], [0xff5a5a, 0xff9a3c, 0xffd23c], [0x3cffd2, 0x3c8cff, 0x7a3cff], [0xffffff, 0xffffff, 0xffffff]];
 
 const factory: WorldFactory = (ctx) => {
@@ -92,7 +94,8 @@ const factory: WorldFactory = (ctx) => {
   // ---- interactables ----
   // ---- quest: two hidden cats → stone → break the window → flight ----
   const cats = [
-    { o: makeCat(0x8a8d96, 0x6a6d76, 0xe8d060), at: v3(-3.25, 0, 0.15), ry: 0 },
+    // grey cat naps on the bed (was hidden under the desk behind the chair)
+    { o: makeCat(0x8a8d96, 0x6a6d76, 0xe8d060), at: v3(2.55, 0.58, 2.45), ry: 2.5 },
     { o: makeCat(0xe0883a, 0xf2b777, 0x4aa03a), at: v3(3.2, 2.3, -2.4), ry: -Math.PI / 2 },
   ];
   cats.forEach((c, i) => {
@@ -173,7 +176,7 @@ const factory: WorldFactory = (ctx) => {
       use: () => (ctx.items.has('ring') ? ctx.goTo('attic') : (ctx.sfx('bad'), ctx.hud.toast(t('q.needRing')))),
     },
     {
-      id: 'crack', label: 'it.crack', at: v3(-1.3, 0.02, 2.25), radius: 1.3,
+      id: 'crack', label: 'it.crack', at: CRACK.clone(), radius: 1.5,
       use: () => {
         if (!ctx.items.has('hammer')) { ctx.sfx('thud'); ctx.hud.toast(t('q.needHammer')); return; }
         ctx.sfx('boom');
@@ -181,22 +184,29 @@ const factory: WorldFactory = (ctx) => {
       },
     },
   ];
-  // floor crack in front of the bookcase (leads to the pool finale)
-  const crackT = canvasTex(256, 256, (c) => {
-    c.strokeStyle = 'rgba(10,6,4,.9)';
+  // floor crack in the open floor between the rug and the server rack, faintly glowing from below
+  const crackLines = (glow: boolean) => canvasTex(512, 512, (c) => {
+    const r = rng(7);
     c.lineCap = 'round';
+    c.lineJoin = 'round';
     const br = (x: number, y: number, a: number, len: number, w: number) => {
-      if (len < 8 || w < 0.6) return;
+      if (len < 10 || w < 0.8) return;
       const x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len;
-      c.lineWidth = w; c.beginPath(); c.moveTo(x, y); c.lineTo(x2, y2); c.stroke();
-      br(x2, y2, a + (Math.random() - 0.5) * 0.9, len * 0.75, w * 0.75);
-      if (Math.random() < 0.45) br(x2, y2, a + (Math.random() < 0.5 ? 0.8 : -0.8), len * 0.5, w * 0.55);
+      if (glow) { c.strokeStyle = '#fff'; c.lineWidth = Math.max(1, w * 0.35); }
+      else { c.strokeStyle = 'rgba(12,6,4,.92)'; c.lineWidth = w; }
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x2, y2); c.stroke();
+      br(x2, y2, a + (r() - 0.5) * 0.9, len * 0.74, w * 0.74);
+      if (r() < 0.5) br(x2, y2, a + (r() < 0.5 ? 0.8 : -0.8), len * 0.5, w * 0.55);
     };
-    for (let i = 0; i < 5; i++) br(128, 128, (i / 5) * Math.PI * 2, 34, 5);
+    if (!glow) { c.fillStyle = 'rgba(12,6,4,.85)'; c.beginPath(); c.ellipse(256, 256, 22, 15, 0.4, 0, Math.PI * 2); c.fill(); }
+    for (let i = 0; i < 7; i++) br(256, 256, (i / 7) * Math.PI * 2 + r() * 0.4, 70, 11);
   });
-  const crack = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshStandardMaterial({ map: crackT, transparent: true, depthWrite: false, roughness: 1 }));
+  const crack = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshStandardMaterial({
+    map: crackLines(false), emissiveMap: crackLines(true), emissive: 0x9a5cff, emissiveIntensity: 1.6,
+    transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2,
+  }));
   crack.rotation.x = -Math.PI / 2;
-  crack.position.set(-1.3, 0.004, 2.25);
+  crack.position.set(CRACK.x, 0.01, CRACK.z);
   R.root.add(crack);
 
   // ---- per-frame ----

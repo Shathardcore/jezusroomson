@@ -28,7 +28,9 @@ const factory: WorldFactory = (ctx) => {
   const camPos = new THREE.Vector3(0, 6, 10);
   const remoteCars = new Map<THREE.Object3D, THREE.Group>();
 
+  let night = false;
   const setMood = (dark: boolean) => {
+    night = dark;
     const m = dark ? DARK : DAY;
     const sc = engine.scene;
     (sc.fog as THREE.FogExp2 | null)?.color.setHex(m.fog);
@@ -141,6 +143,9 @@ const factory: WorldFactory = (ctx) => {
     ],
     get customControl() {
       return inCar;
+    },
+    get music() {
+      return night ? 'night' as const : 'city' as const;
     },
     update,
     dispose() {

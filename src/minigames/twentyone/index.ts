@@ -43,7 +43,7 @@ export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void,
     if (!st) return;
     if (st.log.length !== lastLog || st.phase !== lastPhase) {
       const l = st.log[st.log.length - 1];
-      if (l?.k === 'r.draw') ctx.sfx('click');
+      if (l?.k === 'r.draw') ctx.sfx('card');
       if (l?.k === 'r.trick') ctx.sfx('pop');
       if (st.phase === 'reveal' && lastPhase !== 'reveal') ctx.sfx(me >= 0 && st.winners.includes(me) ? 'fix' : me >= 0 && st.losers.includes(me) ? 'hurt' : 'flip');
       if (st.phase === 'play' && st.turn === me && lastPhase === 'play') ctx.sfx('pickup');

@@ -20,6 +20,7 @@ Remaster: https://shathardcore.github.io/jezusroomson/ (`main` → GitHub Pages 
 - Card-table pattern (21, tea): the master is the smallest player id. It runs the pure rules and commits state to one shared key; the others send events.
 - `World.ambient(dt,t)` keeps a world animating behind the menu.
 - Debug handle in the browser: `window.jr = {engine, game, net}`. `game.ctx` is the `WorldContext`.
+- Tester panel: `?dev` (remembered until `?dev=0`), F2 or the DEV button. `src/ui/dev.ts`: any world, teleport to / use any interactable, give items, reset.
 
 ## Conventions
 - Russian is the source language: every new string goes into `i18n/ru.ts` (EN/UK may lag).
@@ -83,7 +84,7 @@ Needs a real playtest: megalodon and korridor balance (both were tuned with bots
    - Backrooms and god mode.
    - See PORTING.md for line ranges.
 3. **Menu:** records and achievements screens, rebindable controls. Megalodon and korridor should get menu entries once unlocked.
-4. **Audio:** port the original music, swap SFX for CC0 recordings, add a credits file.
+4. ~~**Audio**~~ done 2026-12-20: classic generative music ported (`engine/Music.ts`, moods room/city/night/nether/flight/island/fight, `music` slider in settings); SFX are CC0 recordings (Kenney + Wyzowl, `public/sfx`, credits in `public/sfx/CREDITS.md`) played by `engine/Samples.ts`, preloaded per world, procedural fallback while loading. Still procedural: meow, horn, roar (no good CC0 recording yet). Later blocks: car engine loop + tyre sounds (city), rug = carpet footsteps (`Audio.surface`), new mini-games set `music: 'fight'` or `null`.
 5. **Accounts:** Steam, Google and email login through Supabase Auth. Check `steam-auth` against the new origin.
 6. **Character:** new rigged procedural model (2–3 variants), appearance slider, animations, emotes. Then layered clothing and a clothes shop.
 7. **City:**

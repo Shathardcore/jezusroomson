@@ -463,6 +463,7 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
 
   return {
     id: 'rhythm',
+    music: null,
     start() {
       ctx.input.unlock();
       ctx.input.blocked = true;

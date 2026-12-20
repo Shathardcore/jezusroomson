@@ -99,6 +99,7 @@ export class Menu {
       h('div', { class: 'row' }, h('label', {}, t('set.quality')),
         seg<Quality>([['low', t('set.q.low')], ['medium', t('set.q.medium')], ['high', t('set.q.high')]], this.engine.quality, (q) => this.engine.applyQuality(q))),
       h('div', { class: 'row' }, h('label', {}, t('set.volume')), range(0, 1, 0.05, Save.get('vol', 0.8), (v) => { Save.set('vol', v); Audio.applyVolume(); })),
+      h('div', { class: 'row' }, h('label', {}, t('set.music')), range(0, 1, 0.05, Save.get('music', 0.5), (v) => { Save.set('music', v); Audio.applyVolume(); })),
       h('div', { class: 'row' }, h('label', {}, t('set.sens')), range(0.3, 2.5, 0.05, this.input.sens, (v) => { this.input.sens = v; Save.set('sens', v); })),
       h('div', { class: 'row' }, h('label', {}, t('set.fov')), range(55, 100, 1, Save.get('fov', 72), (v) => Save.set('fov', v))),
       h('div', { class: 'row' }, h('label', {}, t('set.invertFlight')),
