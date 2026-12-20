@@ -4,7 +4,7 @@
  * Ported from the classic `v2` module; `update()` animates bulbs, neon flicker, dust, clock.
  */
 import * as THREE from 'three';
-import { box, canvasTex, mat } from '@/engine/build';
+import { softPoints, box, canvasTex, mat } from '@/engine/build';
 
 const glowTex = () => canvasTex(64, 64, (x) => {
   const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -16,7 +16,9 @@ function shaftMat(col: number, op: number) {
   return new THREE.ShaderMaterial({
     uniforms: { uC: { value: new THREE.Color(col) }, uOp: { value: op } },
     vertexShader: 'varying vec2 vUv;varying vec3 vN;varying vec3 vV;void main(){vUv=uv;vN=normalize(normalMatrix*normal);vec4 mv=modelViewMatrix*vec4(position,1.);vV=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}',
-    fragmentShader: 'uniform vec3 uC;uniform float uOp;varying vec2 vUv;varying vec3 vN;varying vec3 vV;void main(){float e=pow(abs(dot(vN,vV)),1.5);float a=uOp*pow(vUv.y,1.6)*e;gl_FragColor=vec4(uC*a,1.);}',
+    // soft on every side: fades out where the beam enters the wall/shade, where it meets the floor
+    // and towards the edges of each face, so no hard cut lines show where it crosses geometry
+    fragmentShader: 'uniform vec3 uC;uniform float uOp;varying vec2 vUv;varying vec3 vN;varying vec3 vV;void main(){float e=pow(abs(dot(vN,vV)),2.);float f=fract(vUv.x*4.);float side=smoothstep(0.,.3,f)*smoothstep(1.,.7,f);float len=smoothstep(0.,.45,vUv.y)*smoothstep(1.,.72,vUv.y);float a=uOp*len*side*e;gl_FragColor=vec4(uC*a,1.);}',
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   });
 }
@@ -191,7 +193,9 @@ export function buildDecor(root: THREE.Object3D) {
   for (let i = 0; i < dN; i++) { dA.set([-3.8 + Math.random() * 7.6, 0.2 + Math.random() * 3.2, -2.8 + Math.random() * 5.6], i * 3); dPh.push(Math.random() * 6.28); }
   const dG = new THREE.BufferGeometry();
   dG.setAttribute('position', new THREE.BufferAttribute(dA, 3));
-  const dust = new THREE.Points(dG, new THREE.PointsMaterial({ map: glowT, color: 0xfff0d0, size: 0.045, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+  // soft points: size clamped and faded right at the camera, so a mote drifting through your eyes
+  // no longer blows up into a full-screen additive flash
+  const dust = softPoints(dG, { map: glowT, color: 0xfff0d0, size: 0.045, opacity: 0.5 });
   deco.add(dust);
 
   // ---- light shafts: desk lamp cone and window beam ----

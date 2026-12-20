@@ -177,8 +177,8 @@ export function buildChurch() {
   const fc = cnv(256, 256), fx = fc.getContext('2d')!;
   for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { fx.fillStyle = (i + j) % 2 ? '#141118' : '#3c3642'; fx.fillRect(i * 32, j * 32, 32, 32); }
   const ft = new THREE.CanvasTexture(fc); ft.colorSpace = THREE.SRGBColorSpace; ft.wrapS = ft.wrapT = THREE.RepeatWrapping; ft.repeat.set(4, 3);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(14.6, 10.6), new THREE.MeshStandardMaterial({ map: ft, roughness: 0.35, metalness: 0.1 }));
-  floor.rotation.x = -Math.PI / 2; floor.position.set(15.9, 0.03, 16); floor.receiveShadow = true; G.add(floor);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(14.6, 10.6), new THREE.MeshStandardMaterial({ map: ft, roughness: 0.35, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.set(15.9, 0.08, 16); floor.receiveShadow = true; G.add(floor);
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(14, 10.2), new THREE.MeshStandardMaterial({ color: 0x1a1620, roughness: 1, side: THREE.DoubleSide }));
   ceil.rotation.x = Math.PI / 2; ceil.position.set(15.9, WALLH - 0.05, 16); G.add(ceil);
   for (const x of [14.25, 16.85, 19.45]) {

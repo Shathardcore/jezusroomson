@@ -156,3 +156,20 @@ export function disposeTree(root: THREE.Object3D): void {
     }
   });
 }
+
+/** Additive point sprites whose screen size is clamped and that fade out right at the camera,
+ *  so a particle drifting through the eye never becomes a full-screen flash. */
+export function softPoints(geo: THREE.BufferGeometry, o: { map: THREE.Texture; color: THREE.ColorRepresentation; size: number; opacity: number; maxPx?: number; near?: number }): THREE.Points {
+  const m = new THREE.ShaderMaterial({
+    uniforms: { uMap: { value: o.map }, uColor: { value: new THREE.Color(o.color) }, uSize: { value: o.size }, uOp: { value: o.opacity }, uScale: { value: 500 }, uMax: { value: o.maxPx ?? 7 }, uNear: { value: o.near ?? 1.2 } },
+    vertexShader: `uniform float uSize,uScale,uMax,uNear;varying float vA;
+      void main(){vec4 mv=modelViewMatrix*vec4(position,1.);float d=-mv.z;
+      gl_PointSize=min(uSize*uScale/max(d,.01),uMax);vA=smoothstep(uNear*.3,uNear,d);gl_Position=projectionMatrix*mv;}`,
+    fragmentShader: `uniform sampler2D uMap;uniform vec3 uColor;uniform float uOp;varying float vA;
+      void main(){vec4 t=texture2D(uMap,gl_PointCoord);gl_FragColor=vec4(uColor*t.rgb,t.a*uOp*vA);}`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const p = new THREE.Points(geo, m);
+  p.onBeforeRender = (r) => { m.uniforms.uScale.value = r.domElement.height * 0.5; };
+  return p;
+}
