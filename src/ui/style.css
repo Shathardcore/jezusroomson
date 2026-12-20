@@ -92,3 +92,5 @@ input[type='range'] { accent-color: var(--accent); flex: 1; }
 @keyframes spin { to { transform: rotate(1turn); } }
 .err { padding: 24px; max-width: 480px; text-align: center; }
 a.btn { text-decoration: none; display: inline-block; color: var(--muted); }
+#inv { position: absolute; right: 16px; bottom: 16px; padding: 8px 12px; border-radius: 14px; background: var(--bg); border: 1px solid var(--stroke); font-size: 24px; letter-spacing: 4px; }
+body.touch #inv { bottom: auto; top: 124px; }

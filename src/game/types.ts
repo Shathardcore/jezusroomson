@@ -11,6 +11,7 @@ import type { SfxName } from '@/engine/Audio';
 import type { Key } from '@/i18n';
 import type { Hud } from '@/ui/Hud';
 import type { Player } from './Player';
+import type { ItemId } from './items';
 
 export interface Interactable {
   id: string;
@@ -39,6 +40,8 @@ export interface World {
   spawn: { x: number; z: number; yaw: number; y?: number };
   env: WorldEnv;
   interactables: Interactable[];
+  /** World drives the camera/player itself (vehicles, flight): Player.update is skipped. */
+  customControl?: boolean;
   /** Ceiling height for jumps (feet height limit), optional. */
   ceiling?: number;
   update?(dt: number, t: number): void;
@@ -61,6 +64,8 @@ export interface NetApi {
   onEvent(name: string, fn: (data: unknown, from: string) => void): () => void;
   /** Ids of players currently in the given world (including self). */
   playersIn(world: string): string[];
+  /** Avatar roots of other players currently in `world` (to attach mounts etc). */
+  remoteRoots(world: string): THREE.Object3D[];
   /** Broadcast my outfit change. */
   setOutfit(o: string): void;
 }
@@ -92,6 +97,8 @@ export interface WorldContext {
   goTo(world: string, spawn?: World['spawn']): void;
   startMinigame(g: Minigame): void;
   stopMinigame(): void;
+  /** Quest inventory (per player). `give` shows a toast and returns false if already owned. */
+  items: { has(id: ItemId): boolean; give(id: ItemId): boolean; take(id: ItemId): void };
   /** Persistent per-player flags (achievements, unlocks). */
   flag(name: string, value?: boolean): boolean;
 }

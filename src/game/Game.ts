@@ -15,6 +15,7 @@ import type { Hud } from '@/ui/Hud';
 import { PLANNED, WORLDS } from '@/worlds';
 import type { Emote } from './Avatar';
 import { Player } from './Player';
+import { ITEMS, Items } from './items';
 import type { Interactable, Minigame, World, WorldContext } from './types';
 
 export class Game {
@@ -35,12 +36,25 @@ export class Game {
       goTo: (w, sp) => void this.goTo(w, sp),
       startMinigame: (g) => this.startMinigame(g),
       stopMinigame: () => this.stopMinigame(),
+      items: {
+        has: (id) => Items.has(id),
+        give: (id) => {
+          if (!Items.give(id)) return false;
+          Audio.sfx('pickup');
+          hud.toast(`${ITEMS[id].icon} ${ITEMS[id].name}`, true);
+          return true;
+        },
+        take: (id) => Items.take(id),
+      },
       flag: (name, v) => {
         const f = Save.get<Record<string, boolean>>('flags', {});
         if (v !== undefined && f[name] !== v) Save.set('flags', { ...f, [name]: v });
         return v ?? !!f[name];
       },
     };
+    const inv = () => hud.inventory(Items.list().map((i) => ITEMS[i].icon));
+    Items.onChange(inv);
+    inv();
     input.on('action', (a) => this.onAction(a));
     engine.onUpdate((dt, time) => this.update(dt, time));
   }
@@ -164,7 +178,7 @@ export class Game {
   private update(dt: number, time: number): void {
     if (!this.running || !this.world) return;
     this.input.pollGamepad(dt);
-    this.player.update(dt);
+    if (!this.world.customControl) this.player.update(dt);
     this.world.update?.(dt, time);
     this.minigame?.update?.(dt);
     this.focus = this.findFocus();

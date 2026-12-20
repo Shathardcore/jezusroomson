@@ -8,7 +8,7 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 
 | Legacy module (`<script id>`) | Lines | What it is | Status → new location |
 |---|---|---|---|
-| core (no id) | 5832–7001 | Room, physics, sfx, cellar/attic, table (blackjack + shells), city + traffic + mechanic, flight, nether, pool, epilogue/island, megalodon ending | 🟡 room → `worlds/room`; sfx → `engine/Audio.ts`; rest ⬜ |
+| core (no id) | 5832–7001 | Room, physics, sfx, cellar/attic, table (blackjack + shells), city + traffic + mechanic, flight, nether, pool, epilogue/island, megalodon ending | 🟡 room → `worlds/room` (cats → stone → window → flight → key ✅); flight rings → `worlds/flight`; sfx → `engine/Audio.ts`; rest ⬜ |
 | i18n | 236–5749 | RU→EN/UK DOM text replacement dictionary | 🟡 replaced by key-based `src/i18n` (only keys we use) |
 | menu-drive, ui-final-js, menu-js, play-js, esc-js | 7030–7152, 12346–12408, 12808–12901, 13527–13568 | Menus, level select, challenges | 🟡 `ui/Menu.ts` (level select/challenges ⬜) |
 | ach | 7172–7210 | Achievements popup | ⬜ (flags exist: `ctx.flag`) |
@@ -21,7 +21,7 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | vs-bonus | 9351–9620 | "Megalodon stomach" vampire-survivors bonus | ⬜ |
 | fixes, ghastfix, relock, winfix-js | 9621–9659, 12156–12165, 14193–14202 | Bug patches for other modules | 🗑 (fix in the ported code instead) |
 | parkour | 9660–9690 | Shift run, slide, running jump, landing roll | 🟡 run ✅, slide/roll ⬜ |
-| flightworld | 9691–9727 | Flight terrain: mountains, forest | ⬜ |
+| flightworld | 9691–9727 | Flight terrain: mountains, forest | ✅ `worlds/flight` (ring flight on a dragon; ghast escape variant ⬜) |
 | round6 | 9728–9807 | Compass, cats in car, mechanic smoke | ⬜ |
 | catrun | 9808–10002 | "Cat gates" runner: cat squad, gates, upgrades, dog swarms | ⬜ |
 | round7 | 10003–10117 | Bookshelf secret, glass pool pavilion over rift, hammer, cat-gates entrance | 🟡 bookshelf secret (key) ✅ |
@@ -46,3 +46,7 @@ Status: ✅ ported · 🟡 partly · ⬜ not yet · 🗑 dropped (junk / replace
 | backrooms-js | 13833–14111 | Backrooms level | ⬜ |
 | ghs-js | 14112–14162 | Ghast related | ⬜ |
 | lv2-js | 14163–14192 | Level select: new locations lock state | ⬜ |
+
+## Story chain (classic → v3)
+Room: find 2 cats → **stone** → break window → **flight** through 9 rings → **key** → cellar → **city** (scrap, hammer…) → table: shell game (2 wins) → **ring** → attic.
+Door portal needs **lighter** → nether. Items live in `src/game/items.ts`; per-player progress in flags (`ctx.flag`).

@@ -176,6 +176,11 @@ export class Avatar {
     this.emoteT = e === 'sit' ? 1e9 : 2.6;
     this.say(EMOJI[e], 2.6);
   }
+  /** Hold the sitting pose without a speech bubble (mounts, chairs). */
+  sit(on: boolean): void {
+    this.state.emote = on ? 'sit' : null;
+    this.emoteT = on ? 1e9 : 0;
+  }
   showName(v: boolean): void {
     if (this.nameTag) this.nameTag.visible = v;
   }
@@ -206,7 +211,7 @@ export class Avatar {
         case 'angry': aL = aR = -0.6; armZL = 0.6; armZR = -0.6; bodyY = Math.abs(Math.sin(t * 10)) * 0.03; break;
         case 'sit': lL = lR = -1.5; bodyY = -0.42; aL = aR = -0.3; break;
       }
-      if (this.emoteT <= 0 || (s.emote === 'sit' && sp > 0.1)) { s.emote = null; this.emoteT = 0; }
+      if (this.emoteT <= 0 || (s.emote === 'sit' && sp > 0.1 && this.emoteT < 1e8)) { s.emote = null; this.emoteT = 0; }
     }
     const k = Math.min(1, dt * 14);
     const L = THREE.MathUtils.lerp;

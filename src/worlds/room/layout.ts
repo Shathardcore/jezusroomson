@@ -214,7 +214,7 @@ export function buildRoom() {
     const led = sphere(0.03, new THREE.MeshBasicMaterial({ color: base, toneMapped: false }), { ...P, x: 2.9, y, z: -1.9, shadow: false }, 10);
     sphere(0.03, new THREE.MeshBasicMaterial({ color: base, toneMapped: false }), { ...P, x: 3.0, y, z: -1.9, shadow: false }, 10);
     for (let k = 0; k < 6; k++) box(0.05, 0.2, 0.01, mat(0x14111f), { ...P, x: 3.15 + k * 0.08, y, z: -1.91, shadow: false });
-    return { front, led, base };
+      return { front, led, base };
   });
   box(0.03, 0.8, 0.03, glow(0x6aa3ff, 3), { ...P, x: 3.58, y: 1.55, z: -1.9, shadow: false });
   for (const [t, y] of [['MSK', 1.95], ['EU', 1.15]] as const) {
@@ -342,7 +342,33 @@ export function buildRoom() {
   fill.position.set(0.3, 3.1, 0.6);
   root.add(fill);
 
+  // shards for the window break
+  const shardM = new THREE.MeshPhysicalMaterial({ color: 0xcfe6ff, roughness: 0.05, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+  const shards: { m: THREE.Mesh; v: THREE.Vector3; r: THREE.Vector3; life: number }[] = [];
+  const shatter = () => {
+    for (let i = 0; i < 46; i++) {
+      const s = 0.05 + Math.random() * 0.12;
+      const m = new THREE.Mesh(new THREE.TetrahedronGeometry(s), shardM);
+      m.position.set(0.6 + Math.random() * 1.6, 1.7 + Math.random() * 1.25, -2.95);
+      root.add(m);
+      shards.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 1.5, 0.6 + Math.random() * 2.2), r: new THREE.Vector3(Math.random() * 8, Math.random() * 8, 0), life: 3 });
+    }
+  };
+  const updateShards = (dt: number) => {
+    for (let i = shards.length - 1; i >= 0; i--) {
+      const s = shards[i];
+      s.life -= dt;
+      s.v.y -= 9.8 * dt;
+      s.m.position.addScaledVector(s.v, dt);
+      if (s.m.position.y < 0.03) { s.m.position.y = 0.03; s.v.set(0, 0, 0); s.r.set(0, 0, 0); }
+      s.m.rotation.x += s.r.x * dt;
+      s.m.rotation.y += s.r.y * dt;
+      if (s.life < 0) { root.remove(s.m); s.m.geometry.dispose(); shards.splice(i, 1); }
+    }
+  };
+
   return {
+    glass, shatter, updateShards,
     root, col, screen: { canvas: screenCanvas, tex: screenTex }, screenGlow, strips, rgbLight, shadeM, lampLight, eq, sub, cone,
     pads, units, portal, portalTex, portalLight, doorPivot, doorCol, bible: bible as THREE.Vector3 | null, hangers, mattress, blanket, ceilLamp, fill, moon,
   };

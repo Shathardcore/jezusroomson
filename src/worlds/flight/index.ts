@@ -1,0 +1,161 @@
+/** Dragon flight through rings above the snowy valley. Completing it gives the cellar key. */
+import * as THREE from 'three';
+import { Save } from '@/engine/Save';
+import { t } from '@/i18n';
+import { makeDragon } from '@/game/props/dragon';
+import type { World, WorldFactory } from '@/game/types';
+import { buildFlight, terrainH } from './layout';
+
+const fmt = (s: number) => s.toFixed(1) + ' s';
+
+const factory: WorldFactory = (ctx) => {
+  const F = buildFlight();
+  const { player, input, engine, hud } = ctx;
+  const dragon = makeDragon();
+  F.root.add(dragon.root);
+  // other players' dragons follow their avatars
+  const mounts = new Map<THREE.Object3D, THREE.Group>();
+
+  let x = 1.4, y = 3, z = -6, yaw = 0, pitch = 0.15, roll = 0, spd = 0, time = 0, idx = 0, done = false, doneT = 0, missT = 0;
+  const fwd = new THREE.Vector3();
+  const prev = new THREE.Vector3();
+  const camPos = new THREE.Vector3(1.4, 6, 4);
+  const camLook = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler(0, 0, 0, 'YXZ');
+  const best = () => Save.get<number>('best.flight', 0);
+
+  const paintRings = () =>
+    F.rings.forEach((r, i) => {
+      const c = i < idx ? 0x55ff99 : i === idx ? 0xffd24a : i === F.rings.length - 1 ? 0xffb0ff : 0x66e0ff;
+      r.m.color.setHex(c);
+      r.m.emissive.setHex(c);
+      r.m.emissiveIntensity = i === idx ? 3 : i < idx ? 0.6 : 1.4;
+      (r.halo.material as THREE.MeshBasicMaterial).color.setHex(c);
+      (r.halo.material as THREE.MeshBasicMaterial).opacity = i === idx ? 0.3 : 0.1;
+    });
+  paintRings();
+  hud.toast(t('fl.hint'), false, 6000);
+  player.avatar.root.visible = true;
+  player.avatar.sit(true);
+  player.avatar.state.speed = 0;
+
+  const unQuit = input.on('action', (a) => {
+    if (a === 'quit') home();
+    if (a === 'use' || a === 'jump') spd = Math.max(spd, 24);
+  });
+  const home = () => ctx.goTo('room', { x: 1.4, z: -1.8, yaw: Math.PI });
+
+  const update = (dt: number, tt: number) => {
+    // ---- controls (keyboard, touch joystick, gamepad, mouse) ----
+    const mv = input.move;
+    const [mx, my] = input.consumeLook();
+    // keys: W dives, S climbs (as in the classic game); mouse: up = climb
+    const st = THREE.MathUtils.clamp(-mv.x - mx * 0.01, -1.5, 1.5);
+    pitch = THREE.MathUtils.clamp(pitch - mv.y * 1.1 * dt - my * 0.0025, -1.2, 1.2);
+    roll += (st * 0.95 - roll) * Math.min(1, dt * 3.5);
+    yaw += (roll * 1.25 + st * 0.3) * dt;
+    const target = 18 + (input.run ? -8 : 0) + (spd > 22 ? 6 : 0);
+    spd += (target - spd) * Math.min(1, dt * 1.5);
+    const cp = Math.cos(pitch);
+    fwd.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
+    prev.set(x, y, z);
+    x += fwd.x * spd * dt;
+    y += fwd.y * spd * dt;
+    z += fwd.z * spd * dt;
+    const ground = terrainH(x, z) + 2.2;
+    if (y < ground) { y = ground; if (pitch < 0) pitch += dt * 1.5; }
+    if (y > 120) { y = 120; if (pitch > 0) pitch -= dt * 1.2; }
+    const rr = Math.hypot(x, z);
+    if (rr > 240) { x *= 240 / rr; z *= 240 / rr; }
+    dragon.root.position.set(x, y, z);
+    dragon.root.rotation.set(pitch, yaw, roll, 'YXZ');
+    dragon.flap(tt, THREE.MathUtils.clamp(-fwd.y * 2 + 0.4, 0, 1));
+    // rider
+    q.setFromEuler(e.set(pitch, yaw, roll));
+    const seat = new THREE.Vector3(0, 0.95, -0.2).applyQuaternion(q).add(dragon.root.position);
+    player.pos.copy(seat);
+    player.yaw = yaw;
+    player.pitch = pitch;
+    player.avatar.root.position.copy(seat);
+    player.avatar.root.quaternion.copy(q);
+    player.avatar.update(dt);
+    // chase camera
+    const back = new THREE.Vector3(0, 2.6, 7.5).applyQuaternion(new THREE.Quaternion().setFromEuler(e.set(pitch * 0.5, yaw, 0)));
+    camPos.lerp(back.add(dragon.root.position), Math.min(1, dt * 4));
+    camLook.lerp(fwd.clone().multiplyScalar(6).add(dragon.root.position), Math.min(1, dt * 6));
+    engine.camera.position.copy(camPos);
+    engine.camera.lookAt(camLook);
+    engine.camera.rotateZ(-roll * 0.25);
+    engine.camera.fov += (70 + (spd - 18) * 0.8 - engine.camera.fov) * Math.min(1, dt * 3);
+    engine.camera.updateProjectionMatrix();
+
+    // ---- rings ----
+    if (!done) {
+      time += dt;
+      hud.status(`${t('fl.ring', { n: idx, total: F.rings.length })} · ${t('fl.time', { s: fmt(time) })}`);
+      const r = F.rings[idx];
+      r.grp.scale.setScalar(1 + 0.06 * Math.sin(tt * 5));
+      const d1 = new THREE.Vector3(x, y, z).sub(r.pos).dot(r.n);
+      const d0 = prev.clone().sub(r.pos).dot(r.n);
+      if (Math.sign(d0) !== Math.sign(d1)) {
+        const lat = new THREE.Vector3(x, y, z).sub(r.pos).addScaledVector(r.n, -d1).length();
+        if (lat < 5.8) {
+          r.grp.scale.setScalar(1);
+          idx++;
+          ctx.sfx('pickup');
+          spd = 30;
+          paintRings();
+          if (idx >= F.rings.length) {
+            done = true;
+            doneT = 3.5;
+            ctx.sfx('flip');
+            const b = best();
+            if (!b || time < b) { Save.set('best.flight', time); hud.toast('🏆 ' + t('g.newBest') + ' ' + fmt(time), true); }
+            hud.status(t('fl.done') + ' ' + t('fl.time', { s: fmt(time) }));
+            if (!ctx.items.give('key')) hud.toast(t('fl.done'));
+            ctx.net.event('flight.done', time);
+          }
+        } else if (lat < 15 && missT <= 0) { hud.toast(t('fl.miss'), false, 1400); missT = 2; }
+      }
+      missT -= dt;
+    } else if ((doneT -= dt) <= 0) {
+      doneT = 1e9;
+      home();
+    }
+
+    // remote players: give each of them a dragon
+    const roots = new Set(ctx.net.remoteRoots('flight'));
+    for (const [rt, d] of mounts) if (!roots.has(rt)) { rt.remove(d); mounts.delete(rt); }
+    for (const rt of roots) {
+      let d = mounts.get(rt);
+      if (!d) {
+        d = makeDragon(0x7a3a6a, 0xe0b0a0, 0x5a2a7a).root;
+        d.position.set(0, -0.95, 0.2);
+        rt.add(d);
+        mounts.set(rt, d);
+      }
+    }
+  };
+
+  const world: World = {
+    id: 'flight',
+    root: F.root,
+    collision: F.col,
+    spawn: { x, z, yaw: 0, y },
+    env: { background: 0x0b1d3d, fog: { color: 0x2a4566, density: 0.0035 }, envIntensity: 0.5 },
+    interactables: [],
+    customControl: true,
+    update,
+    dispose() {
+      unQuit();
+      for (const [rt, d] of mounts) rt.remove(d);
+      player.avatar.sit(false);
+      player.avatar.root.quaternion.identity();
+      hud.status('');
+      engine.camera.fov = Save.get('fov', 72);
+    },
+  };
+  return world;
+};
+export default factory;

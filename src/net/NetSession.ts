@@ -202,6 +202,9 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
     return this.myWorld === world ? [this.myId, ...ids] : ids;
   }
 
+  remoteRoots(world: string): THREE.Object3D[] {
+    return [...this.remotes.values()].filter((r) => r.world === world).map((r) => r.avatar.root);
+  }
   chat(text: string): void {
     text = text.trim().slice(0, 140);
     if (!text) return;

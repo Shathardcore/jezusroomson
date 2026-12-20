@@ -7,6 +7,7 @@ import type { Interactable, World, WorldFactory } from '@/game/types';
 import { drawTerminal, snake } from '@/minigames/snake';
 import { padFlasher, simon } from '@/minigames/simon';
 import { rackCoop } from '@/minigames/rack';
+import { animateCat, makeCat } from '@/game/props/cat';
 import { buildRoom } from './layout';
 
 const RGB_SETS = [[0x5be3a8, 0x6aa3ff, 0xd98cff], [0xff5a5a, 0xff9a3c, 0xffd23c], [0x3cffd2, 0x3c8cff, 0x7a3cff], [0xffffff, 0xffffff, 0xffffff]];
@@ -64,7 +65,35 @@ const factory: WorldFactory = (ctx) => {
   };
 
   // ---- interactables ----
-  const hasKey = () => ctx.flag('room.key');
+  // ---- quest: two hidden cats → stone → break the window → flight ----
+  const cats = [
+    { o: makeCat(0x8a8d96, 0x6a6d76, 0xe8d060), at: v3(-3.25, 0, 0.15), ry: 0 },
+    { o: makeCat(0xe0883a, 0xf2b777, 0x4aa03a), at: v3(3.2, 2.3, -2.4), ry: -Math.PI / 2 },
+  ];
+  cats.forEach((c, i) => {
+    c.o.position.copy(c.at);
+    c.o.rotation.y = c.ry;
+    c.o.visible = !ctx.flag(`room.cat${i}`);
+    R.root.add(c.o);
+  });
+  const catsFound = () => cats.filter((_, i) => ctx.flag(`room.cat${i}`)).length;
+  const findCat = (i: number) => {
+    ctx.flag(`room.cat${i}`, true);
+    cats[i].o.visible = false;
+    ctx.sfx('meow');
+    if (catsFound() === 2) ctx.items.give('stone');
+    else ctx.hud.toast(t('q.cat', { n: catsFound() }));
+  };
+  const windowBroken = () => ctx.flag('room.window');
+  const breakWindow = () => {
+    ctx.flag('room.window', true);
+    ctx.items.take('stone');
+    R.glass.visible = false;
+    ctx.sfx('glass');
+    R.shatter();
+  };
+  if (windowBroken()) R.glass.visible = false;
+  const meow = { t: 8 };
   const I: Interactable[] = [
     { id: 'snake', label: 'it.snake', at: v3(-3.65, 1.35, 0.1), radius: 1.7, use: () => ctx.startMinigame(snake(ctx, R.screen, (n) => n >= 20 && unlock('ach.snake20'))) },
     { id: 'simon', label: 'it.simon', at: v3(0.2, 0.7, -2.6), radius: 1.9, use: () => ctx.startMinigame(simon(ctx, pads.flash, onPad, (n) => n >= 10 && unlock('ach.simon10'))) },
@@ -72,13 +101,16 @@ const factory: WorldFactory = (ctx) => {
     { id: 'lamp', label: 'it.lamp', at: v3(-3.5, 1.4, -0.8), radius: 1.5, use: () => { ctx.sfx('click'); shared.set('room.lamp', !shared.get('room.lamp', true)); } },
     { id: 'rgb', label: 'it.rgb', at: v3(-2.89, 0.6, -2.2), radius: 1.5, use: () => { ctx.sfx('click'); shared.set('room.rgb', (shared.get('room.rgb', 0) + 1) % RGB_SETS.length); } },
     {
-      id: 'door', label: () => (hasKey() ? t('it.door') : t('it.door') + ' 🔒'), at: v3(3.9, 1.1, 1.4), radius: 1.7,
+      id: 'door', label: () => (ctx.items.has('lighter') ? t('it.door') : t('it.door') + ' 🔒'), at: v3(3.9, 1.1, 1.4), radius: 1.7,
       use: () => {
-        if (!hasKey()) { ctx.sfx('bad'); ctx.hud.toast('🔒'); return; }
+        if (!ctx.items.has('lighter')) { ctx.sfx('bad'); ctx.hud.toast(t('q.doorLocked')); return; }
         shared.set('room.door', !shared.get('room.door', false));
       },
     },
-    { id: 'bible', label: 'it.bible', at: R.bible ?? v3(-1.4, 1.4, 2.7), radius: 1.6, enabled: () => !hasKey(), use: () => { ctx.flag('room.key', true); ctx.sfx('pickup'); ctx.hud.toast('🗝️', true); } },
+    ...cats.map((c, i): Interactable => ({
+      id: 'cat' + i, label: 'it.cat', at: c.at.clone().add(v3(0.2, 0.3, 0)), radius: i === 1 ? 2.2 : 1.6,
+      enabled: () => !ctx.flag(`room.cat${i}`), use: () => findCat(i),
+    })),
     {
       id: 'closet', label: 'it.closet', at: v3(0.2, 1.3, 2.5), radius: 1.6,
       use: () => {
@@ -93,15 +125,34 @@ const factory: WorldFactory = (ctx) => {
         if (!ctx.player.thirdPerson) ctx.player.toggleView();
       },
     },
-    { id: 'window', label: 'it.window', at: v3(1.4, 2.3, -2.95), radius: 1.4, noAim: true, use: () => ctx.goTo('flight') },
-    { id: 'cellar', label: 'it.cellar', at: v3(-1.6, 0.05, 1.6), radius: 1.2, use: () => ctx.goTo('cellar') },
-    { id: 'attic', label: 'it.attic', at: v3(0.8, 3.5, 0.2), radius: 1.5, use: () => ctx.goTo('attic') },
+    {
+      id: 'window', label: () => (windowBroken() ? t('it.flyOut') : t('it.window')), at: v3(1.4, 2.3, -2.95), radius: 1.5, noAim: true,
+      use: () => {
+        if (windowBroken()) ctx.goTo('flight');
+        else if (ctx.items.has('stone')) breakWindow();
+        else { ctx.sfx('thud'); ctx.hud.toast(t('q.windowHint')); }
+      },
+    },
+    {
+      id: 'cellar', label: () => t('it.cellar') + (ctx.items.has('key') ? '' : ' 🔒'), at: v3(-1.6, 0.05, 1.6), radius: 1.2,
+      use: () => (ctx.items.has('key') ? ctx.goTo('city') : (ctx.sfx('bad'), ctx.hud.toast(t('q.needKey')))),
+    },
+    {
+      id: 'attic', label: () => t('it.attic') + (ctx.items.has('ring') ? '' : ' 🔒'), at: v3(0.8, 3.5, 0.2), radius: 1.5,
+      use: () => (ctx.items.has('ring') ? ctx.goTo('attic') : (ctx.sfx('bad'), ctx.hud.toast(t('q.needRing')))),
+    },
   ];
 
   // ---- per-frame ----
   let bedVy = 0;
   const update = (dt: number, time: number) => {
     rack.update(dt);
+    cats.forEach((c, i) => c.o.visible && animateCat(c.o, time, i * 2));
+    R.updateShards(dt);
+    if ((meow.t -= dt) <= 0) {
+      meow.t = 9 + Math.random() * 8;
+      if (catsFound() < 2) ctx.sfx('meow');
+    }
     // EQ + subwoofer pulse
     const beat = Math.max(0, Math.sin(time * 7.5)) ** 4;
     R.eq.forEach((b, i) => (b.scale.y = 0.25 + Math.abs(Math.sin(time * (2 + i * 0.37) + i)) * 0.9 + beat * 0.3));

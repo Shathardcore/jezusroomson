@@ -40,6 +40,11 @@ export class Hud {
   fade(on: boolean): void {
     this.fadeEl.classList.toggle('on', on);
   }
+  inventory(icons: string[]): void {
+    const el = $('inv');
+    el.textContent = icons.join(' ');
+    el.hidden = !icons.length;
+  }
   dpad(on: boolean): void {
     $('dpad').hidden = !on;
   }
