@@ -1,6 +1,8 @@
+import { SPRITES, crabKing } from './art';
+
 /**
  * «Желудок мегалодона» data: weapons (levels 1–5 with explicit stats), passives, enemies, bosses,
- * and the sprite painter (classic hand-drawn bosses + emoji for the small fry).
+ * and the sprite painter (hand-drawn canvas art, see art.ts; emoji are only keys).
  * Stats are plain numbers per level so balancing is a matter of editing these tables.
  */
 
@@ -62,20 +64,7 @@ const PAINT: Record<string, Painter> = {
     x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, Math.PI, 0); x.quadraticCurveTo(cx, cy + r * 0.35, cx - r, cy); x.fill();
     x.fillStyle = '#2a0f3a'; x.beginPath(); x.arc(cx - r * 0.35, cy - r * 0.25, s * 0.045, 0, 7); x.arc(cx + r * 0.35, cy - r * 0.25, s * 0.045, 0, 7); x.fill();
   },
-  crabK(x, z, s) {
-    const cx = z / 2, cy = z / 2, r = s * 0.34;
-    x.strokeStyle = '#8a1a10'; x.lineWidth = s * 0.04;
-    for (let i = 0; i < 3; i++) for (const d of [-1, 1]) { x.beginPath(); x.moveTo(cx + d * r * 0.6, cy + r * 0.1 + i * r * 0.18); x.lineTo(cx + d * r * 1.25, cy + r * 0.25 + i * r * 0.3); x.lineTo(cx + d * r * 1.35, cy + r * 0.6 + i * r * 0.3); x.stroke(); }
-    for (const d of [-1, 1]) {
-      x.fillStyle = '#e04a2a'; x.beginPath(); x.ellipse(cx + d * r * 1.15, cy - r * 0.75, r * 0.42, r * 0.3, d * 0.5, 0, 7); x.fill();
-      x.fillStyle = '#3a0a06'; x.beginPath(); x.moveTo(cx + d * r * 1.15, cy - r * 0.75); x.lineTo(cx + d * r * 1.55, cy - r); x.lineTo(cx + d * r * 1.5, cy - r * 0.65); x.fill();
-    }
-    const g = x.createRadialGradient(cx, cy - r * 0.3, 2, cx, cy, r * 1.1); g.addColorStop(0, '#ff8a5a'); g.addColorStop(1, '#a8200e');
-    x.fillStyle = g; x.beginPath(); x.ellipse(cx, cy, r, r * 0.72, 0, 0, 7); x.fill();
-    x.fillStyle = '#fff'; x.beginPath(); x.arc(cx - r * 0.3, cy - r * 0.75, s * 0.06, 0, 7); x.arc(cx + r * 0.3, cy - r * 0.75, s * 0.06, 0, 7); x.fill();
-    x.fillStyle = '#111'; x.beginPath(); x.arc(cx - r * 0.3, cy - r * 0.75, s * 0.03, 0, 7); x.arc(cx + r * 0.3, cy - r * 0.75, s * 0.03, 0, 7); x.fill();
-    x.fillStyle = '#ffd24a'; x.beginPath(); x.moveTo(cx - r * 0.4, cy - r * 0.55); x.lineTo(cx - r * 0.3, cy - r * 0.85); x.lineTo(cx - r * 0.1, cy - r * 0.6); x.lineTo(cx, cy - r * 0.9); x.lineTo(cx + r * 0.1, cy - r * 0.6); x.lineTo(cx + r * 0.3, cy - r * 0.85); x.lineTo(cx + r * 0.4, cy - r * 0.55); x.fill();
-  },
+  crabK: crabKing,
   angler(x, z, s) {
     const cx = z / 2 + s * 0.05, cy = z / 2 + s * 0.05, r = s * 0.36;
     x.strokeStyle = '#4a5a7a'; x.lineWidth = s * 0.025; x.beginPath(); x.moveTo(cx - r * 0.2, cy - r * 0.85); x.quadraticCurveTo(cx - r * 0.4, cy - r * 1.5, cx - r, cy - r * 1.15); x.stroke();
@@ -104,7 +93,8 @@ export function sprite(ic: string, s: number): HTMLCanvasElement {
   const z = Math.ceil(s * 1.35);
   c.width = c.height = z;
   const x = c.getContext('2d')!;
-  if (PAINT[ic]) PAINT[ic](x, z, s);
+  const P = PAINT[ic] ?? SPRITES[ic];
+  if (P) P(x, z, s);
   else {
     x.font = `${s}px 'Segoe UI Emoji','Apple Color Emoji','Noto Color Emoji',sans-serif`;
     x.textAlign = 'center'; x.textBaseline = 'middle';

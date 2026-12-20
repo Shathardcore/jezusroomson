@@ -282,6 +282,8 @@ export class MineScene {
       case 'slime': {
         const b = add(new THREE.Mesh(this.g('sb', () => new THREE.SphereGeometry(0.55, 14, 10)), sm(0xff5a10, { emissive: 0xff3a00, emissiveIntensity: 0.8, roughness: 0.35 })));
         b.scale.y = 0.75; b.position.y = 0.3; g.userData.body = b;
+        // split slimes hang off the rail sides like drips
+        if (e.side) { b.scale.set(0.85, 1.3, 0.85); b.position.y = -0.2; }
         for (const s of [-1, 1]) { const ey = add(new THREE.Mesh(this.g('se', () => new THREE.SphereGeometry(0.08, 8, 6)), new THREE.MeshBasicMaterial({ color: 0x200800 }))); ey.position.set(s * 0.18, 0.42, 0.45); }
         g.scale.setScalar(e.big ? 1.45 : e.hp0 === 1 ? 0.6 : 1);
         break;
@@ -569,7 +571,7 @@ export class MineScene {
       case 'slime': {
         const tt = sim.track.tan(e.s, _a);
         m.lookAt(_b.copy(e.p).sub(tt));
-        U.body.scale.y = 0.75 * (1 + 0.14 * Math.sin(t * 6 + e.s));
+        U.body.scale.y = (e.side ? 1.3 : 0.75) * (1 + 0.14 * Math.sin(t * 6 + e.s));
         break;
       }
       case 'tnt': U.fuse.scale.setScalar(1 + 0.5 * Math.sin(t * 20)); break;

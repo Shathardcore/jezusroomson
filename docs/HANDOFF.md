@@ -115,3 +115,8 @@ Needs a real playtest: megalodon, korridor, mine and Snake Land balance (tuned w
    - Shops for weapons, cars plus tuning, pets and clothes.
    - MP weapon modes: arena, shrinking zone, 2×2/3×3 capture.
    - Wagers in all MP modes.
+
+## Deferred until the main game is done (user, 2026-12-20)
+- Records: sort them, add a record for every activity, and clicking a record opens that activity's leaderboard.
+- Achievements: drop the trivial ones, keep only interesting ones; show them as a showcase of badges with names instead of a vertical list.
+- Keeper («симс») mode: parked. The Nether crystal only goes into the inventory (item `crystal`); the mode stays reachable from the dev panel. Decide later what the crystal does.

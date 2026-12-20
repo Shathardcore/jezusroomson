@@ -7,6 +7,7 @@
 import { Save } from '@/engine/Save';
 import { t, type Key } from '@/i18n';
 import type { Minigame, WorldContext } from '@/game/types';
+import { badge, fusionBadge } from './art';
 import { ENEMIES, MAX_LV, P_SLOTS, PASSIVES, RUN_SECONDS, WEAPONS, WKEYS, need, sprite, stomach, type EKey, type WKey } from './defs';
 import { Sim, type Choice } from './sim';
 
@@ -55,7 +56,14 @@ export function megalodon(ctx: WorldContext): Minigame {
     const row = el('div', 'meg-ch');
     items.forEach((it, i) => {
       const b = el('button');
-      b.append(el('i', '', it.ic), el('b', '', it.nm), el('small', '', it.ds), el('em', '', String(i + 1) + (it.tag ? ' · ' + it.tag : '')));
+      const ico = el('i');
+      const [a, f] = it.ic.split('+');
+      const bc = f ? fusionBadge(a, f, 112) : badge(a, 112);
+      const im = document.createElement('img');
+      im.src = bc.toDataURL();
+      im.style.cssText = `height:56px;width:${f ? 112 : 56}px;display:block`;
+      ico.append(im);
+      b.append(ico, el('b', '', it.nm), el('small', '', it.ds), el('em', '', String(i + 1) + (it.tag ? ' · ' + it.tag : '')));
       b.addEventListener('click', () => pick(i));
       row.append(b);
     });
@@ -282,10 +290,12 @@ export function megalodon(ctx: WorldContext): Minigame {
     X.textAlign = 'left'; X.fillStyle = '#fff'; X.font = '700 15px Bricolage Grotesque, system-ui';
     X.fillText(`${t('meg.lv', { n: s.lv })} · ${t('meg.kills', { n: s.kills })} · ${s.final()}`, 20, H - 40);
     let ix = 20;
-    for (const k of s.owned()) { X.fillText(WEAPONS[k].ic + (s.W[k].lv >= MAX_LV ? '★' : String(s.W[k].lv)), ix, 30); ix += 46; }
-    for (const f of s.F) { X.fillText(WEAPONS[f.c].ic + '+' + WEAPONS[f.p].ic, ix, 30); ix += 56; }
+    // owned weapons, fusions and passives as drawn badges with their level
+    const tag = (txt: string, x0: number, y0: number) => { X.font = '800 12px Bricolage Grotesque, system-ui'; X.fillStyle = 'rgba(0,0,0,.6)'; X.fillText(txt, x0 + 1, y0 + 1); X.fillStyle = '#ffd24a'; X.fillText(txt, x0, y0); };
+    for (const k of s.owned()) { X.drawImage(badge(WEAPONS[k].ic, 56), ix, 12, 28, 28); tag(s.W[k].lv >= MAX_LV ? '★' : String(s.W[k].lv), ix + 24, 40); ix += 40; }
+    for (const f of s.F) { X.drawImage(fusionBadge(WEAPONS[f.c].ic, WEAPONS[f.p].ic, 56), ix, 12, 56, 28); ix += 64; }
     ix = 20;
-    for (const k of s.pOwned()) { X.fillText(PASSIVES[k] + s.P[k], ix, 54); ix += 42; }
+    for (const k of s.pOwned()) { X.drawImage(badge(PASSIVES[k], 44), ix, 46, 22, 22); tag(String(s.P[k]), ix + 19, 68); ix += 34; }
     if (s.msgT > 0) {
       X.textAlign = 'center'; X.globalAlpha = Math.min(1, s.msgT); X.font = '800 26px Bricolage Grotesque, system-ui';
       const [k, arg] = s.msg.split(':');

@@ -51,7 +51,7 @@ export type EK = 'bat' | 'slime' | 'tnt' | 'gem' | 'crate' | 'heart' | 'sent' | 
 export interface Ent {
   id: number; k: EK; s: number; x: number; y: number; p: V3; r: number; hp: number; hp0: number; sc: number;
   st: number; t: number; dead: boolean; fl: number; free: boolean;
-  v?: V3; grav?: number; life?: number; big?: boolean; opts?: WKind[]; ph?: number; y0?: number; yb?: number; dv?: V3; ox?: number; oy?: number;
+  v?: V3; grav?: number; life?: number; big?: boolean; side?: number; opts?: WKind[]; ph?: number; y0?: number; yb?: number; dv?: V3; ox?: number; oy?: number;
 }
 export interface Weak { lp: V3; hp: number; hp0: number; dead: boolean; fl: number }
 export interface Boss {
@@ -176,10 +176,10 @@ export class MineSim {
       if (this.rnd() < 0.12) continue;
       if (si === 0) {
         if (r < 0.4) this.bats(s, 2); else if (r < 0.62) this.ent('slime', s, 0, 0, { hp: BAL.slimeHp, r: 0.55, sc: 150 });
-        else if (r < 0.76) this.ent('tnt', s, sd * 1.15, 0, { r: 0.45, sc: 50 }); else this.ent('gem', s, sd * this.rnd(1.3, 1.8), this.rnd(0.6, 2.2), { r: 0.38, sc: 250 });
+        else if (r < 0.76) this.ent('tnt', s, sd * 1.15, 0, { r: 0.5, sc: 50 }); else this.ent('gem', s, sd * this.rnd(1.3, 1.8), this.rnd(0.6, 2.2), { r: 0.38, sc: 250 });
       } else if (si === 1) {
         if (r < 0.36) this.bats(s, 3); else if (r < 0.6) this.ent('sent', s, sd * R0 * 0.95, this.rnd(1.4, 2.6), { hp: BAL.sentHp, r: 0.5, sc: 300, ph: this.rnd(0.8, 1.8) });
-        else if (r < 0.84) this.ent('gem', s, sd * this.rnd(1.3, 2.2), this.rnd(0.6, 2.6), { r: 0.38, sc: 250 }); else this.ent('tnt', s, sd * 1.15, 0, { r: 0.45, sc: 50 });
+        else if (r < 0.84) this.ent('gem', s, sd * this.rnd(1.3, 2.2), this.rnd(0.6, 2.6), { r: 0.38, sc: 250 }); else this.ent('tnt', s, sd * 1.15, 0, { r: 0.5, sc: 50 });
       } else if (si === 2) {
         if (r < 0.38) this.ent('gey', s, sd * this.rnd(1.6, 3), -3, { r: 0, sc: 0 }); else if (r < 0.62) this.ent('slime', s, 0, 0, { hp: BAL.bigHp, big: true, r: 0.78, sc: 250 });
         else if (r < 0.82) this.bats(s, 2); else this.ent('gem', s, sd * this.rnd(1.2, 2.2), this.rnd(1.2, 2.8), { r: 0.38, sc: 250 });
@@ -189,7 +189,7 @@ export class MineSim {
       } else if (si === 4) {
         if (r < 0.4) this.ent('fall', s, this.rnd(-0.3, 0.3), R0 * 0.9 + 0.4, { hp: BAL.fallHp, r: 0.7, sc: 150 });
         else if (r < 0.6) this.bats(s, this.rnd() < 0.5 ? 3 : 4); else if (r < 0.8) this.ent('sent', s, sd * R0 * 0.95, this.rnd(1.3, 2.3), { hp: BAL.sentHp, r: 0.5, sc: 300, ph: this.rnd(0.5, 1.3) });
-        else this.ent('tnt', s, sd * 1.15, 0, { r: 0.45, sc: 50 });
+        else this.ent('tnt', s, sd * 1.15, 0, { r: 0.5, sc: 50 });
       }
     }
   }
@@ -243,7 +243,9 @@ export class MineSim {
     this.ev.push({ k: 'kill', e, p: p.clone(), sc: quiet ? 0 : sc, m });
     if (!quiet) this.hs = Math.max(this.hs, 0.035);
     if (this.versus && this.combo > 0 && this.combo % 8 === 0) this.ev.push({ k: 'curse', n: 2 + Math.floor(this.combo / 16) });
-    if (e.k === 'slime' && e.big) for (const sd of [-1, 1]) this.ent('slime', e.s + 2, sd * 0.55, 0, { hp: 1, r: 0.4, sc: 80 });
+    // the big slime splits into two that hang off the sides of the rails: the middle stays clear,
+    // they only hurt if you lean into them
+    if (e.k === 'slime' && e.big) for (const sd of [-1, 1]) this.ent('slime', e.s + 2, sd * 1.0, 0.05, { hp: 1, r: 0.4, sc: 80, side: sd });
     else if (e.k === 'crate') this.takeWeapon(e.opts![this.crateIdx(e)], p);
     else if (e.k === 'heart') { this.hp = Math.min(this.max, this.hp + 1); this.ev.push({ k: 'pick', w: 'heart', lv: 0, p: p.clone() }); }
     else if (e.k === 'tnt') this.boom(e.p.clone().add(new V3(0, 0.4, 0)), 5, true);
@@ -286,6 +288,12 @@ export class MineSim {
     }
   }
 
+  /** Centre of an entity's hit sphere. Dynamite and slimes are drawn standing on `p`, so aim at their middle. */
+  private hitC(e: Ent): V3 {
+    const lift = e.k === 'tnt' ? 0.42 : e.k === 'slime' && !e.side ? (e.big ? 0.42 : e.hp0 === 1 ? 0.18 : 0.3) : 0;
+    return lift ? _c.copy(e.p).addScaledVector(UP, lift) : e.p;
+  }
+
   // ---------------------------------------------------------------- shooting
   private reload() {
     if (this.w !== 'rev' || this.rel > 0 || this.ammo >= MAG) return;
@@ -297,7 +305,7 @@ export class MineSim {
     const out: { t: number; e?: Ent; weak?: Weak; eye?: boolean; armor?: boolean }[] = [];
     for (const e of this.E) {
       if (e.dead || e.k === 'gey' || e.p.distanceTo(o) > maxD) continue;
-      const tt = raySphere(o, d, e.p, e.r);
+      const tt = raySphere(o, d, this.hitC(e), e.r);
       if (tt > 0) out.push({ t: tt, e });
     }
     const B = this.boss;
@@ -572,7 +580,9 @@ export class MineSim {
       switch (e.k) {
         case 'bat': this.batStep(e, d, dt); break;
         case 'slime':
-          if (d < 0.9 && d > -1) { e.dead = true; this.hurt(1, 'slime'); this.sp *= 0.55; this.ev.push({ k: 'snd', n: 'splat', p: e.p.clone() }); }
+          if (e.side) {
+            if (d < 0.9 && d > -1 && this.lean * e.side > 0.35) { e.dead = true; this.hurt(1, 'slimeSide'); this.ev.push({ k: 'snd', n: 'splat', p: e.p.clone() }); }
+          } else if (d < 0.9 && d > -1) { e.dead = true; this.hurt(1, 'slime'); this.sp *= 0.55; this.ev.push({ k: 'snd', n: 'splat', p: e.p.clone() }); }
           break;
         case 'tnt': if (e.st < 0) { e.st += dt; if (e.st >= 0) this.kill(e, e.p, true); } break;
         case 'sent':

@@ -29,7 +29,7 @@
 .rh-go { justify-self: start; padding: 12px 28px; border-radius: 14px; border: 0; background: var(--sc); color: #140c20; font-weight: 800; font-size: 17px; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
 .rh-go[disabled] { opacity: .4; cursor: default; }
 .rh-ft { text-align: center; font-size: 12px; color: var(--muted); }
-.rh-panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(400px, 92vw, calc(86vh * .7826)); border-radius: 22px; overflow: hidden; border: 1px solid var(--stroke); box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 60px rgba(217,140,255,.12); touch-action: none; }
+.rh-panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(400px, 92vw, calc(86vh * .6667)); border-radius: 22px; overflow: hidden; border: 1px solid var(--stroke); box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 60px rgba(217,140,255,.12); touch-action: none; }
 .rh-panel canvas { display: block; width: 100%; height: auto; }
 .rh-board { position: absolute; right: 18px; top: 18px; min-width: 200px; padding: 10px 12px; border-radius: 14px; background: var(--bg-strong); border: 1px solid var(--stroke); font-size: 13px; display: grid; gap: 4px; }
 .rh-board div { display: flex; justify-content: space-between; gap: 12px; }

@@ -21,7 +21,8 @@ const TAPE_SONGS = 9;
 const UNL = [0, 0, 0, 0, 0, 0, 0, 0, 0, 160000, 210000, 750000, 270000, 330000, 80000, 400000, 480000, 560000, 110000, 650000, 980000, 1120000, 860000, 1300000, 1800000];
 const ORD = [...Array(SONGS.length).keys()].map((i) => i).sort((a, b) => (a < TAPE_SONGS || b < TAPE_SONGS ? a - b : UNL[a] - UNL[b]));
 const TAPE_BONUS = 25000;
-const CW = 360, CH = 460, HY = 392, LW = CW / 4, FT = 1.6;
+// FT = seconds a note takes to fall to the hit line: short fall + tall board = wide gaps between notes (no mush)
+const CW = 360, CH = 540, HY = 468, LW = CW / 4, FT = 0.9;
 const RACE = 'rh.race';
 
 type Rec = Record<string, { sc: number; r: string; m: number }>;

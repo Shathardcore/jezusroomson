@@ -5,11 +5,11 @@
  */
 import * as THREE from 'three';
 import { tapeSpot } from '@/game/tapes';
-import { keeper } from '@/game/keeper';
 import { box, canvasTex, glow, mat, rng } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
 import { t } from '@/i18n';
 import { mine } from '@/minigames/mine';
+import { ghastChase } from './chase';
 import type { World, WorldFactory } from '@/game/types';
 
 /** Height in blocks (0..3) or -1 for lava. Ported from the classic `nh()`. */
@@ -131,15 +131,17 @@ const factory: WorldFactory = (ctx) => {
     root.add(g);
     return g;
   };
-  const gemG = mkGem(0x34e85a), gemR = mkGem(0xff3048);
-  let gemLock = false;
+  const gemG = mkGem(0x34e85a);
+  // The keeper («симс») mode is parked: the crystal just goes into the inventory for now.
+  // The mode itself stays reachable from the dev panel.
   const gemTick = (time: number) => {
-    const k = keeper(), on = !!k?.on;
-    gemG.visible = !on; gemR.visible = on;
-    for (const g of [gemG, gemR]) { g.rotation.y = time * 1.2; g.position.y = gemAt.y + Math.sin(time * 2) * 0.1; }
-    const p = ctx.player.pos, near = Math.hypot(p.x - gemAt.x, p.z - gemAt.z) < 0.9 && Math.abs(p.y + 1 - gemAt.y) < 1.5;
-    if (near && !gemLock && k) { gemLock = true; ctx.sfx('pickup'); if (on) k.toggle(false); else if (k.has) k.toggle(true); else k.grant(); }
-    if (!near) gemLock = false;
+    const have = ctx.items.has('crystal');
+    gemG.visible = !have;
+    if (have) return;
+    gemG.rotation.y = time * 1.2;
+    gemG.position.y = gemAt.y + Math.sin(time * 2) * 0.1;
+    const p = ctx.player.pos;
+    if (Math.hypot(p.x - gemAt.x, p.z - gemAt.z) < 0.9 && Math.abs(p.y + 1 - gemAt.y) < 1.5) ctx.items.give('crystal');
   };
   // ---- voxel terrain ----
   const cells: [number, number, number, boolean][] = [];
@@ -196,9 +198,6 @@ const factory: WorldFactory = (ctx) => {
     const ly = gh(lx, lz) + 0.5;
     box(0.14, 2.2, 0.14, postM, { ...P, x: lx, y: ly + 1.1, z: lz });
     box(0.32, 0.36, 0.32, glow(0xffe8a0, 3), { ...P, x: lx, y: ly + 2.35, z: lz, shadow: false });
-    const ll = new THREE.PointLight(0xffc070, 7, 11, 1.8);
-    ll.position.set(lx, ly + 2.2, lz);
-    root.add(ll);
   }
   const fill = new THREE.HemisphereLight(0xff5533, 0x220406, 0.7);
   root.add(fill);
@@ -218,6 +217,14 @@ const factory: WorldFactory = (ctx) => {
   for (let i = 0; i < EM; i++) { emA[i * 3] = (r() - 0.5) * 40; emA[i * 3 + 1] = r() * 12; emA[i * 3 + 2] = (r() - 0.5) * 40; }
   emG.setAttribute('position', new THREE.BufferAttribute(emA, 3));
   root.add(new THREE.Points(emG, new THREE.PointsMaterial({ color: 0xff9a3c, size: 0.12, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })));
+
+  const emberTick = (dt: number) => {
+    for (let i = 0; i < EM; i++) {
+      emA[i * 3 + 1] += dt * (0.6 + (i % 5) * 0.2);
+      if (emA[i * 3 + 1] > 12) emA[i * 3 + 1] = -1;
+    }
+    emG.attributes.position.needsUpdate = true;
+  };
 
   // ---- portal home ----
   const obs = mat(0x1a0b2e, { roughness: 0.3, metalness: 0.2 });
@@ -269,6 +276,7 @@ const factory: WorldFactory = (ctx) => {
   const tents: THREE.Mesh[] = [];
   for (let i = 0; i < 9; i++) tents.push(box(0.35, 2.4, 0.35, gm, { parent: ghast, x: ((i % 3) - 1) * 1.1, y: -2.8, z: (((i / 3) | 0) - 1) * 1.1 }, 0.1));
   root.add(ghast);
+  const chase = ghastChase(ctx, root, ghast, (x, z) => Math.max(gh(x, z), -1) + 0.5);
   const fbs: { m: THREE.Mesh; dir: THREE.Vector3; close: number; back: boolean }[] = [];
   let fbT = 5;
   const fbM = glow(0xff8a1a, 4);
@@ -289,6 +297,7 @@ const factory: WorldFactory = (ctx) => {
     return best;
   };
   const ghastHits = { n: 0 };
+  let chaseT = 0;
 
   const world: World = {
     id: 'nether',
@@ -296,7 +305,9 @@ const factory: WorldFactory = (ctx) => {
     collision: col,
     spawn: { x: 0, z: -1.6, yaw: Math.PI },
     env: { background: 0x1c0408, fog: { color: 0x1c0408, density: 0.05 }, envIntensity: 0.2 },
-    dev: { 'Шахта ▶': () => ctx.startMinigame(mine(ctx)) },
+    dev: { 'Шахта ▶': () => ctx.startMinigame(mine(ctx)), 'Погоня гастов ▶': () => chase.start() },
+    get customControl() { return chase.active; },
+    dispose() { chase.dispose(); },
     interactables: [
       {
         id: 'anvil', label: 'it.anvil', at: new THREE.Vector3(ANVIL.x, 0.9, ANVIL.z), radius: 2.6,
@@ -318,11 +329,27 @@ const factory: WorldFactory = (ctx) => {
           f.back = true;
           f.dir.subVectors(ghast.position, f.m.position).normalize();
           ctx.sfx('whoosh');
+          // first deflect (until the chase is won) angers the ghasts: dragon chase, as in the classic
+          if (!ctx.flag('ne.chaseDone')) {
+            fbs.forEach((b) => { root.remove(b.m); b.m.geometry.dispose(); });
+            fbs.length = 0;
+            ctx.sfx('boom');
+            ctx.hud.toast(t('ne.chaseStart'), false, 1500);
+            chaseT = 1.2;
+          }
         },
       },
     ],
     update(dt, time) {
       lavaU.uT.value = time;
+      if (chaseT > 0 && (chaseT -= dt) <= 0) chase.start();
+      if (chase.active) {
+        chase.update(dt, time);
+        ghast.visible = false;
+        emberTick(dt);
+        return;
+      }
+      ghast.visible = true;
       tape.update(time);
       gemTick(time);
       const p = ctx.player.pos;
@@ -361,11 +388,7 @@ const factory: WorldFactory = (ctx) => {
         }
         if (gone) { root.remove(f.m); f.m.geometry.dispose(); fbs.splice(i, 1); }
       }
-      for (let i = 0; i < EM; i++) {
-        emA[i * 3 + 1] += dt * (0.6 + (i % 5) * 0.2);
-        if (emA[i * 3 + 1] > 12) emA[i * 3 + 1] = -1;
-      }
-      emG.attributes.position.needsUpdate = true;
+      emberTick(dt);
       (portal.material as THREE.MeshBasicMaterial).opacity = 0.6 + Math.sin(time * 3) * 0.15;
       for (const o of torches) { const k = 0.8 + 0.2 * Math.sin(time * 11 + o.s) + 0.12 * Math.sin(time * 23 + o.s * 2); o.l.intensity = 9 * k; o.f.scale.y = 0.85 + 0.3 * k; }
       // the mine: drop into the pit
