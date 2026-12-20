@@ -1,6 +1,6 @@
 import type { Dict } from './ru';
 export const en: Partial<Dict> = {
-  'title.tag': 'A 3D adventure that starts in a single room',
+  'title.tag': 'Go fuck yourself.',
   'intro.cont': 'Continue save',
   'intro.new': 'New game',
   'intro.levels': 'Level select',

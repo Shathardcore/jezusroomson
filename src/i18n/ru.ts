@@ -1,6 +1,6 @@
 /** Source language. Other locales must provide the same keys (missing keys fall back to RU). */
 export const ru = {
-  'title.tag': 'Трёхмерное приключение, которое начинается в одной комнате',
+  'title.tag': 'Пошел ты нахуй.',
   'intro.cont': 'Продолжить сохранение',
   'intro.new': 'Новая игра',
   'intro.levels': 'Выбор уровней',
