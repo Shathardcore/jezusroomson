@@ -11,11 +11,9 @@ import {
   RenderPass,
   SMAAEffect,
   SMAAPreset,
-  ToneMappingEffect,
-  ToneMappingMode,
-  VignetteEffect,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+import { GradeEffect } from './grade';
 import { Save } from './Save';
 
 export type Quality = 'low' | 'medium' | 'high';
@@ -27,6 +25,7 @@ export class Engine {
   private composer!: EffectComposer;
   private bloom!: BloomEffect;
   private ao!: N8AOPostPass;
+  readonly grade = new GradeEffect();
   private updaters = new Set<(dt: number, t: number) => void>();
   private last = performance.now();
   private elapsed = 0;
@@ -66,10 +65,11 @@ export class Engine {
     Object.assign(this.ao.configuration, { aoRadius: 0.8, distanceFalloff: 0.6, intensity: 2.2, gammaCorrection: false });
     this.composer.addPass(this.ao);
     this.bloom = new BloomEffect({ intensity: 1.1, luminanceThreshold: 0.75, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.7 });
-    const tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
-    const vignette = new VignetteEffect({ darkness: 0.45, offset: 0.3 });
     const smaa = new SMAAEffect({ preset: SMAAPreset.HIGH });
-    this.composer.addPass(new EffectPass(this.camera, this.bloom, tone, vignette, smaa));
+    this.composer.addPass(new EffectPass(this.camera, this.bloom));
+    this.composer.addPass(new EffectPass(this.camera, smaa));
+    // the classic look: aberration, ACES curve, grading, vignette, grain (per-world presets)
+    this.composer.addPass(new EffectPass(this.camera, this.grade));
   }
 
   applyQuality(q: Quality): void {
@@ -113,6 +113,9 @@ export class Engine {
       this.elapsed += dt;
       this.updaters.forEach((f) => f(dt, this.elapsed));
     }
+    const [bs, bt] = this.grade.tick(dt, now / 1000, this.quality === 'low' ? 0.02 : 0.035);
+    this.bloom.intensity = this.quality === 'low' ? 0 : bs;
+    this.bloom.luminanceMaterial.threshold = bt;
     this.composer.render(dt);
   };
 }

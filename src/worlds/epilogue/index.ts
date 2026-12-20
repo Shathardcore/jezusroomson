@@ -73,10 +73,10 @@ const factory: WorldFactory = (ctx) => {
     q.fillStyle = '#b01e1e'; q.font = 'bold 28px sans-serif'; q.textAlign = 'center'; q.fillText(t('ep.poster'), 128, 295);
   });
   const poster = new THREE.Mesh(new THREE.PlaneGeometry(1, 1.25), mat(0xffffff, { map: posterT, roughness: 0.9 }, false));
-  poster.position.set(2.3, 1.75, 2.93);
+  poster.position.set(2.3, 1.55, 2.93);
   poster.rotation.y = Math.PI;
   root.add(poster);
-  box(1.1, 1.35, 0.03, mat(0x2a2433), { parent: root, x: 2.3, y: 1.75, z: 2.965 });
+  box(1.1, 1.35, 0.03, mat(0x2a2433), { parent: root, x: 2.3, y: 1.55, z: 2.965 });
 
   // ---- the city, right behind the window ----
   const r = rng(31);

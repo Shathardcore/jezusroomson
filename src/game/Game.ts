@@ -83,6 +83,7 @@ export class Game {
     sc.background = new THREE.Color(next.env.background);
     sc.fog = next.env.fog ? new THREE.FogExp2(next.env.fog.color, next.env.fog.density) : null;
     sc.environmentIntensity = next.env.envIntensity ?? 0.35;
+    this.engine.grade.set(next.env.grade ?? id, first);
     this.player.setWorld(next);
     Save.set('world', id);
     this.hud.fade(false);

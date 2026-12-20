@@ -4,8 +4,58 @@
  * door in the right wall (x=4). Returns handles that index.ts animates.
  */
 import * as THREE from 'three';
-import { box, canvasTex, cyl, glow, label, mat, noiseTex, plane, rng, sphere, woodPlanks } from '@/engine/build';
+import { box, canvasTex, cyl, glow, label, mat, plane, rng, sphere } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
+import { buildDecor } from './decor';
+
+function parquetTex(): THREE.CanvasTexture {
+  return canvasTex(2048, 1536, (x, w, h) => {
+    const r = rng(7), rows = 30, rh = h / rows;
+    for (let i = 0; i < rows; i++) {
+      const off = r() * w, len = w / 6.5;
+      for (let k = -1; k < 8; k++) {
+        let x0 = off + k * len - w;
+        x0 = ((x0 % w) + w) % w;
+        const b = 118 + r() * 30, g = 84 + r() * 22, bl = 62 + r() * 16;
+        for (let rep = 0; rep < 2; rep++) {
+          const xx = x0 - rep * w;
+          x.fillStyle = `rgb(${b | 0},${g | 0},${bl | 0})`;
+          x.fillRect(xx, i * rh, len, rh);
+          for (let q = 0; q < 7; q++) {
+            x.strokeStyle = `rgba(60,35,22,${0.08 + r() * 0.1})`;
+            x.lineWidth = 2;
+            x.beginPath();
+            const yy = i * rh + r() * rh;
+            x.moveTo(xx, yy);
+            x.bezierCurveTo(xx + len * 0.3, yy + (r() - 0.5) * 8, xx + len * 0.6, yy + (r() - 0.5) * 8, xx + len, yy + (r() - 0.5) * 6);
+            x.stroke();
+          }
+          x.fillStyle = 'rgba(30,18,12,.55)';
+          x.fillRect(xx, i * rh, 3, rh);
+        }
+      }
+      x.fillStyle = 'rgba(30,18,12,.5)';
+      x.fillRect(0, i * rh, w, 3);
+    }
+  });
+}
+function wallpaperTex(): THREE.CanvasTexture {
+  const t = canvasTex(256, 256, (x, w, h) => {
+    x.fillStyle = '#4a3a74'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < w; i += 64) {
+      x.fillStyle = 'rgba(255,255,255,.035)'; x.fillRect(i, 0, 28, h);
+      x.fillStyle = 'rgba(0,0,0,.05)'; x.fillRect(i + 28, 0, 4, h);
+    }
+    for (let y = 0; y < h; y += 64) for (let xx = 0; xx < w; xx += 64) {
+      x.fillStyle = 'rgba(210,190,255,.06)';
+      x.beginPath(); x.moveTo(xx + 14, y + 16); x.lineTo(xx + 22, y + 32); x.lineTo(xx + 14, y + 48); x.lineTo(xx + 6, y + 32); x.closePath(); x.fill();
+    }
+    const r = rng(3);
+    for (let n = 0; n < 3600; n++) { x.fillStyle = `rgba(0,0,0,${r() * 0.05})`; x.fillRect(r() * w, r() * h, 2, 2); }
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
 
 export function buildRoom() {
   const root = new THREE.Group();
@@ -16,16 +66,21 @@ export function buildRoom() {
   col.add(3.9, 2.0, 4.6, 3);
 
   // ---------- shell ----------
-  const floorTex = woodPlanks('#7a5a48', 10);
-  floorTex.repeat.set(2, 2);
-  const floorM = mat(0xffffff, { map: floorTex, roughness: 0.55, metalness: 0 }, false);
+  // classic textures: honey parquet, striped wallpaper with diamonds, dusty dark ceiling
+  const floorTex = parquetTex();
+  const floorM = mat(0xffffff, { map: floorTex, roughness: 0.55, metalness: 0, envMapIntensity: 0.12 }, false);
   plane(8, 6, floorM, { ...P, rx: -Math.PI / 2 }).castShadow = false;
-  const wallTex = noiseTex('#39325a', 0.05, 11);
-  wallTex.repeat.set(3, 1.5);
-  const wallM = mat(0xffffff, { map: wallTex, roughness: 0.92 }, false);
+  const wallTex = wallpaperTex();
+  const wallM = mat(0xffffff, { map: wallTex, roughness: 0.9 }, false);
   const wall = (w: number, h: number, x: number, y: number, z: number, ry: number) => {
-    const m = plane(w, h, wallM, { ...P, x, y, z, ry });
-    m.castShadow = false;
+    const g = new THREE.PlaneGeometry(w, h);
+    const uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w * 1.6, uv.getY(i) * h * 1.6);
+    const m = new THREE.Mesh(g, wallM);
+    m.position.set(x, y, z);
+    m.rotation.y = ry;
+    m.receiveShadow = true;
+    root.add(m);
   };
   // back wall with window hole (x 0.55..2.25, y 1.65..2.95)
   wall(4.55, 3.6, -1.725, 1.8, -3, 0);
@@ -38,7 +93,14 @@ export function buildRoom() {
   wall(1, 3.6, 4, 1.8, 2.5, -Math.PI / 2);
   wall(1.2, 1.4, 4, 2.9, 1.4, -Math.PI / 2);
   wall(8, 3.6, 0, 1.8, 3, Math.PI);
-  const ceilM = mat(0x2a2540, { roughness: 0.95 });
+  const ceilT = canvasTex(256, 256, (c, w, h) => {
+    c.fillStyle = '#2c2742'; c.fillRect(0, 0, w, h);
+    const r = rng(11);
+    for (let n = 0; n < 4000; n++) { const v = r() > 0.5 ? 255 : 0; c.fillStyle = `rgba(${v},${v},${v},${r() * 0.04})`; c.fillRect(r() * w, r() * h, 2, 2); }
+  });
+  ceilT.wrapS = ceilT.wrapT = THREE.RepeatWrapping;
+  ceilT.repeat.set(3, 2);
+  const ceilM = mat(0xffffff, { map: ceilT, roughness: 1 }, false);
   plane(8, 6, ceilM, { ...P, y: 3.6, rx: Math.PI / 2 }).castShadow = false;
   // skirting + crown moulding
   const trim = mat(0x241f3a, { roughness: 0.6 });
@@ -108,7 +170,7 @@ export function buildRoom() {
   Object.assign(moonLight.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 20 });
   root.add(moonLight, moonLight.target);
 
-  root.add(new THREE.HemisphereLight(0xbfb2ff, 0x4a3a2a, 0.55));
+  root.add(new THREE.HemisphereLight(0xd8c8ff, 0x6a4a3a, 1.15));
 
   // shelf with books + plant above the speaker
   const wood = mat(0x6a4d3d, { roughness: 0.6 });
@@ -224,19 +286,21 @@ export function buildRoom() {
   }
 
   // ---------- rug ----------
-  const rugTex = canvasTex(512, 512, (c, w) => {
-    const cx = w / 2;
-    for (let i = 0; i < 9; i++) {
-      c.beginPath();
-      c.arc(cx, cx, cx - i * 24, 0, Math.PI * 2);
-      c.fillStyle = i % 2 ? '#6b58a0' : '#4a3a6b';
-      c.fill();
+  // classic rug: purple rings with gold dotted bands
+  const rugTex = canvasTex(1024, 1024, (c, w) => {
+    const cx = w / 2, k0 = w / 512;
+    const cols = ['#4a3a6b', '#6b58a0', '#8a6cc8', '#a8854a', '#3a2c55', '#7a5aa8'];
+    for (let k = 12; k > 0; k--) {
+      c.fillStyle = cols[k % cols.length];
+      c.beginPath(); c.arc(cx, cx, k * 21 * k0, 0, 7); c.fill();
+      if (k % 2) for (let a = 0; a < 24; a++) {
+        const an = (a / 24) * Math.PI * 2;
+        c.fillStyle = cols[(k + 2) % cols.length];
+        c.beginPath(); c.arc(cx + Math.cos(an) * (k * 21 - 10) * k0, cx + Math.sin(an) * (k * 21 - 10) * k0, 4 * k0, 0, 7); c.fill();
+      }
     }
-    const rr = rng(9);
-    for (let i = 0; i < 9000; i++) {
-      c.fillStyle = `rgba(255,255,255,${rr() * 0.05})`;
-      c.fillRect(rr() * w, rr() * w, 1, 2);
-    }
+    const rr = rng(5);
+    for (let n = 0; n < 24000; n++) { c.fillStyle = `rgba(0,0,0,${rr() * 0.08})`; c.fillRect(rr() * w, rr() * w, 1, 2); }
   });
   const rug = new THREE.Mesh(new THREE.CircleGeometry(2.4, 64), mat(0xffffff, { map: rugTex, roughness: 1, transparent: true }, false));
   rug.rotation.x = -Math.PI / 2;
@@ -338,7 +402,8 @@ export function buildRoom() {
 
   // ceiling light (decor) — gives the room a soft fill
   const ceilLamp = sphere(0.18, mat(0xfff1d6, { emissive: 0xffe2b0, emissiveIntensity: 0.6 }, false), { ...P, x: 0.3, y: 3.45, z: 0.6, shadow: false }, 20);
-  const fill = new THREE.PointLight(0xffe2b0, 2.5, 10, 1.8);
+  const fill = new THREE.PointLight(0xffd8c0, 4, 10, 1.6);
+  ceilLamp.visible = false;
   fill.position.set(0.3, 3.1, 0.6);
   root.add(fill);
 
@@ -367,8 +432,11 @@ export function buildRoom() {
     }
   };
 
+  const decor = buildDecor(root);
+  col.addC(decor.plant.x, decor.plant.z, 0.48, 0.48);
+
   return {
-    glass, shatter, updateShards,
+    decor, glass, shatter, updateShards,
     root, col, screen: { canvas: screenCanvas, tex: screenTex }, screenGlow, strips, rgbLight, shadeM, lampLight, eq, sub, cone,
     pads, units, portal, portalTex, portalLight, doorPivot, doorCol, bible: bible as THREE.Vector3 | null, hangers, mattress, blanket, ceilLamp, fill, moon,
   };

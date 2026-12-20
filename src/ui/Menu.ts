@@ -4,6 +4,7 @@ import { Audio } from '@/engine/Audio';
 import type { Engine, Quality } from '@/engine/Engine';
 import type { Input } from '@/engine/Input';
 import { Save } from '@/engine/Save';
+import { makeLogo } from './logo';
 import { LANGS, getLang, setLang, t, type Key } from '@/i18n';
 
 export interface MenuHandlers {
@@ -53,8 +54,7 @@ export class Menu {
       btn('menu.controls', () => this.controls(() => this.main())),
       h('a', { class: 'btn ghost', href: CLASSIC_URL, target: '_blank', rel: 'noopener' }, t('menu.classic')),
     );
-    const logo = h('h1', { class: 'logo' }, 'JEZUSROOMSON');
-    logo.append(h('span', { class: 'ver' }, 'v3'));
+    const logo = h('h1', { class: 'logo-wrap' }, makeLogo());
     this.show(h('div', {}, logo, h('p', { class: 'tag' }, t('title.tag')), col));
     if (invite) this.lobby(invite);
   }

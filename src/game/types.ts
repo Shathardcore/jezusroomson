@@ -31,6 +31,8 @@ export interface WorldEnv {
   background: THREE.ColorRepresentation;
   fog?: { color: THREE.ColorRepresentation; density: number };
   envIntensity?: number;
+  /** Colour-grade preset (see engine/grade.ts); defaults to the world id. */
+  grade?: string;
 }
 
 export interface World {

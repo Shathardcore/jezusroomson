@@ -23,6 +23,7 @@ const factory: WorldFactory = (ctx) => {
   // ---- shared toggles ----
   const applyLamp = (on: boolean) => {
     R.lampLight.intensity = on ? 9 : 0;
+    R.decor.setLamp(on);
     R.shadeM.emissiveIntensity = on ? 1.2 : 0.05;
   };
   const applyRgb = (i: number) => {
@@ -173,6 +174,7 @@ const factory: WorldFactory = (ctx) => {
   let bedVy = 0;
   const update = (dt: number, time: number) => {
     rack.update(dt);
+    R.decor.update(dt, time);
     cats.forEach((c, i) => c.o.visible && animateCat(c.o, time, i * 2));
     R.updateShards(dt);
     if ((meow.t -= dt) <= 0) {
