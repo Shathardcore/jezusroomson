@@ -23,6 +23,8 @@ export class Player {
   jumps = 0;
   flip = 0;
   private vel = new THREE.Vector2();
+  /** outside push (hits, explosions): decays with friction, not with the stick */
+  private ext = new THREE.Vector2();
   private stepT = 0;
   private bob = 0;
   thirdPerson = Save.get('tp', false);
@@ -35,6 +37,14 @@ export class Player {
   mount = '';
   /** Gun in hand for other players ("<weapon>:<firing>"), '' = none. */
   gear = '';
+  /** Other bodies in this world (remote players) that I can't walk through; set by Game. */
+  bodies: (() => Iterable<THREE.Vector3>) | null = null;
+  /** Climbing onto a ledge: from → to over 0.45 s. */
+  private mantle: { t: number; len: number; from: THREE.Vector3; to: THREE.Vector3 } | null = null;
+  /** Knocked back (punch, push): little control for a moment. */
+  private stagger = 0;
+  private punchCd = 0;
+  private punchRight = true;
 
   constructor(private engine: Engine, private input: Input) {
     this.avatar = new Avatar(Save.get('outfit', 'default'), undefined, Save.get('look', ''));
@@ -57,6 +67,15 @@ export class Player {
     this.vy = 0;
     this.onGround = true;
     this.vel.set(0, 0);
+    this.ext.set(0, 0);
+  }
+
+  /** Knockback: horizontal push plus an upward kick (lifts you off the ground when big enough). */
+  push(x: number, y: number, z: number): void {
+    if (this.mount) return;
+    this.ext.x += x;
+    this.ext.y += z;
+    if (y > 0.5) { this.vy = Math.max(this.vy, y); this.onGround = false; this.jumps = Math.max(this.jumps, 1); }
   }
   /** 0…1 blend of the "look at me" camera that plays an emote in first person. */
   private ecam = 0;
@@ -73,7 +92,8 @@ export class Player {
     Save.set('tp', this.thirdPerson);
   }
   jump(): void {
-    if (this.frozen || this.mount) return;
+    if (this.frozen || this.mount || this.mantle) return;
+    if (this.onGround && this.tryMantle(1.75, true)) return;
     if (this.onGround) {
       this.vy = 4.6;
       this.onGround = false;
@@ -87,9 +107,104 @@ export class Player {
     }
   }
 
+  /** Throw a punch (empty hands). Returns false while on cooldown or busy. */
+  punch(): boolean {
+    if (this.frozen || this.mount || this.mantle || this.punchCd > 0 || this.gear) return false;
+    this.punchCd = 0.4;
+    this.punchRight = !this.punchRight;
+    this.avatar.punch(this.punchRight);
+    Audio.sfx('whoosh');
+    return true;
+  }
+  /** Knock the player back (velocity in m/s); a moment of lost control. */
+  shove(vx: number, vz: number, up = 2.2): void {
+    if (this.mount || this.frozen) return;
+    this.mantle = null;
+    this.push(vx, up, vz);
+    this.stagger = 0.45;
+    this.avatar.hurt();
+  }
+
+  /** Move direction this frame (unit, world XZ) or the facing when standing. */
+  private moveDir(): [number, number] {
+    const h = Math.hypot(this.vel.x, this.vel.y);
+    const mv = this.input.move;
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+    const ix = mv.x * c - mv.y * s, iz = -mv.x * s - mv.y * c, il = Math.hypot(ix, iz);
+    if (il > 0.2) return [ix / il, iz / il];
+    if (h > 0.3) return [this.vel.x / h, this.vel.y / h];
+    return [-s, -c];
+  }
+  /**
+   * Climb onto the surface in front if its top is between knee height and `reach` above the feet and
+   * there is room to stand on it. Works from the ground (jump key) and in the air (running into an edge).
+   */
+  private tryMantle(reach: number, fromJump: boolean): boolean {
+    const w = this.world;
+    if (!w || w.customControl) return false;
+    const col = w.collision;
+    const [dx, dz] = this.moveDir();
+    const p = this.pos;
+    // something solid right in front at foot/waist height?
+    const nx = p.x + dx * 0.32, nz = p.z + dz * 0.32;
+    if (!col.blocked(nx, nz, p.y)) return false;
+    for (const d of [0.55, 0.8]) {
+      const fx = p.x + dx * d, fz = p.z + dz * d;
+      const top = col.ground(fx, fz, p.y + reach - col.stepHeight);
+      if (top < p.y + (fromJump ? 0.45 : 0.25) || top > p.y + reach) continue;
+      if (col.blocked(fx, fz, top + 0.02)) continue;
+      if (w.ceiling !== undefined && top > w.ceiling) continue;
+      const len = 0.28 + (top - p.y) * 0.16;
+      this.mantle = { t: 0, len, from: p.clone(), to: new THREE.Vector3(fx, top, fz) };
+      this.vy = 0;
+      this.vel.set(0, 0);
+      this.flip = 0;
+      Audio.sfx('jump');
+      return true;
+    }
+    return false;
+  }
+  private stepMantle(dt: number): void {
+    const m = this.mantle!;
+    m.t += dt;
+    const k = Math.min(1, m.t / m.len);
+    // rise first, then move over the edge
+    const ky = 1 - (1 - Math.min(1, k / 0.6)) ** 2;
+    const kx = Math.max(0, (k - 0.35) / 0.65);
+    const kxs = kx * kx * (3 - 2 * kx);
+    this.pos.set(m.from.x + (m.to.x - m.from.x) * kxs, m.from.y + (m.to.y - m.from.y) * ky + Math.sin(k * Math.PI) * 0.08, m.from.z + (m.to.z - m.from.z) * kxs);
+    this.avatar.state.climb = k;
+    if (k >= 1) {
+      this.mantle = null;
+      this.avatar.state.climb = 0;
+      this.onGround = true;
+      this.jumps = 0;
+      this.vy = 0;
+      Audio.sfx('step');
+    }
+  }
+  /** Push myself out of other players (soft, both sides do it). */
+  private separate(): void {
+    if (!this.bodies || this.mount) return;
+    const col = this.world!.collision;
+    for (const o of this.bodies()) {
+      const dx = this.pos.x - o.x, dz = this.pos.z - o.z, dy = this.pos.y - o.y;
+      if (Math.abs(dy) > 1.4) continue;
+      const d = Math.hypot(dx, dz);
+      const R = 0.55;
+      if (d >= R) continue;
+      const ux = d > 1e-3 ? dx / d : Math.sin(this.yaw), uz = d > 1e-3 ? dz / d : Math.cos(this.yaw);
+      const push = (R - d) * 0.6;
+      const [x, z] = col.slide(this.pos.x, this.pos.z, this.pos.x + ux * push, this.pos.z + uz * push, this.pos.y);
+      this.pos.x = x; this.pos.z = z;
+    }
+  }
+
   update(dt: number): void {
     const w = this.world;
     if (!w) return;
+    this.punchCd -= dt;
+    this.stagger = Math.max(0, this.stagger - dt);
     const [lx, ly] = this.input.consumeLook();
     if (this.ecamOn) { // the emote camera lets go on a deliberate look or step, or when the emote ends
       this.ecamLook += Math.abs(lx) + Math.abs(ly);
@@ -101,21 +216,38 @@ export class Player {
       this.yaw -= lx * 0.0024;
       this.pitch = THREE.MathUtils.clamp(this.pitch - ly * 0.0024, -1.35, 1.35);
     }
+    if (this.mantle) {
+      this.stepMantle(dt);
+      this.finishFrame(dt, 0);
+      return;
+    }
     // movement
     const mv = this.frozen ? { x: 0, y: 0 } : this.input.move;
     const speed = this.input.run ? RUN : WALK;
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
     const tx = (mv.x * c - mv.y * s) * speed;
     const tz = (-mv.x * s - mv.y * c) * speed;
-    const acc = this.onGround ? 14 : 4;
+    const acc = (this.onGround ? 14 : 4) * (this.stagger > 0 ? 0.15 : 1);
     this.vel.x += (tx - this.vel.x) * Math.min(1, dt * acc);
     this.vel.y += (tz - this.vel.y) * Math.min(1, dt * acc);
     const col = w.collision;
-    const [nx, nz] = col.slide(this.pos.x, this.pos.z, this.pos.x + this.vel.x * dt, this.pos.z + this.vel.y * dt, this.pos.y);
-    this.vel.x = (nx - this.pos.x) / Math.max(dt, 1e-4);
-    this.vel.y = (nz - this.pos.z) / Math.max(dt, 1e-4);
+    const ex = this.ext.x * dt, ez = this.ext.y * dt;
+    const [nx, nz] = col.slide(this.pos.x, this.pos.z, this.pos.x + this.vel.x * dt + ex, this.pos.z + this.vel.y * dt + ez, this.pos.y);
+    this.vel.x = (nx - this.pos.x - ex) / Math.max(dt, 1e-4);
+    this.vel.y = (nz - this.pos.z - ez) / Math.max(dt, 1e-4);
+    if (this.ext.lengthSq() > 1e-4) {
+      if (nx === this.pos.x && Math.abs(ex) > 1e-5) this.ext.x *= -0.3;
+      if (nz === this.pos.z && Math.abs(ez) > 1e-5) this.ext.y *= -0.3;
+      this.ext.multiplyScalar(Math.exp(-dt * (this.onGround ? 7 : 1.2)));
+    } else this.ext.set(0, 0);
+    const wantX = this.vel.x, wantZ = this.vel.y;
     this.pos.x = nx;
     this.pos.z = nz;
+    this.separate();
+    // pressing into something: lean on it, or climb it when airborne next to a ledge
+    const pushing = !this.frozen && Math.hypot(tx, tz) > 0.5 && Math.hypot(wantX, wantZ) < Math.hypot(tx, tz) * 0.35;
+    if (pushing && !this.onGround && this.vy < 2.5 && this.tryMantle(1.2, false)) { this.finishFrame(dt, 0); return; }
+    this.lean = THREE.MathUtils.clamp(this.lean + (pushing && this.onGround ? dt * 5 : -dt * 6), 0, 1);
     // vertical
     const g = col.ground(this.pos.x, this.pos.z, this.pos.y);
     if (this.onGround) {
@@ -136,10 +268,19 @@ export class Player {
       }
     }
     if (this.flip > 0) {
-      this.flip += dt * ((Math.PI * 2) / 0.62);
-      if (this.flip >= Math.PI * 2) this.flip = 0;
-    }
+      this.flipT += dt;
+      // eased spin: slow take-off, fast middle, opens up before the landing
+      const k = Math.min(1, this.flipT / 0.7);
+      this.flip = Math.max(0.0001, (k < 1 ? k * k * (3 - 2 * k) : 1) * Math.PI * 2);
+      if (k >= 1) this.flip = 0;
+    } else this.flipT = 0;
     const hs = Math.hypot(this.vel.x, this.vel.y);
+    this.finishFrame(dt, hs);
+  }
+  lean = 0;
+  private flipT = 0;
+
+  private finishFrame(dt: number, hs: number): void {
     if (hs > 0.5 && this.onGround) {
       this.stepT -= dt * (hs / WALK);
       if (this.stepT <= 0) { this.stepT = 0.42; Audio.sfx('step'); }
@@ -152,8 +293,9 @@ export class Player {
     a.root.position.copy(this.pos);
     a.root.rotation.y = this.yaw;
     a.state.speed = hs / WALK;
-    a.state.air = !this.onGround;
+    a.state.air = !this.onGround && !this.mantle;
     a.state.flip = this.flip;
+    a.state.lean = this.lean;
     a.update(dt);
     this.updateCamera(dt, hs);
   }

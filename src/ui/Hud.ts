@@ -1,5 +1,6 @@
 /** In-game overlay: prompt, status line, toasts, roster, chat, emote wheel, fade. */
 import { t } from '@/i18n';
+import { bindName } from '@/engine/Keys';
 import type { PeerInfo } from '@/net/protocol';
 import { EmoteWheel } from './EmoteWheel';
 import { iconEl, iconUrl } from './icons';
@@ -50,6 +51,51 @@ export class Hud {
     while (this.toastsEl.children.length > 4) this.toastsEl.firstElementChild!.remove();
     setTimeout(() => d.classList.add('out'), ms);
     setTimeout(() => d.remove(), ms + 450);
+  }
+  private offers: { el: HTMLElement; yes: () => void; no: () => void }[] = [];
+  /**
+   * A question from another player (interaction, event invite): card under the toasts with a countdown.
+   * Y accepts / N declines the newest one (rebindable, see Keys), clicking the buttons works with a free mouse.
+   * Returns a function that withdraws the card.
+   */
+  offer(text: string, yes: () => void, no: () => void = () => {}, ms = 12000): () => void {
+    const d = document.createElement('div');
+    d.className = 'toast offer';
+    const body = document.createElement('div');
+    body.className = 'tx';
+    const { lead, rest } = splitLead(text);
+    if (lead) d.append(iconEl(lead, 'ti')); else d.classList.add('bare');
+    const keys = document.createElement('div');
+    keys.className = 'of-keys';
+    const by = document.createElement('button'), bn = document.createElement('button');
+    by.append(...rich(t('of.yes', { key: bindName('yes') }))); bn.append(...rich(t('of.no', { key: bindName('no') })));
+    keys.append(by, bn);
+    const bar = document.createElement('i');
+    bar.className = 'of-bar';
+    bar.style.animationDuration = ms + 'ms';
+    body.append(...rich(rest), keys);
+    d.append(body, bar);
+    this.toastsEl.append(d);
+    let done = false;
+    const close = () => {
+      if (done) return;
+      done = true;
+      this.offers = this.offers.filter((o) => o.el !== d);
+      d.classList.add('out');
+      setTimeout(() => d.remove(), 450);
+    };
+    const entry = { el: d, yes: () => { close(); yes(); }, no: () => { close(); no(); } };
+    by.onclick = entry.yes; bn.onclick = entry.no;
+    this.offers.push(entry);
+    setTimeout(entry.no, ms);
+    return close;
+  }
+  /** Y / N pressed: answer the newest offer. Returns true if there was one. */
+  answer(yes: boolean): boolean {
+    const o = this.offers[this.offers.length - 1];
+    if (!o) return false;
+    if (yes) o.yes(); else o.no();
+    return true;
   }
   fade(on: boolean): void {
     this.fadeEl.classList.toggle('on', on);

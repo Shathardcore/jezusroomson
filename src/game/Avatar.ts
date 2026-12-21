@@ -18,6 +18,8 @@ export const EMOTES = ['wave', 'dance', 'laugh', 'heart', 'clap', 'cheer', 'shru
 export type Emote = (typeof EMOTES)[number];
 /** How long each emote plays (s). Sitting lasts until you move. */
 const EMOTE_LEN: Record<Emote, number> = { wave: 2.6, dance: 7.5, laugh: 2.8, heart: 3, clap: 3, cheer: 2.6, shrug: 2.2, bow: 2.4, angry: 2.8, sit: 1e9 };
+export type PairKind = 'five' | 'hug' | 'shake' | 'push';
+const PAIR_LEN: Record<PairKind, number> = { five: 1.3, hug: 2.6, shake: 2.0, push: 0.5 };
 export const isEmote = (e: string): e is Emote => (EMOTES as readonly string[]).includes(e);
 
 export interface AvatarState {
@@ -29,9 +31,13 @@ export interface AvatarState {
    * Special body pose: hanging on a web line, gliding with arms spread; seated at a table with the
    * hands on it ('deal'), or shuffling cups / cards on it ('shuffle'). Table poses go with `sit`.
    */
-  pose?: 'swing' | 'glide' | 'deal' | 'shuffle' | null;
+  pose?: 'swing' | 'glide' | 'deal' | 'shuffle' | 'carry' | 'ride' | null;
   /** Holding a gun: look pitch (rad) to aim the arms; null = not aiming. */
   aim?: number | null;
+  /** 0…1 leaning on a wall I walk into (hands on it). */
+  lean?: number;
+  /** 0…1 progress of climbing onto a ledge (0 = not climbing). */
+  climb?: number;
 }
 export interface Look { style: BodyStyle; body: number; hair?: HairStyle }
 export const DEFAULT_LOOK: Look = { style: 'soft', body: 0.25 };
@@ -68,6 +74,12 @@ export class Avatar {
   private emoteT = 0;
   private slamT = 0;
   private slamRight = true;
+  private punchT = 0;
+  private punchR = true;
+  private hurtT = 0;
+  private pairK: PairKind | null = null;
+  private pairT = 0;
+  private pairLen = 0;
   private emoteAge = 0;
   private bubble: THREE.Sprite | null = null;
   private bubbleT = 0;
@@ -206,6 +218,20 @@ export class Avatar {
   slam(right = true): void {
     this.slamT = 0.75;
     this.slamRight = right;
+  }
+  /** One-shot jab with the right or left fist (0.36 s). */
+  punch(right: boolean): void {
+    this.punchT = 0.36;
+    this.punchR = right;
+  }
+  /** Two-person animation with another avatar facing me (see game/social.ts). */
+  pair(k: PairKind): void {
+    this.pairK = k;
+    this.pairLen = this.pairT = PAIR_LEN[k];
+  }
+  /** Flinch: got hit or shoved. */
+  hurt(): void {
+    this.hurtT = 0.4;
   }
   /** World position of a bone by its index in `B` (call after `update`). */
   boneWorld(i: number, out = new THREE.Vector3()): THREE.Vector3 {
@@ -435,16 +461,116 @@ export class Avatar {
       if (u < 0.3) { tg[arm].set(2.3, 0, sg * 0.25); tg[fore].set(0.9, 0, 0); tg[B.spine].x = -0.08; tg[B.head].x = -0.1; }
       else { tg[arm].set(0.95, -sg * 0.1, sg * 0.15); tg[fore].set(0.35, 0, 0); tg[B.spine].x = 0.3; tg[B.chest].x = 0.12; tg[B.head].x = 0.2; }
     }
+    // ---- leaning on a wall: hands forward on it, chest a little in
+    const ln = s.lean ?? 0;
+    if (ln > 0.01 && !s.emote && !s.pose && (s.aim === undefined || s.aim === null)) {
+      tg[B.armL].set(L(tg[B.armL].x, 1.35, ln), 0.1 * ln, L(tg[B.armL].z, 0.18, ln));
+      tg[B.armR].set(L(tg[B.armR].x, 1.35, ln), -0.1 * ln, L(tg[B.armR].z, -0.18, ln));
+      tg[B.foreL].x = L(tg[B.foreL].x, 0.55, ln); tg[B.foreR].x = L(tg[B.foreR].x, 0.55, ln);
+      tg[B.spine].x = L(tg[B.spine].x, 0.18, ln); tg[B.head].x = L(tg[B.head].x, -0.1, ln);
+      tg[B.thighL].x = L(tg[B.thighL].x, -0.25, ln); tg[B.thighR].x = L(tg[B.thighR].x, 0.2, ln);
+      tg[B.shinR].x = L(tg[B.shinR].x, -0.3, ln);
+    }
+    // ---- climbing a ledge: hands up on the edge, then press down and swing a knee over
+    const cl = s.climb ?? 0;
+    if (cl > 0) {
+      const up = cl < 0.45;
+      tg[B.armL].set(up ? 2.7 : 0.6, 0, up ? 0.15 : -0.25); tg[B.armR].set(up ? 2.7 : 0.6, 0, up ? -0.15 : 0.25);
+      tg[B.foreL].x = tg[B.foreR].x = up ? 0.3 : 1.4;
+      tg[B.thighL].x = up ? 0.4 : 1.5; tg[B.shinL].x = up ? -0.6 : -1.9;
+      tg[B.thighR].x = up ? 0.1 : 0.7; tg[B.shinR].x = up ? -0.2 : -1.2;
+      tg[B.spine].x = 0.35; tg[B.head].x = -0.25;
+      hipDy = 0;
+    }
+    // ---- punch: wind up, snap the fist out with a chest twist, pull back
+    if (this.punchT > 0) {
+      this.punchT -= dt;
+      const u = 0.36 - this.punchT, sg = this.punchR ? 1 : -1;
+      const arm = this.punchR ? B.armR : B.armL, fore = this.punchR ? B.foreR : B.foreL;
+      const off = this.punchR ? B.armL : B.armR, offF = this.punchR ? B.foreL : B.foreR;
+      tg[off].set(1.0, sg * 0.2, -sg * 0.25); tg[offF].x = 1.9; // guard up
+      if (u < 0.07) { tg[arm].set(0.55, 0, sg * 0.35); tg[fore].x = 2.0; tg[B.chest].y = sg * 0.35; }
+      else if (u < 0.2) { tg[arm].set(1.6, -sg * 0.12, sg * 0.05); tg[fore].x = 0.05; tg[B.chest].y = -sg * 0.45; tg[B.spine].x = 0.12; }
+      else { tg[arm].set(1.1, 0, sg * 0.2); tg[fore].x = 1.5; tg[B.chest].y = -sg * 0.15; }
+      tg[B.head].x = -0.05;
+    }
+    if (this.hurtT > 0) {
+      this.hurtT -= dt;
+      const q = this.hurtT / 0.4;
+      tg[B.spine].x -= 0.3 * q; tg[B.head].x -= 0.4 * q; tg[B.chest].z += Math.sin(T * 30) * 0.08 * q;
+      tg[B.armL].z -= 0.5 * q; tg[B.armR].z += 0.5 * q;
+    }
+    // ---- carrying someone on the shoulders: hands up holding their shins
+    if (s.pose === 'carry') {
+      tg[B.armL].set(2.55, 0.25, -0.35); tg[B.armR].set(2.55, -0.25, 0.35);
+      tg[B.foreL].x = tg[B.foreR].x = 1.1;
+      tg[B.head].x = 0.12; tg[B.spine].x = 0.06;
+    }
+    // ---- sitting on someone's shoulders (over the sit pose): legs astride their neck, hands on their head
+    if (s.pose === 'ride') {
+      tg[B.thighL].set(1.25, 0, -0.5); tg[B.thighR].set(1.25, 0, 0.5);
+      tg[B.shinL].x = tg[B.shinR].x = -1.45;
+      tg[B.armL].set(0.9, 0.3, 0.1); tg[B.armR].set(0.9, -0.3, -0.1);
+      tg[B.foreL].x = tg[B.foreR].x = 1.0;
+      tg[B.head].y = Math.sin(T * 0.5) * 0.25;
+    }
+    // ---- two-person animations
+    if (this.pairK && this.pairT > 0) {
+      this.pairT -= dt;
+      const u = this.pairLen - this.pairT, e = Math.min(1, u * 5) * Math.min(1, this.pairT * 5);
+      switch (this.pairK) {
+        case 'five': { // raise, slap at 0.55 s, shake the hand out
+          const up = u < 0.55;
+          tg[B.armR].set(L(0, up ? 2.35 : 1.9, e), -0.15, L(abd, 0.25, e)); tg[B.foreR].x = up ? 0.25 : 0.05;
+          tg[B.chest].y = up ? 0.15 * e : -0.2 * e; tg[B.head].x = -0.15 * e;
+          break;
+        }
+        case 'hug': {
+          const sq = Math.sin(u * 5) * 0.05;
+          tg[B.armL].set(1.2 * e, 0.55 * e, 0.35 * e + sq); tg[B.armR].set(1.2 * e, -0.55 * e, -0.35 * e - sq);
+          tg[B.foreL].set(1.3 * e, 0, 0.3 * e); tg[B.foreR].set(1.3 * e, 0, -0.3 * e);
+          tg[B.spine].x = 0.1 * e; tg[B.head].set(0.1 * e, 0.35 * e, 0.1 * e);
+          break;
+        }
+        case 'shake': {
+          const pump = Math.sin(u * 14) * 0.18 * Math.min(1, Math.max(0, (u - 0.35) * 3)) * Math.min(1, this.pairT * 2);
+          tg[B.armR].set(0.85 * e + pump, -0.1, 0.12); tg[B.foreR].x = 0.55 * e - pump;
+          tg[B.head].x = 0.12 * e;
+          break;
+        }
+        case 'push': { // both palms snap forward
+          const k = u < 0.12 ? 0.3 : 1;
+          tg[B.armL].set(1.5 * k, 0.15, -0.05); tg[B.armR].set(1.5 * k, -0.15, 0.05);
+          tg[B.foreL].x = tg[B.foreR].x = u < 0.12 ? 1.6 : 0.1;
+          tg[B.spine].x = 0.18; tg[B.chest].x = 0.1;
+          break;
+        }
+      }
+      if (this.pairT <= 0) this.pairK = null;
+    }
+    // ---- flip: tuck into a ball
+    if (s.flip > 0) {
+      const tk = Math.sin(Math.min(1, s.flip / (Math.PI * 2)) * Math.PI); // 0 → 1 → 0 over the spin
+      const tkk = Math.min(1, tk * 1.6);
+      tg[B.thighL].set(L(0.95, 2.4, tkk), 0, -0.12); tg[B.thighR].set(L(0.25, 2.4, tkk), 0, 0.12);
+      tg[B.shinL].x = tg[B.shinR].x = L(-1.0, -2.3, tkk);
+      tg[B.armL].set(L(-0.4, 1.5, tkk), 0, L(-0.85, 0.25, tkk)); tg[B.armR].set(L(-0.4, 1.5, tkk), 0, L(0.85, -0.25, tkk));
+      tg[B.foreL].x = tg[B.foreR].x = L(0.5, 1.2, tkk);
+      tg[B.spine].x = L(-0.12, 0.5, tkk); tg[B.chest].x = 0.25 * tkk; tg[B.head].x = 0.35 * tkk;
+    }
     // ---- blend + apply
-    const k = Math.min(1, dt * (this.slamT > 0 ? 26 : 14));
+    const fast = this.slamT > 0 || this.punchT > 0 || s.flip > 0 || cl > 0;
+    const k = Math.min(1, dt * (fast ? 26 : 14));
     for (let i = 0; i < NB; i++) {
       const c = this.cur[i];
       c.lerp(tg[i], k);
       this.bones[i]?.rotation.set(c.x, c.y, c.z);
     }
     if (this.bones[0]) this.bones[0].position.y = L(this.bones[0].position.y, this.hipY + hipDy, k);
-    // flip around hip height
+    // flip around the body's centre (hips), not the feet: the old pivot at the soles looked like a cartwheel off a hinge
+    const cy = (this.hipY + 0.12) * this.body.scale.y;
     this.body.rotation.x = -s.flip;
+    this.body.position.set(0, cy - cy * Math.cos(s.flip), cy * Math.sin(s.flip));
     if (this.bubble && (this.bubbleT -= dt) <= 0) {
       this.root.remove(this.bubble);
       this.bubble.material.map?.dispose();

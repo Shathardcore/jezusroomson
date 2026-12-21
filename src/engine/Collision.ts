@@ -23,6 +23,11 @@ export class Collision {
   /** Max height difference the terrain lets you walk up (with groundFn). */
   terrainStep = 1.05;
   stepHeight = 0.35;
+  /**
+   * Moving / streamed solids (props, parked cars): call `fn(top)` for every solid that overlaps the
+   * circle (x, z, r). top = Infinity is a wall; a finite top can be jumped onto and stood on.
+   */
+  dyn?: (x: number, z: number, r: number, fn: (top: number) => void) => void;
 
   add(x0: number, z0: number, x1: number, z1: number, top = Infinity, id?: string): AABB {
     const b: AABB = { x0: Math.min(x0, x1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), z1: Math.max(z0, z1), top, id };
@@ -48,6 +53,11 @@ export class Collision {
     if (this.test?.(x, z, r, y)) return true;
     if (this.groundFn && this.groundFn(x, z, y) - y > this.terrainStep) return true;
     for (const b of this.boxes) if (this.hits(b, x, z, r) && b.top > y + this.stepHeight) return true;
+    if (this.dyn) {
+      let hit = false;
+      this.dyn(x, z, r, (top) => { if (top > y + this.stepHeight) hit = true; });
+      return hit;
+    }
     return false;
   }
   /** Highest walkable surface under the player (0 = floor). */
@@ -55,6 +65,7 @@ export class Collision {
     let g = this.groundFn ? this.groundFn(x, z, y) : 0;
     const r = this.radius * 0.6;
     for (const b of this.boxes) if (b.top !== Infinity && this.hits(b, x, z, r) && b.top <= y + this.stepHeight && b.top > g) g = b.top;
+    this.dyn?.(x, z, r, (top) => { if (top !== Infinity && top <= y + this.stepHeight && top > g) g = top; });
     return g;
   }
   /** Move with wall sliding. Returns the resolved position. */

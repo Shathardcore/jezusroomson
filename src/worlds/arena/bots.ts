@@ -78,6 +78,9 @@ export class Bot {
   private lastMove = new THREE.Vector3();
   respawnT = 0;
   shots = 0;
+  /** knockback (host) and the flinch lean (every client) */
+  private kv = new THREE.Vector3();
+  private flinch = 0;
   readonly aim = new THREE.Vector3();
   // view
   private replay = 0;
@@ -88,6 +91,7 @@ export class Bot {
     this.av = new Avatar(def.outfit, def.name);
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.55, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: def.team ? TEAM_C[def.team] : 0xffd24a, transparent: true, opacity: 0.75, toneMapped: false, depthWrite: false }));
     this.ring.position.y = 0.03;
+    this.ring.userData.noCorpse = true;
     this.av.root.add(this.ring);
   }
   get id(): string { return this.def.id; }
@@ -95,9 +99,15 @@ export class Bot {
 
   place(p: THREE.Vector3, yaw: number): void { this.pos.copy(p); this.tgtPos.copy(p); this.yaw = yaw; this.lastMove.copy(p); }
   give(w: WeaponId): void { this.w = w; this.mag = WEAPONS[w].mag; this.reload = 0; }
+  /** Pushed by a hit or a blast (host): slides with the level's collision. */
+  knock(dx: number, dz: number, k: number): void {
+    const l = Math.hypot(dx, dz) || 1;
+    this.kv.x += (dx / l) * k; this.kv.z += (dz / l) * k;
+  }
   damage(dmg: number, by: string, w: WeaponId, host: BotHost): void {
     if (!this.alive) return;
     this.hp -= dmg;
+    this.flinch = Math.min(0.35, this.flinch + dmg / 120);
     this.react = Math.min(this.react, 0.15);
     if (by && !this.tgt) this.tgt = by;
     if (this.hp <= 0) { this.hp = 0; this.alive = false; host.died(this, by, w); }
@@ -160,6 +170,12 @@ export class Bot {
       const gy = host.C.ground(nx, nz, this.pos.y);
       this.pos.y += (gy - this.pos.y) * Math.min(1, dt * 12);
     }
+    if (this.kv.lengthSq() > 0.01) {
+      const [kx, kz] = host.C.slide(this.pos.x, this.pos.z, this.pos.x + this.kv.x * dt, this.pos.z + this.kv.z * dt, this.pos.y);
+      this.pos.x = kx; this.pos.z = kz;
+      this.pos.y = Math.max(this.pos.y, host.C.ground(kx, kz, this.pos.y));
+      this.kv.multiplyScalar(Math.exp(-dt * 6));
+    }
     this.stuck += dt;
     if (this.stuck > 0.8) {
       if (this.pos.distanceTo(this.lastMove) < 0.4 && mv.lengthSq() > 0) this.detour = this.detour ? -this.detour : (Math.random() < 0.5 ? -1 : 1);
@@ -218,6 +234,7 @@ export class Bot {
   applySnap(a: (number | string)[]): void {
     const [, x, y, z, yaw, pitch, hp, alive, w, shots, ax, ay, az] = a as [string, number, number, number, number, number, number, number, WeaponId, number, number, number, number];
     const wasAlive = this.alive;
+    if (hp < this.hp && alive) this.flinch = Math.min(0.35, this.flinch + (this.hp - hp) / 120);
     this.tgtPos.set(x, y, z);
     if (!wasAlive && alive) this.pos.set(x, y, z);
     this.yaw = yaw; this.pitch = pitch; this.hp = hp; this.alive = !!alive;
@@ -239,7 +256,10 @@ export class Bot {
     const root = this.av.root;
     root.visible = this.alive;
     root.position.copy(this.pos);
-    root.rotation.y = this.yaw;
+    root.rotation.set(0, this.yaw, 0);
+    // flinch: a quick lean back when hit
+    this.flinch = Math.max(0, this.flinch - dt * 1.6);
+    if (this.flinch > 0) root.rotateX(this.flinch * 0.6);
     this.av.state.aim = this.alive ? this.pitch : null;
     this.av.update(dt);
     if (this.gunId !== this.w) {

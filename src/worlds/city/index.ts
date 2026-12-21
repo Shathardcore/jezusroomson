@@ -181,10 +181,63 @@ const factory: WorldFactory = (ctx) => {
   let nitroMax = 3;
   let driveDist = 0;
 
+  // ---- tactile streets: props and stopped cars are solid; low ones can be jumped / climbed onto
+  const PROP: Record<string, [number, number]> = { t: [0.24, Infinity], l: [0.15, Infinity], u: [0.5, 0.85], n: [0.45, 0.5], h: [0.2, 0.75], b: [0.3, 1.0], f: [0.5, 0.55] };
+  const ROOF: Record<VKind, number> = { sedan: 1.45, hatch: 1.5, taxi: 1.55, sport: 1.05, van: 2.1, pickup: 1.85, bus: 3.0 };
+  C.col.dyn = (x, z, r, fn) => {
+    for (const b of C.breakables) {
+      if (Math.abs(b.x - x) > 3 || Math.abs(b.z - z) > 3 || C.broken.has(b.key)) continue;
+      const [pr, top] = PROP[b.type];
+      const rr = pr * (b.type === 'f' ? b.s : 1) + r;
+      if ((b.x - x) ** 2 + (b.z - z) ** 2 < rr * rr) fn(b.type === 'f' ? top * Math.min(1.4, b.s) : top);
+    }
+    for (const c of fleet.cars) {
+      const v = c.v;
+      const dx = x - v.x, dz = z - v.z;
+      if (Math.abs(dx) > 6 || Math.abs(dz) > 6 || c === drive || Math.abs(v.speed) > 1.5) continue;
+      const sn = Math.sin(v.heading), cs = Math.cos(v.heading);
+      const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+      if (Math.abs(lx) < v.def.wid / 2 + r && Math.abs(lz) < v.def.len / 2 + r) fn(v.wrecked ? 1.1 : ROOF[v.kind]);
+    }
+  };
+  const punchDir = new THREE.Vector3();
+  const onPunch = (at: THREE.Vector3, dir: THREE.Vector3) => {
+    const o = punchDir.copy(at).addScaledVector(dir, -0.6);
+    const hit = propsRay(o, dir, 1.4);
+    if (hit) { hit.hit(18); ctx.sfx('thud'); }
+  };
+
+  /** Nearest breakable thing along a ray: props, dogs, cars (guns and fists). */
+  const propsRay = (o: THREE.Vector3, dir: THREE.Vector3, max: number): { d: number; hit: (dmg: number) => void } | null => {
+    let best: { d: number; hit: (dmg: number) => void } | null = destruct.ray(o, dir, max);
+    const dog = missions.ray(o, dir, best ? best.d : max);
+    if (dog) best = dog;
+    for (const c of fleet.cars) {
+      if (c === drive) continue;
+      const dx = c.v.x - o.x, dz = c.v.z - o.z;
+      if (dx * dx + dz * dz > (max + 6) ** 2) continue;
+      // ray vs the car's box in its local frame
+      const s = Math.sin(c.v.heading), co = Math.cos(c.v.heading);
+      const lx = -dx * co + dz * s, lz = -dx * s - dz * co, ldx = dir.x * co - dir.z * s, ldz = dir.x * s + dir.z * co;
+      const hw = c.v.def.wid / 2, hl = c.v.def.len / 2;
+      let t0 = 0, t1 = best ? best.d : max;
+      for (const [p0, dd, lim] of [[lx, ldx, hw], [lz, ldz, hl]] as const) {
+        if (Math.abs(dd) < 1e-6) { if (Math.abs(p0) > lim) { t1 = -1; break; } continue; }
+        let a = (-lim - p0) / dd, b = (lim - p0) / dd;
+        if (a > b) [a, b] = [b, a];
+        t0 = Math.max(t0, a); t1 = Math.min(t1, b);
+      }
+      const hy = o.y + dir.y * t0;
+      if (t1 > t0 && t0 > 0 && hy < 1.9 && hy > 0) best = { d: t0, hit: (dmg) => { fleet.damage(c, dmg * 0.35, null); if (c.driver && c.role === 'ai' && Math.random() < 0.5) { c.cruise *= 1.6; } } };
+    }
+    return best;
+  };
+
   // ---- guns (open world: only players who have a gun out can hurt each other)
   const gunTargets: GunTarget[] = [];
   const guns = new Gunplay(ctx, {
     fxRoot: C.root,
+    env: C.col,
     wallDist: (o, dir, max) => {
       for (let s = 0.3; s < max; s += 0.3) {
         const x = o.x + dir.x * s, y = o.y + dir.y * s, z = o.z + dir.z * s;
@@ -198,30 +251,7 @@ const factory: WorldFactory = (ctx) => {
       for (const r of net.others('city')) if (r.gear && !r.mount) gunTargets.push({ id: r.id, pos: r.root.position });
       return gunTargets;
     },
-    props: (o, dir, max) => {
-      let best: { d: number; hit: (dmg: number) => void } | null = destruct.ray(o, dir, max);
-      const dog = missions.ray(o, dir, best ? best.d : max);
-      if (dog) best = dog;
-      for (const c of fleet.cars) {
-        if (c === drive) continue;
-        const dx = c.v.x - o.x, dz = c.v.z - o.z;
-        if (dx * dx + dz * dz > (max + 6) ** 2) continue;
-        // ray vs the car's box in its local frame
-        const s = Math.sin(c.v.heading), co = Math.cos(c.v.heading);
-        const lx = -dx * co + dz * s, lz = -dx * s - dz * co, ldx = dir.x * co - dir.z * s, ldz = dir.x * s + dir.z * co;
-        const hw = c.v.def.wid / 2, hl = c.v.def.len / 2;
-        let t0 = 0, t1 = best ? best.d : max;
-        for (const [p0, dd, lim] of [[lx, ldx, hw], [lz, ldz, hl]] as const) {
-          if (Math.abs(dd) < 1e-6) { if (Math.abs(p0) > lim) { t1 = -1; break; } continue; }
-          let a = (-lim - p0) / dd, b = (lim - p0) / dd;
-          if (a > b) [a, b] = [b, a];
-          t0 = Math.max(t0, a); t1 = Math.min(t1, b);
-        }
-        const hy = o.y + dir.y * t0;
-        if (t1 > t0 && t0 > 0 && hy < 1.9 && hy > 0) best = { d: t0, hit: (dmg) => { fleet.damage(c, dmg * 0.35, null); if (c.driver && c.role === 'ai' && Math.random() < 0.5) { c.cruise *= 1.6; } } };
-      }
-      return best;
-    },
+    props: (o, dir, max) => propsRay(o, dir, max),
     blast: (p) => {
       for (const c of fleet.cars) { const d = Math.hypot(c.v.x - p.x, c.v.z - p.z); if (d < 5) { fleet.damage(c, (5 - d) * 14, null); c.v.vx += (c.v.x - p.x) * 2; c.v.vz += (c.v.z - p.z) * 2; c.v.stun = 0.8; } }
       for (let i = 0; i < 6; i++) { const r = destruct.ray(p.clone().add(new THREE.Vector3(Math.cos(i) * 4, 0, Math.sin(i) * 4)), new THREE.Vector3(-Math.cos(i), 0, -Math.sin(i)), 4); r?.hit(99); }
@@ -278,7 +308,7 @@ const factory: WorldFactory = (ctx) => {
     const s = Math.sin(h), c = Math.cos(h);
     for (const side of [-1, 1]) for (const along of [0, 1.5, -1.5]) {
       const ex = x + c * (wid / 2 + 0.9) * side + s * along, ez = z - s * (wid / 2 + 0.9) * side + c * along;
-      if (!cityHit(ex, ez, 0.4)) return [ex, ez];
+      if (!cityHit(ex, ez, 0.4) && !C.col.blocked(ex, ez, 0)) return [ex, ez];
     }
     return [x + s * 4, z + c * 4];
   };
@@ -797,6 +827,7 @@ const factory: WorldFactory = (ctx) => {
     id: 'city',
     root: C.root,
     collision: C.col,
+    onPunch,
     spawn: { x: 0, z: -1.5, yaw: Math.PI },
     env: { background: DAY.bg, fog: { color: DAY.fog, density: 0.012 }, envIntensity: 0.6, grade: 'city' },
     interactables: [vehicleIt, ...missions.interactables, ...church.interactables, ...plane.interactables, ...races.interactables, ...shops.interactables],

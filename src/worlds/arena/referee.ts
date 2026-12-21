@@ -89,7 +89,7 @@ export class Referee {
   }
 
   /** Hits sent by a person (`gun.hit`), already parsed. */
-  hits(from: string, list: [string, number, WeaponId, number][]): void {
+  hits(from: string, list: [string, number, WeaponId, number, ...number[]][]): void {
     if (!this.person(from) || this.h.truce()) return;
     for (const [id, dmg, w] of list) this.hurt(id, from, w, dmg);
   }
