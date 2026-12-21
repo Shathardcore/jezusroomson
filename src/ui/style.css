@@ -752,3 +752,12 @@ body.touch .gh-ammo { bottom: 200px; }
 .ng-badge { position: fixed; left: 16px; top: 14px; z-index: 26; padding: 6px 10px 6px 14px; border-radius: 10px; background: var(--hud); border: 1px solid rgba(255,90,140,.3); box-shadow: var(--hud-shadow); backdrop-filter: blur(12px); font: 700 11px 'Bricolage Grotesque', system-ui, sans-serif; letter-spacing: .34em; color: #ffc2d6; pointer-events: none; }
 body:has(.ng-badge:not([hidden])) #net { top: 52px; }
 .guest-card { max-width: 440px; } .guest-card p { line-height: 1.45; }
+
+/* offers: questions from other players (interactions, invites) */
+.toast.offer { flex-wrap: wrap; padding-bottom: 12px; }
+.toast.offer::before { background: #ffd25a; }
+.toast.offer .of-keys { display: flex; gap: 8px; margin-top: 7px; }
+.toast.offer .of-keys button { all: unset; cursor: pointer; padding: 3px 9px 3px 4px; border-radius: 9px; background: rgba(255,255,255,.08); font-size: 13px; }
+.toast.offer .of-keys button:hover { background: rgba(255,255,255,.16); }
+.toast.offer .of-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: #ffd25a; transform-origin: left; animation: ofbar linear forwards; }
+@keyframes ofbar { from { transform: scaleX(1); } to { transform: scaleX(0); } }

@@ -242,6 +242,8 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
   others(world: string): { id: string; root: THREE.Object3D; mount: string; pitch: number; gear: string; avatar: Avatar }[] {
     return [...this.remotes.values()].filter((r) => r.world === world && r.buf.length).map((r) => ({ id: r.info.id, root: r.avatar.root, mount: r.mount, pitch: r.pitch, gear: r.gear, avatar: r.avatar }));
   }
+  /** Core hook before the world placer (players riding on shoulders); true = placed. */
+  prePlace: ((mount: string, root: THREE.Object3D) => boolean) | null = null;
   /** World hook that places remote avatars after interpolation (passenger seats, vehicle tilt). */
   placer: ((id: string, mount: string, root: THREE.Object3D, pitch: number) => void) | null = null;
   setPlacer(fn: ((id: string, mount: string, root: THREE.Object3D, pitch: number) => void) | null): void {
@@ -325,7 +327,7 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
       st.air = !!b.p[7];
       st.flip = b.p[8];
       st.aim = r.gear && !r.mount ? r.pitch : null;
-      this.placer?.(r.info.id, r.mount, root, r.pitch);
+      if (!this.prePlace?.(r.mount, root)) this.placer?.(r.info.id, r.mount, root, r.pitch);
       r.avatar.update(dt);
       // don't render a head right inside the camera
       if (camPos && Math.hypot(root.position.x - camPos.x, root.position.z - camPos.z) < 0.7 && Math.abs(root.position.y + 1.6 - camPos.y) < 0.6) root.visible = false;

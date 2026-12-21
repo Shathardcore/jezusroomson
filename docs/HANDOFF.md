@@ -165,8 +165,11 @@ Blocks in dependency order (⇒ = needs the block before it). The user playtests
   weapons thread + a stagger). Game `pollPunch`: LMB/RT with empty hands on foot (LMB still means "use" when something is in focus) → net event
   `pl.p`; each victim checks reach/cone itself and gets shoved; `World.onPunch(at, dir)` (city: `propsRay` → small props break, dogs/cars take 18).
   Flip: pivot at the hips (`Avatar` moves `body.position`), tuck pose, eased spin 0.7 s. Room/other worlds: add `top` to furniture boxes when the user finds spots.
-- **B2 Player interactions** ⇒ B1: walk up to a player + E → small radial: high five, hug, handshake, carry on shoulders,
-  push/punch, dance together. Two-person poses synced by one net event (`pi.*`), the other side accepts by pressing E too.
+- **B2 Player interactions** — DONE 2026-12-21: `game/social.ts`. Look at a player within 1.9 m → E («{name}: взаимодействие») → status menu 1–6
+  (five, hug, shake, ride on shoulders, dance together, push). Asks go as `pi.ask`; the other side gets `Hud.offer()` (generic card with countdown,
+  Y/N = new rebindable binds `yes`/`no`, buttons clickable) → `pi.go` → both avatars play `Avatar.pair(kind)` (or dance) and both players step to
+  a fixed gap facing each other, frozen for the length. Ride: mount `sh:<carrierId>`, `NetSession.prePlace` seats remote riders, poses `ride`/`carry`,
+  Space gets off, a push or the carrier mounting a car drops you. Push: `pi.push`, no answer needed. `Hud.offer` is meant for B3 invites too.
 - **B3 Events + invites** (`game/events.ts`, HUD invite card, roster): any MP activity declares an event
   `{id, world, start point, intro}`; the starter invites one online player or everyone; accepting teleports to the start
   (goTo world + spot); host fixes `at` = start time after the shared intro so everyone starts in the same frame.

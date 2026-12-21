@@ -24,12 +24,14 @@ import { Keeper, setKeeper } from './keeper';
 import { fmtTok } from './economy';
 import { Wallet } from './wallet';
 import { Pets, type PetOwner } from './pet';
+import { Social } from './social';
 
 export class Game {
   readonly player: Player;
   private readonly keeper: Keeper;
   readonly ctx: WorldContext;
   readonly pets: Pets;
+  readonly social: Social;
   private myPet = Save.get('pet', '');
   world: World | null = null;
   private minigame: Minigame | null = null;
@@ -93,6 +95,8 @@ export class Game {
       lastBal = Wallet.bal;
       this.hud.coins(fmtTok(Wallet.bal), this.coinsPinned(), d < 0 ? d : 0);
     });
+    this.social = new Social(net, this.player, hud, input, () => this.world?.id ?? null);
+    net.prePlace = (m, root) => this.social.place(m, root);
     input.on('action', (a) => this.onAction(a));
     // other players are solid: I can't walk through them (each side pushes itself out)
     const self = this;
@@ -184,6 +188,7 @@ export class Game {
     if (!this.running || this.overlay) return;
     Audio.unlock();
     if (this.minigame?.action(a)) return;
+    if (this.social.action(a)) return;
     switch (a) {
       case 'use': this.use(); break;
       case 'jump': this.player.jump(); break;
@@ -251,7 +256,7 @@ export class Game {
       }
       if (score < bs) { bs = score; best = it; }
     }
-    return best;
+    return best ?? this.social.focus();
   }
 
   private punchHeld = false;
@@ -290,6 +295,7 @@ export class Game {
     const kp = this.keeper.active(this.world, !!this.minigame || this.overlay);
     this.pollPunch(kp);
     if (!this.world.customControl) this.player.update(dt);
+    this.social.update(dt);
     if (kp) this.keeper.update(dt);
     this.world.update?.(dt, time);
     this.minigame?.update?.(dt);
