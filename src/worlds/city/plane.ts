@@ -10,7 +10,7 @@ import { box, cyl, mat } from '@/engine/build';
 import type { Interactable, WorldContext } from '@/game/types';
 import { t } from '@/i18n';
 import type { CityFx } from './fx';
-import { bld, cityGround, cityHitY, type Bld } from './gen';
+import { bld, cityGround, cityHitY, clearRoof, type Bld } from './gen';
 import type { WebSwing } from './web';
 
 export const PLANE_SEATS = [new THREE.Vector3(0, 0.55, 0.15), new THREE.Vector3(0, 0.6, 1.15)];
@@ -49,24 +49,31 @@ export function buildPlane(color = COLOR): PlaneMesh {
   return { root, prop };
 }
 
-/** Roof the airfield sits on: a mid-height wide building near the plaza (deterministic). */
+/** Where the airfield should be (south-west of the plaza, out of the busy centre). */
+const AIR_AT: [number, number] = [-45, -80];
+let airB: Bld | null = null;
+/** Roof the airfield sits on: a mid-height wide building near AIR_AT (deterministic). */
 export function airfield(): { b: Bld; pad: THREE.Vector3; door: THREE.Vector3; doorN: THREE.Vector3 } {
-  let best: Bld | null = null, bs = Infinity;
-  for (let cx = -3; cx <= 3; cx++) for (let cz = -3; cz <= 2; cz++) {
+  let best: Bld | null = airB, bs = Infinity;
+  if (!best) for (let cx = -5; cx <= 1; cx++) for (let cz = -6; cz <= 0; cz++) {
     const b = bld(cx, cz);
     if (!b || b.h < 14 || b.h > 30 || b.w < 13 || b.d < 13) continue;
-    const d = Math.hypot(b.x0 + b.w / 2, b.z0 + b.d / 2 + 15);
+    const d = Math.hypot(b.x0 + b.w / 2 - AIR_AT[0], b.z0 + b.d / 2 - AIR_AT[1]);
     if (d < bs) { bs = d; best = b; }
   }
+  airB = best;
   const b = best ?? { x0: 36, z0: 36, w: 14, d: 14, h: 20, c: 0 };
   const pad = new THREE.Vector3(b.x0 + b.w / 2, b.h, b.z0 + b.d / 2);
-  // the lift door on the face closest to the plaza
+  // the lift door on the face closest to a road
   const cx = b.x0 + b.w / 2, cz = b.z0 + b.d / 2;
-  const faces: [number, number, number, number][] = [[b.x0, cz, -1, 0], [b.x0 + b.w, cz, 1, 0], [cx, b.z0, 0, -1], [cx, b.z0 + b.d, 0, 1]];
-  faces.sort((a, c) => Math.hypot(a[0], a[1] + 15) - Math.hypot(c[0], c[1] + 15));
+  const ox = Math.floor(b.x0 / 30) * 30, oz = Math.floor(b.z0 / 30) * 30;
+  const faces: [number, number, number, number, number][] = [[b.x0, cz, -1, 0, b.x0 - ox], [b.x0 + b.w, cz, 1, 0, ox + 30 - b.x0 - b.w], [cx, b.z0, 0, -1, b.z0 - oz], [cx, b.z0 + b.d, 0, 1, oz + 30 - b.z0 - b.d]];
+  faces.sort((a, c) => a[4] - c[4]);
   const f = faces[0];
   return { b, pad, door: new THREE.Vector3(f[0] + f[2] * 0.6, 0, f[1] + f[3] * 0.6), doorN: new THREE.Vector3(f[2], 0, f[3]) };
 }
+
+{ const a = airfield().b; clearRoof(Math.floor(a.x0 / 30), Math.floor(a.z0 / 30)); }
 
 export class PlaneCtl {
   readonly mesh: PlaneMesh;

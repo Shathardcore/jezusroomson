@@ -38,6 +38,45 @@ function stoneTex(base: string, dark: string, seed: number) {
   return t;
 }
 
+function shingleTex() {
+  const c = cnv(128, 128), x = c.getContext('2d')!;
+  x.fillStyle = '#3a3646'; x.fillRect(0, 0, 128, 128);
+  for (let r = 0; r < 8; r++) for (let k = -1; k < 9; k++) {
+    const cx = k * 16 + (r % 2) * 8, cy = r * 16;
+    x.fillStyle = (r + k) % 3 ? '#4a4558' : '#433f52';
+    x.beginPath(); x.moveTo(cx - 8, cy); x.lineTo(cx + 8, cy); x.lineTo(cx + 8, cy + 10); x.quadraticCurveTo(cx, cy + 20, cx - 8, cy + 10); x.closePath(); x.fill();
+    x.strokeStyle = 'rgba(10,8,16,.6)'; x.lineWidth = 1.5; x.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(6, 10);
+  return t;
+}
+/** The nave vault: deep blue paint with gold stars and gilded rib lines (a painted gothic ceiling). */
+function vaultTex() {
+  const c = cnv(512, 512), x = c.getContext('2d')!;
+  const g = x.createRadialGradient(256, 256, 40, 256, 256, 360);
+  g.addColorStop(0, '#2a2a6a'); g.addColorStop(1, '#14143a');
+  x.fillStyle = g; x.fillRect(0, 0, 512, 512);
+  let s = 5; const R = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+  for (let i = 0; i < 140; i++) {
+    const px = R() * 512, py = R() * 512, r = 3 + R() * 4;
+    x.fillStyle = '#e8c060';
+    x.beginPath();
+    for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2 - Math.PI / 2, rr = k % 2 ? r * 0.45 : r; x.lineTo(px + Math.cos(a) * rr, py + Math.sin(a) * rr); }
+    x.closePath(); x.fill();
+  }
+  x.strokeStyle = '#c9a24a'; x.lineWidth = 6;
+  x.beginPath(); x.moveTo(0, 0); x.lineTo(512, 512); x.moveTo(512, 0); x.lineTo(0, 512); x.stroke();
+  x.lineWidth = 10; x.strokeRect(5, 5, 502, 502);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(4, 1);
+  return t;
+}
+
 function glassTex(round: boolean) {
   const c = cnv(128, 256), x = c.getContext('2d')!;
   const P = ['#b0203a', '#2a3fb0', '#d9a020', '#1f8a55', '#7a2ab0', '#2a8ad0'];
@@ -69,6 +108,13 @@ export function buildChurch() {
   const stoneM = new THREE.MeshStandardMaterial({ map: stoneTex('#8a8494', 'rgba(30,24,38,.7)', 11), roughness: 0.93 });
   const roofM = new THREE.MeshStandardMaterial({ map: stoneTex('#44404f', 'rgba(10,8,14,.8)', 23), roughness: 0.8, metalness: 0.1 });
   const darkM = new THREE.MeshStandardMaterial({ color: 0x0c0a12, roughness: 1 });
+  // columns: bricks along a 15 m shaft need their own repeat (they were stretched into stripes)
+  const colT = stoneTex('#8a8494', 'rgba(30,24,38,.7)', 17); colT.repeat.set(1, 4);
+  const colM = new THREE.MeshStandardMaterial({ map: colT, roughness: 0.9 });
+  // arches, ribs and spire pinnacles: dressed stone without brick lines (a brick map smeared over a torus)
+  const dressedM = new THREE.MeshStandardMaterial({ color: 0x9a94a6, roughness: 0.85 });
+  // spires: slate shingles in rows, repeated round the cone
+  const spireM = new THREE.MeshStandardMaterial({ map: shingleTex(), roughness: 0.75, metalness: 0.1 });
   const goldM = new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.85, roughness: 0.3 });
   const uvBox = (g: THREE.BoxGeometry, w: number, h: number, d: number, s: number) => {
     const uv = g.attributes.uv;
@@ -102,7 +148,8 @@ export function buildChurch() {
   const tri = (x: number, z0: number, z1: number, y0: number, y1: number) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([x, y0, z0, x, y0, z1, x, y1, (z0 + z1) / 2], 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 1, 1.6], 2));
+    // world-scaled UVs (4 m per tile, like every wall), so the bricks match the wall under the gable
+    g.setAttribute('uv', new THREE.Float32BufferAttribute([z0 / 4, y0 / 4, z1 / 4, y0 / 4, (z0 + z1) / 8, y1 / 4], 2));
     g.computeVertexNormals();
     const m = stoneM.clone(); m.side = THREE.DoubleSide;
     G.add(new THREE.Mesh(g, m));
@@ -113,7 +160,7 @@ export function buildChurch() {
   sb(11.8, 0.4, rl, 17.6, WALLH + 3.6, 13.2, roofM).rotation.x = -ra;
   sb(11.8, 0.4, rl, 17.6, WALLH + 3.6, 18.8, roofM).rotation.x = ra;
   sb(11.9, 0.3, 0.35, 17.6, WALLH + 7.2, 16, goldM, true);
-  cone(0.9, 13, 8, roofM, 18.5, WALLH + 13, 16);
+  cone(0.9, 13, 8, spireM, 18.5, WALLH + 13, 16);
   sb(1.6, 2.4, 1.6, 18.5, WALLH + 6.8, 16);
   // towers with openwork spires
   for (const z of [10.8, 21.2]) {
@@ -126,35 +173,35 @@ export function buildChurch() {
       }
     }
     sb(4.6, 0.6, 5, 10, TOWH + 0.3, z, goldM, true);
-    cone(2.4, 27, 8, roofM, 10, TOWH + 13.5, z, 6);
+    cone(2.4, 27, 8, spireM, 10, TOWH + 13.5, z, 6);
     for (let h = 2; h < 25; h += 3) {
       const rr = 2.4 * (1 - h / 27);
       for (let e = 0; e < 8; e++) {
         const a = (e / 8) * Math.PI * 2 + Math.PI / 8;
-        const c = cone(0.16, 0.7, 4, roofM, 10 + Math.cos(a) * rr, TOWH + h, z + Math.sin(a) * rr);
+        const c = cone(0.16, 0.7, 4, dressedM, 10 + Math.cos(a) * rr, TOWH + h, z + Math.sin(a) * rr);
         c.rotation.z = -Math.cos(a) * 0.6; c.rotation.x = Math.sin(a) * 0.6; c.castShadow = false;
       }
     }
     cone(0.25, 2.4, 6, goldM, 10, TOWH + 28, z);
     const fc = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1), goldM); fc.position.set(10, TOWH + 28.6, z); G.add(fc);
     for (const [ox, oz] of [[-1.9, -2.1], [1.9, -2.1], [-1.9, 2.1], [1.9, 2.1]]) {
-      cone(0.45, 6, 4, roofM, 10 + ox, TOWH + 3.2, z + oz);
-      cone(0.3, 3.2, 4, roofM, 10 + ox, TOWH - 9, z + oz * 1.08);
+      cone(0.45, 6, 4, spireM, 10 + ox, TOWH + 3.2, z + oz);
+      cone(0.3, 3.2, 4, dressedM, 10 + ox, TOWH - 9, z + oz * 1.08);
     }
   }
   // flying buttresses
   for (const x of [13.55, 16.85, 20.15]) for (const [z, s] of [[9.4, 1], [22.6, -1]]) {
     sb(0.9, 11, 2, x, 5.5, z);
-    cone(0.5, 3.4, 4, roofM, x, 12.7, z);
+    cone(0.5, 3.4, 4, dressedM, x, 12.7, z);
     sb(0.5, 0.5, 2.6, x, 12.4, z + s * 1.25, stoneM, true).rotation.x = s * 0.55;
     sb(0.4, 0.4, 2.3, x, 9.9, z + s * 1.15, stoneM, true).rotation.x = s * 0.75;
   }
-  for (const x of [13.55, 16.85, 20.15, 22.6]) for (const z of [10.4, 21.6]) cone(0.35, 2.6, 4, roofM, x, WALLH + 1.3, z);
+  for (const x of [13.55, 16.85, 20.15, 22.6]) for (const z of [10.4, 21.6]) cone(0.35, 2.6, 4, dressedM, x, WALLH + 1.3, z);
   // portal: three receding arches, open doors
   for (let ar = 0; ar < 3; ar++) {
-    const t = new THREE.Mesh(new THREE.TorusGeometry(1.6 + ar * 0.35, 0.13, 6, 18, Math.PI), stoneM);
+    const t = new THREE.Mesh(new THREE.TorusGeometry(1.6 + ar * 0.35, 0.13, 6, 18, Math.PI), dressedM);
     t.position.set(7.9 - ar * 0.18, 6.4, 16); t.rotation.y = Math.PI / 2; G.add(t);
-    for (const s of [-1, 1]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 6.4, 8), stoneM); c.position.set(7.9 - ar * 0.18, 3.2, 16 + s * (1.6 + ar * 0.35)); G.add(c); }
+    for (const s of [-1, 1]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 6.4, 8), dressedM); c.position.set(7.9 - ar * 0.18, 3.2, 16 + s * (1.6 + ar * 0.35)); G.add(c); }
   }
   const woodM = new THREE.MeshStandardMaterial({ color: 0x3a2418, roughness: 0.8 });
   for (const s of [-1, 1]) {
@@ -164,9 +211,11 @@ export function buildChurch() {
     g.add(d); G.add(g);
   }
   // stained glass (lit from inside at night via emissive)
-  const glassM = new THREE.MeshStandardMaterial({ map: glassTex(false), transparent: true, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: glassTex(false), emissiveIntensity: 0.35, roughness: 0.2 });
+  // stained glass is opaque leaded glass: alpha only cuts the arch shape (transparent panes over a wall read as ghosts)
+  const gT = glassTex(false);
+  const glassM = new THREE.MeshStandardMaterial({ map: gT, alphaTest: 0.5, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: gT, emissiveIntensity: 0.35, roughness: 0.2 });
   const roseT = glassTex(true);
-  const roseM = new THREE.MeshStandardMaterial({ map: roseT, emissiveMap: roseT, emissive: 0xffffff, emissiveIntensity: 0.45, transparent: true, side: THREE.DoubleSide, roughness: 0.2 });
+  const roseM = new THREE.MeshStandardMaterial({ map: roseT, emissiveMap: roseT, emissive: 0xffffff, emissiveIntensity: 0.45, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.2 });
   const gp = (w: number, h: number, x: number, y: number, z: number, ry: number, m: THREE.Material = glassM) => {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.position.set(x, y, z); p.rotation.y = ry; G.add(p); return p;
   };
@@ -179,16 +228,16 @@ export function buildChurch() {
   const ft = new THREE.CanvasTexture(fc); ft.colorSpace = THREE.SRGBColorSpace; ft.wrapS = ft.wrapT = THREE.RepeatWrapping; ft.repeat.set(4, 3);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(14.6, 10.6), new THREE.MeshStandardMaterial({ map: ft, roughness: 0.35, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   floor.rotation.x = -Math.PI / 2; floor.position.set(15.9, 0.08, 16); floor.receiveShadow = true; G.add(floor);
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(14, 10.2), new THREE.MeshStandardMaterial({ color: 0x1a1620, roughness: 1, side: THREE.DoubleSide }));
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(14, 10.2), new THREE.MeshStandardMaterial({ map: vaultTex(), roughness: 0.8, side: THREE.DoubleSide, emissive: 0x20204a, emissiveIntensity: 0.4 }));
   ceil.rotation.x = Math.PI / 2; ceil.position.set(15.9, WALLH - 0.05, 16); G.add(ceil);
   for (const x of [14.25, 16.85, 19.45]) {
     for (const z of [12.4, 19.6]) {
-      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, WALLH, 12), stoneM); c.position.set(x, WALLH / 2, z); c.castShadow = true; G.add(c);
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, WALLH, 12), colM); c.position.set(x, WALLH / 2, z); c.castShadow = true; G.add(c);
       sb(0.9, 0.4, 0.9, x, 10.6, z); sb(0.95, 0.3, 0.95, x, 0.15, z);
     }
-    const rib = new THREE.Mesh(new THREE.TorusGeometry(3.6, 0.14, 6, 24, Math.PI), stoneM); rib.position.set(x, 10.8, 16); rib.rotation.y = Math.PI / 2; G.add(rib);
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(3.6, 0.14, 6, 24, Math.PI), dressedM); rib.position.set(x, 10.8, 16); rib.rotation.y = Math.PI / 2; G.add(rib);
   }
-  for (const z of [12.4, 19.6]) { const r = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.3, 0.3), stoneM); r.position.set(17, 10.75, z); G.add(r); }
+  for (const z of [12.4, 19.6]) { const r = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.3, 0.3), dressedM); r.position.set(17, 10.75, z); G.add(r); }
   const flameM = new THREE.MeshBasicMaterial({ color: 0xffb050, toneMapped: false }), waxM = new THREE.MeshStandardMaterial({ color: 0xece2c8, roughness: 0.6 });
   const flames: THREE.Mesh[] = [];
   const candle = (x: number, y: number, z: number) => {

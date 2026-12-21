@@ -9,11 +9,11 @@
  */
 import * as THREE from 'three';
 import { canvasTex, mat, rng, woodPlanks } from '@/engine/build';
-import { CELL, HILLS, hillsOf, kitAdd, kitRemove, setZoneParts, terrainH, zone, type KPart } from './gen';
+import { CELL, HILLS, hillsOf, kitAdd, kitRemove, LAKE_R, lakeH, setZoneParts, terrainH, zone, type KPart } from './gen';
 import type { CityFx } from './fx';
 import type { Vehicle } from './vehicles';
 
-export type PieceType = 'ramp' | 'kicker' | 'bridge' | 'overpass' | 'barrier' | 'tires' | 'banner' | 'boost' | 'cones' | 'quarter' | 'ledge' | 'rail' | 'arch' | 'rock' | 'gwall';
+export type PieceType = 'ramp' | 'kicker' | 'bridge' | 'overpass' | 'barrier' | 'tires' | 'banner' | 'billboard' | 'boost' | 'cones' | 'quarter' | 'ledge' | 'rail' | 'arch' | 'rock' | 'gwall';
 export interface Piece { t: PieceType; x: number; z: number; r: number; /** banner text */ s?: string }
 
 /** Footprint (local width × length) and editor colour of every piece; length runs along local +z (ramps rise that way). */
@@ -25,6 +25,7 @@ export const FOOT: Record<PieceType, { w: number; l: number; col: string }> = {
   barrier: { w: 0.7, l: 4, col: '#ff5a4a' },
   tires: { w: 1.4, l: 1.4, col: '#30323a' },
   banner: { w: 10.8, l: 0.6, col: '#ff5ad0' },
+  billboard: { w: 8, l: 1.2, col: '#ffd24a' },
   boost: { w: 3.2, l: 4, col: '#4ae0ff' },
   cones: { w: 3, l: 0.6, col: '#ff9a2a' },
   quarter: { w: 6, l: 3.2, col: '#b8b6b0' },
@@ -35,7 +36,10 @@ export const FOOT: Record<PieceType, { w: number; l: number; col: string }> = {
   gwall: { w: 0.3, l: 9, col: '#b46bff' },
 };
 /** Pieces the race-track editor offers (order = palette). */
-export const TRACK_KIT: PieceType[] = ['ramp', 'kicker', 'bridge', 'barrier', 'banner', 'tires', 'boost', 'cones'];
+export const TRACK_KIT: PieceType[] = ['ramp', 'kicker', 'bridge', 'barrier', 'billboard', 'banner', 'tires', 'boost', 'cones'];
+/** Billboard panel: bottom / top above its base. Only a car in the air reaches it; it breaks only at BB_SPEED or more. */
+export const BB = { y0: 3.6, y1: 7.0, hw: 3.8 };
+export const BB_SPEED = 19;
 
 // ---------------- colliders ----------------
 type L = [number, number, number, number, number, number, number, number?]; // local x, z, hw, hd, y0, h0, h1, deck slope
@@ -57,6 +61,7 @@ function localParts(p: Piece): L[] {
     case 'barrier': return [[0, 0, 0.32, 2, 0, 0.9, 0.9]];
     case 'tires': return [[0, 0, 0.65, 0.65, 0, 0.95, 0.95]];
     case 'banner': return [[-5.2, 0, 0.15, 0.15, 0, 4.4, 4.4], [5.2, 0, 0.15, 0.15, 0, 4.4, 4.4]];
+    case 'billboard': return [[-2.9, 0.3, 0.2, 0.2, 0, BB.y1 + 0.6, BB.y1 + 0.6], [2.9, 0.3, 0.2, 0.2, 0, BB.y1 + 0.6, BB.y1 + 0.6]];
     case 'quarter': return [[0, 0, 3, 1.6, 0, 0, 2.1], [0, 1.75, 3, 0.15, 0, 2.3, 2.3]];
     case 'ledge': return [[0, 0, 1.5, 0.5, 0, 0.5, 0.5]];
     case 'rail': return [[0, 0, 0.1, 2.5, 0, 0.6, 0.6]];
@@ -156,6 +161,52 @@ function bannerMat(text: string): THREE.MeshStandardMaterial {
   }
   return mat(0xffffff, { map: t, side: THREE.FrontSide, roughness: 0.9, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.35 }, false);
 }
+let frm: THREE.MeshStandardMaterial | null = null;
+const frameM = () => (frm ??= mat(0x2a2632, { metalness: 0.5, roughness: 0.5 }));
+const BB_THEMES: [string, string, string][] = [['#ff4ad0', '#2a0f3e', '#ffe8ff'], ['#4ae0ff', '#0e1e3a', '#e8fbff'], ['#ffd24a', '#3a1a0a', '#fff4d0'], ['#7aff5a', '#0f2a14', '#eaffe4']];
+const bbTex = new Map<string, THREE.MeshStandardMaterial>();
+/** A billboard ad: big neon slogan on a gradient, a frame of bulbs; the back is plain sheet metal. */
+function billboardMat(text: string, back = false): THREE.MeshStandardMaterial {
+  const key = back ? '#back' : text;
+  let m = bbTex.get(key);
+  if (m) return m;
+  let hsh = 0;
+  for (const ch of text) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
+  const [neonC, bg, fg] = BB_THEMES[hsh % BB_THEMES.length];
+  const t = canvasTex(1024, 512, (c, w, h) => {
+    if (back) {
+      c.fillStyle = '#4a4852'; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#3a3842';
+      for (let x = 0; x < w; x += 64) c.fillRect(x, 0, 6, h);
+      c.fillStyle = '#5a5862'; c.fillRect(0, h / 2 - 10, w, 20); c.fillRect(0, 40, w, 14); c.fillRect(0, h - 54, w, 14);
+      return;
+    }
+    const g = c.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, bg); g.addColorStop(0.55, '#1a1026'); g.addColorStop(1, bg);
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    // diagonal speed stripes
+    c.globalAlpha = 0.18; c.fillStyle = neonC;
+    for (let k = -4; k < 12; k++) { c.beginPath(); c.moveTo(k * 120, h); c.lineTo(k * 120 + 60, h); c.lineTo(k * 120 + 260, 0); c.lineTo(k * 120 + 200, 0); c.fill(); }
+    c.globalAlpha = 1;
+    // bulbs round the edge
+    c.fillStyle = '#fff6c8';
+    for (let x = 24; x < w; x += 48) { c.beginPath(); c.arc(x, 18, 7, 0, 7); c.arc(x, h - 18, 7, 0, 7); c.fill(); }
+    c.font = `900 ${h * 0.34}px system-ui, sans-serif`;
+    const tw = c.measureText(text).width;
+    if (tw > w * 0.88) c.font = `900 ${Math.floor((h * 0.34 * w * 0.88) / tw)}px system-ui, sans-serif`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.shadowColor = neonC; c.shadowBlur = 30;
+    c.fillStyle = fg;
+    c.fillText(text, w / 2, h * 0.46);
+    c.shadowBlur = 0;
+    c.font = `700 ${h * 0.08}px system-ui, sans-serif`;
+    c.fillStyle = neonC;
+    c.fillText('◆ JEZUSROOMSON ◆', w / 2, h * 0.8);
+  });
+  m = mat(0xffffff, { map: t, roughness: 0.6, emissive: 0xffffff, emissiveMap: back ? null : t, emissiveIntensity: back ? 0 : 0.55 }, false);
+  bbTex.set(key, m);
+  return m;
+}
 function bx(g: THREE.Object3D, m: THREE.Material, x: number, y: number, z: number, w: number, h: number, d: number, ry = 0, shadow = true): THREE.Mesh {
   const o = new THREE.Mesh(BG, m);
   o.position.set(x, y, z); o.scale.set(w, h, d); o.rotation.y = ry;
@@ -173,7 +224,7 @@ function mesh(g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x
 const cylG = (rt: number, rb: number, h: number, n = 10) => G(`c${rt},${rb},${h},${n}`, () => new THREE.CylinderGeometry(rt, rb, h, n));
 
 /** Trigger zone of a piece (banner cloth, cones, boost pad), local box. */
-export interface Trig { kind: 'banner' | 'cones' | 'boost'; x: number; z: number; c: number; s: number; hw: number; hd: number; y1: number; obj: THREE.Object3D; down: number; color: number }
+export interface Trig { kind: 'banner' | 'cones' | 'boost' | 'billboard'; x: number; z: number; c: number; s: number; hw: number; hd: number; y1: number; obj: THREE.Object3D; down: number; color: number; /** bottom of the zone (billboard panel) */ y0?: number }
 
 export function pieceMesh(p: Piece, trig?: Trig[]): THREE.Group {
   const g = new THREE.Group();
@@ -239,6 +290,34 @@ export function pieceMesh(p: Piece, trig?: Trig[]): THREE.Group {
       cloth.add(back);
       g.add(cloth);
       T('banner', cloth, 5.2, 0.6, 4.2, 0xff4ad0);
+      break;
+    }
+    case 'billboard': {
+      // two steel legs, a catwalk, the lit panel (ad on the front, struts on the back), lamps on arms
+      for (const sx of [-1, 1]) {
+        bx(g, M.steel, sx * 2.9, (BB.y1 + 0.6) / 2, 0.3, 0.28, BB.y1 + 0.6, 0.28);
+        bx(g, M.concD, sx * 2.9, 0.15, 0.3, 0.8, 0.3, 0.8);
+        for (let k = 0; k < 4; k++) bx(g, M.steel, sx * 2.9, 0.6 + k * 0.75, 0.48, 0.5, 0.04, 0.04, 0, false); // ladder rungs
+      }
+      const panel = new THREE.Group();
+      g.add(panel);
+      const H = BB.y1 - BB.y0, cy = (BB.y0 + BB.y1) / 2;
+      bx(panel, M.steel, 0, BB.y0 - 0.12, 0.55, 8.2, 0.08, 1.1); // catwalk
+      bx(panel, M.rail, 0, BB.y0 + 0.45, 1.08, 8.2, 0.04, 0.04, 0, false);
+      bx(panel, frameM(), 0, cy, 0, 7.8, H + 0.3, 0.3);
+      const ad = new THREE.Mesh(G('bbAd', () => new THREE.PlaneGeometry(7.4, H - 0.1)), billboardMat(p.s ?? ADS[0]));
+      ad.position.set(0, cy, -0.16);
+      ad.rotation.y = Math.PI; // the ad faces the way a car comes flying in (local -z)
+      panel.add(ad);
+      const back = new THREE.Mesh(G('bbAd', () => new THREE.PlaneGeometry(7.4, H - 0.1)), billboardMat((p.s ?? ADS[0]) + ' ', true));
+      back.position.set(0, cy, 0.16);
+      panel.add(back);
+      for (let k = -1; k <= 1; k++) {
+        bx(panel, M.steel, k * 2.6, BB.y1 + 0.35, -0.55, 0.06, 0.06, 0.9, 0, false);
+        bx(panel, NEON.gold, k * 2.6, BB.y1 + 0.3, -1.0, 0.5, 0.08, 0.16, 0, false);
+      }
+      T('billboard', panel, BB.hw, 0.6, BB.y1, 0xffd24a);
+      if (trig) trig[trig.length - 1].y0 = BB.y0;
       break;
     }
     case 'boost': {
@@ -313,8 +392,8 @@ const hz = (a: number, b: number, k: number) => {
   h = Math.imul(h, 1274126177) >>> 0;
   return (h % 100000) / 100000;
 };
-const ADS = ['JEZUSROOMSON', 'КОТОТАКСИ', 'МАСТЕРСКАЯ', 'ГОНКИ ПО ГОРОДУ', 'НЕ ВРЕЗАЙСЯ', 'СКЕЙТ-ПАРК'];
-/** Every permanent piece owned by a cell (zone props + a banner over some street segments of its lower edges). */
+const ADS = ['JEZUSROOMSON', 'КОТОТАКСИ 24/7', 'МАСТЕРСКАЯ', 'ГОНКИ ПО ГОРОДУ', 'НЕ ВРЕЗАЙСЯ', 'СКЕЙТ-ПАРК', 'ЖЕТОНЫ ◈', 'ЗООМАГАЗИН', 'ЛЕТАЙ ВЫШЕ', 'ДОПРЫГНИ'];
+/** Every permanent piece owned by a cell (zone props; dirt yards get a billboard their ramp aims at). */
 export function zonePieces(cx: number, cz: number): Piece[] {
   const out: Piece[] = [];
   const ox = cx * CELL, oz = cz * CELL;
@@ -330,6 +409,8 @@ export function zonePieces(cx: number, cz: number): Piece[] {
     }
     if (v === 3) {
       if (cx === -4) at('overpass', 25.5 + 4.5, 15, Math.PI / 2);
+      // a billboard past each end of the overpass: only a car flying off the deck at speed reaches it
+      at('billboard', cx === -4 ? 6 : 24, 15, cx === -4 ? -Math.PI / 2 : Math.PI / 2, ADS[cx === -4 ? 8 : 9]);
       const tx = cx === -4 ? 8 : 22;
       at('tires', tx, 15 + 3.4); at('tires', tx, 15 - 3.4);
       at('kicker', cx === -4 ? 12 : 18, 22.5, cx === -4 ? Math.PI / 2 : -Math.PI / 2);
@@ -340,6 +421,8 @@ export function zonePieces(cx: number, cz: number): Piece[] {
       const big = hills.reduce((a, b) => (b[3] > a[3] ? b : a));
       const dir = Math.atan2(big[0] - 15, big[1] - 15);
       at('ramp', 15 - Math.sin(dir) * 2, 15 - Math.cos(dir) * 2, dir + Math.PI);
+      // the billboard the ramp aims at: low cars pass under it, a slow jump bounces off, a fast one smashes it
+      at('billboard', 15 - Math.sin(dir) * 10, 15 - Math.cos(dir) * 10, dir + Math.PI, ADS[Math.floor(hz(cx, cz, 5) * ADS.length)]);
       at('kicker', 15 + Math.cos(r) * 6, 15 + Math.sin(r) * 6, r);
       for (let k = 0; k < 3; k++) { const a = r + 2 + k * 1.9; at(k ? 'rock' : 'tires', 15 + Math.cos(a) * 7.5, 15 + Math.sin(a) * 7.5, a); }
     }
@@ -351,10 +434,6 @@ export function zonePieces(cx: number, cz: number): Piece[] {
   } else if (z === 'lake') {
     at('arch', 15, 15, hz(cx, cz, 4) < 0.5 ? 0 : Math.PI / 2);
   }
-  // street banners: some street segments get one across the road (cars tear through)
-  // (poles on both pavements: the cloth spans the road, so across a road along x it turns 90°)
-  if (hz(cx, cz, 70) < 0.09) at('banner', 15, 0, Math.PI / 2, ADS[Math.floor(hz(cx, cz, 71) * ADS.length)]);
-  if (hz(cx, cz, 72) < 0.09) at('banner', 0, 15, 0, ADS[Math.floor(hz(cx, cz, 73) * ADS.length)]);
   return out;
 }
 setZoneParts((cx, cz) => zonePieces(cx, cz).flatMap(pieceParts));
@@ -414,7 +493,8 @@ function skateMat(): THREE.MeshStandardMaterial {
   });
   return (skateM = new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 }));
 }
-const waterM = new THREE.MeshStandardMaterial({ color: 0x3a7ab8, roughness: 0.06, metalness: 0.45, transparent: true, opacity: 0.9 });
+const waterM = new THREE.MeshStandardMaterial({ color: 0x2f6aa0, roughness: 0.22, metalness: 0.15, transparent: true, opacity: 0.82, depthWrite: false });
+const lakeBedM = mat(0x3a5a4a, { roughness: 1 });
 const lawnM = mat(0x3f6e30, { roughness: 1, flatShading: true });
 const sandM = mat(0xcab88a, { roughness: 1 });
 
@@ -427,6 +507,14 @@ function zoneGround(cx: number, cz: number, g: THREE.Group): void {
   } else if (z === 'lake') {
     mesh(g, G('lawnL', () => new THREE.PlaneGeometry(18.8, 18.8).rotateX(-Math.PI / 2)), lawnM, 15, 0.02, 15, false);
     mesh(g, G('sand', () => new THREE.CircleGeometry(8.4, 28).rotateX(-Math.PI / 2)), sandM, 15, 0.035, 15, false);
+    mesh(g, G('lakeBed', () => {
+      // the bowl under the water (gen.ts lakeH): wade in up to the waist, cars bog down
+      const b = new THREE.RingGeometry(0.01, LAKE_R + 0.2, 36, 8).rotateX(-Math.PI / 2);
+      const a = b.attributes.position;
+      for (let i = 0; i < a.count; i++) a.setY(i, lakeH(15 + a.getX(i), 15 + a.getZ(i)) + 0.03);
+      b.computeVertexNormals();
+      return b;
+    }), lakeBedM, 15, 0, 15, false).receiveShadow = true;
     mesh(g, G('lake', () => new THREE.CircleGeometry(7.4, 36).rotateX(-Math.PI / 2)), waterM, 15, 0.06, 15, false);
     for (let k = 0; k < 9; k++) {
       const a = (k / 9) * Math.PI * 2 + 0.3;
@@ -447,6 +535,8 @@ export class KitLayer {
   /** Count of trigger hits per layout tag (races score torn banners). */
   hits = new Map<string, number>();
 
+  /** A car hit a billboard: smashed (fast) or bounced off (too slow). */
+  onBillboard?: (smashed: boolean, speed: number) => void;
   constructor(private fx: CityFx, private sfx: (n: 'thud' | 'whoosh' | 'pop' | 'kick') => void) {}
 
   stream(x: number, z: number): void {
@@ -472,8 +562,10 @@ export class KitLayer {
   }
   /** Piece mesh standing on the terrain (a ramp on a dirt hill sits on the ground under its middle). */
   private placed(p: Piece, trig: Trig[]): THREE.Group {
+    const n = trig.length;
     const m = pieceMesh(p, trig);
     if (p.t !== 'overpass' && p.t !== 'banner') m.position.y = Math.max(0, terrainH(p.x, p.z) - 0.15);
+    for (let i = n; i < trig.length; i++) { trig[i].y1 += m.position.y; if (trig[i].y0 !== undefined) trig[i].y0! += m.position.y; }
     return m;
   }
 
@@ -519,6 +611,31 @@ export class KitLayer {
       const dx = v.x - t.x, dz = v.z - t.z;
       const lx = dx * t.c - dz * t.s, lz = dx * t.s + dz * t.c;
       if (Math.abs(lx) > t.hw + 0.8 || Math.abs(lz) > t.hd + 1.2) continue;
+      if (t.kind === 'billboard') {
+        // only a car in the air whose body reaches the panel touches it
+        if (v.y + 1.3 < (t.y0 ?? 0)) continue;
+        const vn = v.vx * t.s + v.vz * t.c; // speed along the panel normal
+        const fast = Math.hypot(v.vx, v.vz, v.vy) >= BB_SPEED;
+        if (!fast) {
+          // bounce off the steel: back the car out of the panel and kill its push into it
+          if (vn * lz < 0) { v.vx -= 1.7 * vn * t.s; v.vz -= 1.7 * vn * t.c; }
+          const out = (t.hd + 1.25) * Math.sign(lz || 1) - lz;
+          v.x += t.s * out; v.z += t.c * out;
+          if (time - t.down > 0.5) { t.down = time; this.sfx('thud'); this.onBillboard?.(false, Math.abs(vn)); }
+          continue;
+        }
+        t.obj.visible = false;
+        this.down.set(t.obj, 60);
+        const wy = v.y + 1;
+        this.fx.debris(v.x, wy, v.z, 40, 0xffd24a, 8 + sp * 0.3);
+        this.fx.debris(v.x, wy + 1, v.z, 30, 0x2a2632, 6 + sp * 0.25);
+        this.fx.spark(v.x, wy, v.z, 24);
+        this.sfx('thud');
+        this.onBillboard?.(true, sp);
+        if (tag) this.hits.set(tag, (this.hits.get(tag) ?? 0) + 1);
+        v.vx *= 0.9; v.vz *= 0.9;
+        continue;
+      }
       if (t.kind === 'boost') { v.nitro = Math.max(v.nitro, 1.4); if (time - t.down > 1) { this.sfx('whoosh'); t.down = time; } continue; }
       t.obj.visible = false;
       this.down.set(t.obj, t.kind === 'banner' ? 40 : 25);

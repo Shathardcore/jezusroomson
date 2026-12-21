@@ -820,3 +820,15 @@ body:has(.ng-badge:not([hidden])) #net { top: 52px; }
 .dw-end p { margin: 0; max-width: 520px; font: 500 18px/1.45 system-ui; }
 .dw-end .btn { justify-content: center; text-align: center; min-width: 200px; }
 .dw-end .dw-sub { color: #8a5226; font-weight: 700; min-height: 1em; }
+/* city: camera inside a tree crown or a bush */
+.leafveil { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at 50% 50%, rgba(60,140,50,.38) 0%, rgba(34,96,32,.62) 60%, rgba(16,52,16,.9) 100%); }
+.leafveil > div { position: absolute; inset: 0; background-size: 460px 460px; -webkit-mask-image: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,.25) 15%, rgba(0,0,0,.85) 55%, #000 80%); mask-image: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,.25) 15%, rgba(0,0,0,.85) 55%, #000 80%); }
+/* city: full map (M) */
+.citymap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 18px; background: rgba(10,8,18,.72); backdrop-filter: blur(3px); pointer-events: auto; z-index: 30; }
+.citymap canvas { border-radius: 14px; box-shadow: 0 10px 40px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.12); cursor: crosshair; touch-action: none; }
+.citymap-side { width: 240px; display: grid; gap: 10px; color: var(--ink, #f1ecf8); }
+.citymap-side h2 { margin: 0; font-size: 22px; letter-spacing: .02em; }
+.citymap-legend { display: grid; gap: 6px; max-height: 60vh; overflow: auto; }
+.citymap-legend div { display: flex; gap: 10px; align-items: center; font-size: 14px; }
+.citymap-legend b { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: rgba(14,12,24,.9); border: 1.5px solid currentColor; font-weight: 400; }
+.citymap-side small { color: var(--muted, #a9a3b8); font-size: 12px; line-height: 1.4; }

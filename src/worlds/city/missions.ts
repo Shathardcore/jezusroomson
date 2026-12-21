@@ -22,7 +22,7 @@ import { Cycle } from '@/game/cycle';
 import { t } from '@/i18n';
 import { Avatar, type Outfit } from '@/game/Avatar';
 import type { Interactable, WorldContext } from '@/game/types';
-import { CELL, cityHit } from './gen';
+import { CELL, cityHit, closedH } from './gen';
 import type { Vehicle } from './vehicles';
 
 type Phase = 'idle' | 'pick' | 'ride' | 'ambush' | 'beaten';
@@ -47,12 +47,12 @@ const PLACES = ['ci.pl.0', 'ci.pl.1', 'ci.pl.2', 'ci.pl.3', 'ci.pl.4', 'ci.pl.5'
 
 /** Booth spots: on the sidewalk of a horizontal road, between the street trees. */
 export function boothCells(): [number, number][] {
-  const out: [number, number][] = [[1, -1], [-2, 0]];
+  const out: [number, number][] = [[2, -2], [-3, 1]];
   for (let cx = -7; cx <= 7; cx++) for (let cz = -7; cz <= 7; cz++) {
     if (Math.abs(cx) <= 1 && Math.abs(cz) <= 1) continue;
     let h = ((cx * 48271) ^ (cz * 69621)) >>> 0;
     h = Math.imul(h ^ (h >>> 13), 1103515245) >>> 0;
-    if (h % 100 < 7 && !out.some(([a, b]) => Math.abs(a - cx) + Math.abs(b - cz) < 3)) out.push([cx, cz]);
+    if (h % 100 < 7 && !closedH(cx, cz) && !out.some(([a, b]) => Math.abs(a - cx) + Math.abs(b - cz) < 3)) out.push([cx, cz]);
   }
   return out;
 }

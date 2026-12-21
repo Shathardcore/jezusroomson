@@ -288,7 +288,7 @@ function mapEditor(cv: HTMLCanvasElement, tools: El, props: El, kind: 'track' | 
       props.append(h('h3', { textContent: t(('ws.p.' + p.t) as Key) }));
       const pd = h('div', { class: 'ed-empty' }); setRich(pd, t(('ws.pd.' + p.t) as Key)); props.append(pd);
       props.append(slider(t('ws.rot'), -180, 180, 15, () => deg(p.r), (v) => { p.r = (v * Math.PI) / 180; toolRot = p.r; draw(); }, '°'));
-      if (p.t === 'banner') {
+      if (p.t === 'banner' || p.t === 'billboard') {
         const inp = h('input', { class: 'ed-input', value: p.s ?? 'JEZUSROOMSON', maxLength: 18, onkeydown: (e: KeyboardEvent) => e.stopPropagation() });
         inp.oninput = () => { p.s = inp.value.toUpperCase().slice(0, 18); };
         props.append(h('label', { class: 'ed-sl' }, h('div', {}, t('ws.bannerText')), inp));
@@ -354,7 +354,7 @@ function mapEditor(cv: HTMLCanvasElement, tools: El, props: El, kind: 'track' | 
       sel = { k: 'ring', i: at };
     } else {
       if (T.pieces.length >= 80) { say(t('ws.err.many'), true); return; }
-      T.pieces.push({ t: tool as PieceType, x: snap(x), z: snap(z), r: toolRot, s: tool === 'banner' ? 'JEZUSROOMSON' : undefined });
+      T.pieces.push({ t: tool as PieceType, x: snap(x), z: snap(z), r: toolRot, s: tool === 'banner' || tool === 'billboard' ? 'JEZUSROOMSON' : undefined });
       sel = { k: 'piece', i: T.pieces.length - 1 };
       if (pieceBad(T.pieces[sel.i])) say(t('ws.err.wall'), true); else say('');
     }

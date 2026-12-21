@@ -10,7 +10,7 @@ import { box, cyl, label, mat } from '@/engine/build';
 import { Save } from '@/engine/Save';
 import type { Interactable, WorldContext } from '@/game/types';
 import { t, type Key } from '@/i18n';
-import { bld, CELL, kitTop, solidsAround } from './gen';
+import { bld, CELL, clearRoof, kitTop, reserveRoute, solidsAround } from './gen';
 import type { PlaneCtl } from './plane';
 import type { Fleet } from './traffic';
 import type { Vehicle } from './vehicles';
@@ -27,6 +27,12 @@ export interface Track {
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+
+/** Street circuits (start = last point; same loops as before, the start lines moved out of the plaza). */
+const KV = [V(60, 0, 30), V(-30, 0, 30), V(-30, 0, -30), V(0, 0, -30), V(0, 0, -60), V(60, 0, -60), V(60, 0, -15)];
+const BIG = [V(-60, 0, 30), V(0, 0, 30), V(0, 0, 0), V(-60, 0, 0), V(-60, 0, -120), V(90, 0, -120), V(90, 0, 0), V(150, 0, 0), V(150, 0, 90), V(-60, 0, 90), V(-60, 0, 60)];
+reserveRoute(KV); reserveRoute([...BIG, BIG[0]]); reserveRoute([KV[KV.length - 1], KV[0]]);
+{ const b = boneRoof(); clearRoof(Math.floor(b.x / CELL), Math.floor(b.z / CELL)); }
 
 /** Roof the bone lies on (classic rule: mid-height building near (3, 30)). */
 function boneRoof(): THREE.Vector3 {
@@ -54,8 +60,8 @@ export function makeTracks(pad: THREE.Vector3, padYaw: number): Track[] {
   const bone = boneRoof();
   const air = [V(0, 24, -30), V(0, 14, -90), V(60, 32, -90), V(90, 44, -30), V(60, 14, 30), V(17, 30, 16), V(-30, 16, 30), V(-60, 34, -30), V(-30, 14, -60), V(pad.x, pad.y + 14, pad.z)];
   return [
-    { id: 'kv', kind: 'car', name: 'rc.kv', start: V(0, 0, -22), startH: 0, medals: [24, 29, 36], pts: [V(0, 0, -60), V(60, 0, -60), V(60, 0, 30), V(-30, 0, 30), V(-30, 0, -30), V(0, 0, -30), V(0, 0, -22)] },
-    { id: 'big', kind: 'car', name: 'rc.big', start: V(-15, 0, 0), startH: Math.PI / 2, medals: [50, 58, 70], pts: [V(-60, 0, 0), V(-60, 0, -120), V(90, 0, -120), V(90, 0, 0), V(150, 0, 0), V(150, 0, 90), V(-60, 0, 90), V(-60, 0, 30), V(0, 0, 30), V(0, 0, 0), V(-15, 0, 0)] },
+    { id: 'kv', kind: 'car', name: 'rc.kv', start: KV[KV.length - 1].clone(), startH: Math.PI, medals: [24, 29, 36], pts: KV.map((p) => p.clone()) },
+    { id: 'big', kind: 'car', name: 'rc.big', start: BIG[BIG.length - 1].clone(), startH: 0, medals: [50, 58, 70], pts: BIG.map((p) => p.clone()) },
     { id: 'air', kind: 'plane', name: 'rc.air', start: pad.clone(), startH: padYaw, medals: [42, 50, 62], pts: air.map((p) => clearRing(p, 5.5)) },
     { id: 'web', kind: 'web', name: 'rc.web', start: bone, startH: 0, medals: [80, 95, 110], pts: [V(0, 14, 45), V(0, 18, 75), V(0, 15, 105), V(15, 17, 120), V(38, 16, 120), V(60, 15, 112), V(60, 18, 85), V(60, 14, 60), V(42, 16, 60), V(30, 15, 40)].map((p) => clearRing(p, 3)) },
   ];

@@ -7,7 +7,7 @@
  * own car does to them (bumps, bullets) goes to the master as an event.
  */
 import * as THREE from 'three';
-import { CELL, cityHit } from './gen';
+import { armOpen, CELL, cityHit, onClosedRoad } from './gen';
 import type { CityFx } from './fx';
 import { buildVehicle, circlesOf, COLORS, VDEFS, Vehicle, VKINDS, type VKind } from './vehicles';
 import type { Rim } from '@/game/economy';
@@ -116,7 +116,7 @@ export class Fleet {
       const rx = Math.cos(h), rz = -Math.sin(h);
       const x = alongX ? px + d : line + rx * LANE;
       const z = alongX ? line + rz * LANE : pz + d;
-      if (!this.free(x, z, 14) || centers.some((q) => Math.hypot(q.x - x, q.z - z) < 30)) continue;
+      if (!this.free(x, z, 14) || onClosedRoad(x, z) || centers.some((q) => Math.hypot(q.x - x, q.z - z) < 30)) continue;
       const kind = pick();
       const c = this.add(kind, COLORS[(Math.random() * COLORS.length) | 0], x, z, h, 'ai');
       const def = VDEFS[kind];
@@ -137,7 +137,7 @@ export class Fleet {
       if (m < 9 || m > 21) along += 15 - m;
       const x = alongX ? along : line + side * KERB, z = alongX ? line + side * KERB : along;
       const h = alongX ? (side > 0 ? Math.PI / 2 : -Math.PI / 2) : side > 0 ? 0 : Math.PI;
-      if (!this.free(x, z, 9) || cityHit(x, z, 1.2) || centers.some((q) => Math.hypot(q.x - x, q.z - z) < 25)) continue;
+      if (!this.free(x, z, 9) || cityHit(x, z, 1.2) || onClosedRoad(x, z) || centers.some((q) => Math.hypot(q.x - x, q.z - z) < 25)) continue;
       let kind = pick();
       if (kind === 'bus') kind = 'van';
       this.add(kind, COLORS[(Math.random() * COLORS.length) | 0], x, z, h, 'parked');
@@ -219,11 +219,18 @@ export class Fleet {
     v.x += fx * step;
     v.z += fz * step;
     v.vx = fx * c.cur; v.vz = fz * c.cur;
-    if (crossed && Math.random() < (v.kind === 'bus' ? 0.25 : 0.45)) {
-      const turn = Math.random() < 0.5 ? 1 : -1;
+    // at a crossing: maybe turn; a road that became part of a merged lot is never taken
+    let turn = 0;
+    if (crossed) {
+      const X = Math.round(v.x / CELL), Z = Math.round(v.z / CELL);
+      const open = (t: number) => { const h = c.laneH + (t * Math.PI) / 2; return armOpen(X, Z, Math.round(-Math.sin(h)), Math.round(-Math.cos(h))); };
+      const turns = [1, -1].filter(open);
+      if (!open(0) || (turns.length && Math.random() < (v.kind === 'bus' ? 0.25 : 0.45))) turn = turns.length ? turns[(Math.random() * turns.length) | 0] : 2;
+    }
+    if (turn) {
       c.laneH += (turn * Math.PI) / 2;
       const rx = Math.cos(c.laneH), rz = -Math.sin(c.laneH);
-      if (!alongX) v.z = Math.round(v.z / CELL) * CELL + rz * LANE;
+      if (!alongX !== (turn === 2)) v.z = Math.round(v.z / CELL) * CELL + rz * LANE;
       else v.x = Math.round(v.x / CELL) * CELL + rx * LANE;
     }
     let dh = c.laneH - v.heading;

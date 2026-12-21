@@ -10,7 +10,7 @@
  */
 import * as THREE from 'three';
 import { Audio } from '@/engine/Audio';
-import { box, cyl, mat } from '@/engine/build';
+import { box, canvasTex, cyl, mat } from '@/engine/build';
 import { Avatar } from '@/game/Avatar';
 import type { Fit } from '@/game/outfits';
 import type { Interactable, WorldContext } from '@/game/types';
@@ -90,7 +90,7 @@ export class ChurchPuzzle {
     const pedM = mat(0x2a2630, { roughness: 0.7 });
     this.mk = {
       plate: plateM, goldM, pedM,
-      mirM: mat(0xe8eeff, { metalness: 1, roughness: 0.04 }),
+      mirM: mat(0xffffff, { map: mirrorTex(), metalness: 0.6, roughness: 0.12, emissive: 0x6a6a8a, emissiveMap: mirrorTex(), emissiveIntensity: 0.35 }),
       prismM: new THREE.MeshPhysicalMaterial({ color: 0x9ae8ff, roughness: 0.02, metalness: 0, transmission: 0.6, transparent: true, opacity: 0.55, emissive: 0x2a8aff, emissiveIntensity: 0.35 }),
       ringG: new THREE.RingGeometry(0.42, 0.5, 20).rotateX(-Math.PI / 2),
     };
@@ -203,7 +203,7 @@ export class ChurchPuzzle {
     EXTRA_SOLIDS.length = this.extra0;
     for (const b of this.blocks) this.root.remove(b);
     this.blocks = [];
-    const stone = mat(0x6a6474, { roughness: 0.9 });
+    const stone = blockM();
     for (const [i, j] of S.blk) {
       this.blocks.push(box(1, 1.15, 1, stone, { parent: this.root, x: gx(i), y: 0.6, z: gz(j) }, 0.04));
       EXTRA_SOLIDS.push([gx(i) - 0.5, gz(j) - 0.5, gx(i) + 0.5, gz(j) + 0.5, 1.2]);
@@ -510,4 +510,27 @@ export class ChurchPuzzle {
     this.hero.dispose();
     EXTRA_SOLIDS.length = this.extra0;
   }
+}
+
+let mirT: THREE.Texture | null = null;
+/** A mirror without a real reflection still has to read as glass: a cool gradient with a diagonal sheen. */
+function mirrorTex(): THREE.Texture {
+  return (mirT ??= canvasTex(128, 128, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, '#d8e4ff'); g.addColorStop(0.45, '#8a96b8'); g.addColorStop(0.55, '#eef2ff'); g.addColorStop(1, '#6a7494');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    c.globalAlpha = 0.5; c.fillStyle = '#ffffff';
+    c.beginPath(); c.moveTo(w * 0.15, h); c.lineTo(w * 0.35, h); c.lineTo(w, h * 0.3); c.lineTo(w, h * 0.12); c.fill();
+  }));
+}
+let blkM: THREE.Material | null = null;
+/** Puzzle blocks: dressed stone like the church walls, not a flat grey box. */
+function blockM(): THREE.Material {
+  return (blkM ??= mat(0xffffff, { roughness: 0.92, map: canvasTex(128, 128, (c, w, h) => {
+    c.fillStyle = '#7a7486'; c.fillRect(0, 0, w, h);
+    c.fillStyle = 'rgba(20,16,28,.6)';
+    c.fillRect(0, h / 2 - 2, w, 4); c.fillRect(w / 2 - 2, 0, 4, h / 2); c.fillRect(w / 4 - 2, h / 2, 4, h / 2); c.fillRect((3 * w) / 4 - 2, h / 2, 4, h / 2);
+    c.strokeStyle = 'rgba(20,16,28,.8)'; c.lineWidth = 6; c.strokeRect(0, 0, w, h);
+    for (let i = 0; i < 400; i++) { c.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},${Math.random() * 0.08})`; c.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+  }) }));
 }

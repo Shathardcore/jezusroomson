@@ -1,5 +1,5 @@
 /**
- * Shop fronts near the plaza, ready for the economy block: weapons, car dealer + tuning garage,
+ * Shop fronts spread round the city, ready for the economy block: weapons, car dealer + tuning garage,
  * pet shop, clothes. Each has a neon sign and a door; E opens the shop panel (worlds/city/store.ts).
  * `shopSpots()`: door position, outward normal, the building (the car dealer's lot is in front of its door).
  */
@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { box, mat } from '@/engine/build';
 import type { Interactable, WorldContext } from '@/game/types';
 import { t, type Key } from '@/i18n';
-import { CELL, bld, type Bld } from './gen';
+import { CELL, bld, reserveCells, type Bld } from './gen';
 import { airfield } from './plane';
 
 export type ShopId = 'weapons' | 'cars' | 'pets' | 'clothes';
@@ -20,17 +20,34 @@ const DEFS: { id: ShopId; name: Key; icon: string; color: string }[] = [
   { id: 'cars', name: 'sh.cars', icon: '🚗', color: '#ffd24a' },
 ];
 
-/** Houses near the plaza (not the airfield one), closest first. */
-function nearBlds(): Bld[] {
+/**
+ * Shops are spread round the city instead of crowding the plaza: each one takes the house nearest its own
+ * spot (a ring 70–110 m out), never the airfield house or one already taken. Deterministic.
+ */
+const SPOTS: Record<ShopId | 'workshop', [number, number]> = {
+  clothes: [-62, -48], pets: [78, 42], weapons: [72, -72], cars: [-72, 58], workshop: [102, -12],
+};
+let picked: Map<string, Bld> | null = null;
+function pickBlds(): Map<string, Bld> {
+  if (picked) return picked;
   const air = airfield().b;
-  const cand: Bld[] = [];
-  for (let cx = -3; cx <= 3; cx++) for (let cz = -3; cz <= 2; cz++) {
-    const b = bld(cx, cz);
-    if (b && !(b.x0 === air.x0 && b.z0 === air.z0)) cand.push(b);
+  const used: Bld[] = [air];
+  picked = new Map();
+  for (const id of ['weapons', 'cars', 'pets', 'clothes', 'workshop'] as const) {
+    const [tx, tz] = SPOTS[id];
+    let best: Bld | null = null, bd = Infinity;
+    for (let cx = Math.floor(tx / CELL) - 2; cx <= Math.floor(tx / CELL) + 2; cx++) for (let cz = Math.floor(tz / CELL) - 2; cz <= Math.floor(tz / CELL) + 2; cz++) {
+      const b = bld(cx, cz);
+      if (!b || b.h < 12 || used.some((u) => u.x0 === b.x0 && u.z0 === b.z0)) continue;
+      const d = Math.hypot(b.x0 + b.w / 2 - tx, b.z0 + b.d / 2 - tz);
+      if (d < bd) { bd = d; best = b; }
+    }
+    if (best) { used.push(best); picked.set(id, best); }
   }
-  cand.sort((a, b) => Math.hypot(a.x0 + a.w / 2, a.z0 + a.d / 2 + 10) - Math.hypot(b.x0 + b.w / 2, b.z0 + b.d / 2 + 10));
-  return cand;
+  return picked;
 }
+/** Cells of the special houses (their streets stay roads, see gen.ts merged lots). */
+reserveCells(() => [...pickBlds().values(), airfield().b].map((b) => [Math.floor(b.x0 / CELL), Math.floor(b.z0 / CELL)]));
 /** Door on the face of `b` nearest a road. */
 function doorOf(b: Bld): { door: THREE.Vector3; n: THREE.Vector3 } {
   const cx = Math.floor(b.x0 / CELL) * CELL, cz = Math.floor(b.z0 / CELL) * CELL;
@@ -42,14 +59,14 @@ function doorOf(b: Bld): { door: THREE.Vector3; n: THREE.Vector3 } {
   const f = faces[0];
   return { door: new THREE.Vector3(f[1], 0, f[2]), n: new THREE.Vector3(f[3], 0, f[4]) };
 }
-/** Deterministic: the four buildings closest to the plaza (not the airfield one), door on the face nearest a road. */
+/** Deterministic: one house per shop round the city (see SPOTS), door on the face nearest a road. */
 export function shopSpots(): ShopSpot[] {
-  const cand = nearBlds();
-  return DEFS.map((d, i) => ({ ...d, b: cand[i], ...doorOf(cand[i]) }));
+  const P = pickBlds();
+  return DEFS.map((d) => { const b = P.get(d.id)!; return { ...d, b, ...doorOf(b) }; });
 }
-/** The workshop (level editors) is the fifth house from the plaza. */
+/** The workshop (level editors): its own house east of the plaza. */
 export function workshopSpot(): { door: THREE.Vector3; n: THREE.Vector3; b: Bld } {
-  const b = nearBlds()[4];
+  const b = pickBlds().get('workshop')!;
   return { b, ...doorOf(b) };
 }
 

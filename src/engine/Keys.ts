@@ -9,7 +9,7 @@
  */
 import { Save } from './Save';
 
-export type Bind = 'fwd' | 'back' | 'left' | 'right' | 'run' | 'jump' | 'use' | 'quit' | 'view' | 'emote' | 'chat' | 'horn' | 'keeper' | 'web' | 'rotate' | 'yes' | 'no';
+export type Bind = 'fwd' | 'back' | 'left' | 'right' | 'run' | 'jump' | 'use' | 'quit' | 'view' | 'emote' | 'chat' | 'horn' | 'keeper' | 'web' | 'rotate' | 'yes' | 'no' | 'map';
 
 /** Order here = order in the Controls screen. */
 export const BINDS: { id: Bind; def: string }[] = [
@@ -30,6 +30,7 @@ export const BINDS: { id: Bind; def: string }[] = [
   { id: 'rotate', def: 'KeyR' },
   { id: 'yes', def: 'KeyY' },
   { id: 'no', def: 'KeyN' },
+  { id: 'map', def: 'KeyM' },
 ];
 
 /** Keys that keep their fixed meaning (pause, card picks 1–9, mini-game pause). */

@@ -44,8 +44,12 @@ export function eachSolid(x: number, z: number, fn: (x0: number, z0: number, x1:
     for (const s of EXTRA_SOLIDS) if (fn(s[0], s[1], s[2], s[3], s[4])) return true;
     if (x > 5 && x < 26 && z > 6 && z < 26 && Math.floor(x / CELL) === 0 && Math.floor(z / CELL) === 0) return false;
   }
-  const b = bld(Math.floor(x / CELL), Math.floor(z / CELL));
-  return !!b && !!fn(b.x0, b.z0, b.x0 + b.w, b.z0 + b.d, b.h);
+  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+  const b = bld(cx, cz);
+  if (!b) return false;
+  if (fn(b.x0, b.z0, b.x0 + b.w, b.z0 + b.d, b.h)) return true;
+  for (const r of roofBits(cx, cz).solid) if (fn(r[0], r[1], r[2], r[3], r[4])) return true;
+  return false;
 }
 
 /** All solid boxes within `cells` cells of (x, z) (for web anchors and camera tests). */
@@ -54,7 +58,7 @@ export function solidsAround(x: number, z: number, cells = 2): [number, number, 
   const cx0 = Math.floor(x / CELL), cz0 = Math.floor(z / CELL);
   for (let i = -cells; i <= cells; i++) for (let j = -cells; j <= cells; j++) {
     const b = bld(cx0 + i, cz0 + j);
-    if (b) out.push([b.x0, b.z0, b.x0 + b.w, b.z0 + b.d, b.h]);
+    if (b) { out.push([b.x0, b.z0, b.x0 + b.w, b.z0 + b.d, b.h]); for (const r of roofBits(cx0 + i, cz0 + j).solid) out.push(r); }
   }
   if (Math.abs(x - 16) < (cells + 1) * CELL && Math.abs(z - 16) < (cells + 1) * CELL) {
     for (const s of CHURCH_SOLIDS) out.push(s);
@@ -77,7 +81,8 @@ export const carHit = (x: number, z: number, r: number, y: number): boolean => c
  * ended exactly at the wall let you step off into that band and fall into a pocket you could not leave.
  */
 export function cityGround(x: number, z: number, y: number, m = 0, step = 0.45): number {
-  let g = Math.max(terrainH(x, z), kitTop(x, z, y, step, m));
+  const kt = kitTop(x, z, y, step, m);
+  let g = Math.max(terrainH(x, z), kt > 0 ? kt : -9);
   eachSolid(x, z, (x0, z0, x1, z1, top) => {
     if (x >= x0 - m && x <= x1 + m && z >= z0 - m && z <= z1 + m && top <= y + step && top > g) g = top;
   });
@@ -124,7 +129,9 @@ export function terrainH(x: number, z: number): number {
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   const u = x - cx * CELL, v = z - cz * CELL;
   if (u < 5.6 || u > 24.4 || v < 5.6 || v > 24.4) return 0;
-  if (zone(cx, cz) !== 'dirt') return 0;
+  const zn = zone(cx, cz);
+  if (zn === 'lake') return lakeH(u, v);
+  if (zn !== 'dirt') return 0;
   const e0 = Math.min(u - 5.6, 24.4 - u, v - 5.6, 24.4 - v) / 3;
   const e = e0 >= 1 ? 1 : e0 * e0 * (3 - 2 * e0);
   let h = 0;
@@ -201,4 +208,146 @@ export function kitHit(x: number, z: number, r: number, y: number, step: number,
     if (h > lim && p.y0 < y + body) return true;
   }
   return false;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lakes have a real bowl now (wade in, cars splash and bog down)
+// ---------------------------------------------------------------------------------------------
+export const LAKE_R = 7.4;
+/** Depth of the lake bowl at cell-local (u, v): 0 on the shore, about -1.15 in the middle. */
+export function lakeH(u: number, v: number): number {
+  const d = Math.hypot(u - 15, v - 15) / LAKE_R;
+  return d >= 1 ? 0 : -1.15 * (1 - d * d) * Math.min(1, (1 - d) * 4);
+}
+/** Is (x, z) in lake water? */
+export function inLake(x: number, z: number): boolean {
+  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+  return Math.hypot(x - cx * CELL - 15, z - cz * CELL - 15) < LAKE_R && zone(cx, cz) === 'lake';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rooftop clutter (AC units, water towers, antennas): one deterministic list shared by the look
+// (layout.ts) and the colliders, so nothing floats and nothing can be walked through.
+// ---------------------------------------------------------------------------------------------
+export interface RoofBits {
+  ac: [number, number][];
+  tank: [number, number] | null;
+  ant: [number, number] | null;
+  /** solids as [x0, z0, x1, z1, top] */
+  solid: [number, number, number, number, number][];
+}
+const ROOFS = new Map<string, RoofBits>();
+const CLEAR_ROOFS = new Set<string>();
+/** Keep a roof free of clutter (airfield pad, the bone roof). */
+export function clearRoof(cx: number, cz: number): void { CLEAR_ROOFS.add(cx + ',' + cz); ROOFS.delete(cx + ',' + cz); }
+export function roofBits(cx: number, cz: number): RoofBits {
+  const k = cx + ',' + cz;
+  let r = ROOFS.get(k);
+  if (r) return r;
+  r = { ac: [], tank: null, ant: null, solid: [] };
+  const b = bld(cx, cz);
+  if (b && !CLEAR_ROOFS.has(k)) {
+    const x0 = b.x0, z0 = b.z0, x1 = b.x0 + b.w, z1 = b.z0 + b.d, y = b.h;
+    const na = 1 + Math.floor(zh(cx, cz, 5) * 3);
+    for (let a = 0; a < na; a++) {
+      const ax = x0 + 2 + zh(cx, cz, 10 + a) * (b.w - 4), az = z1 - 1.6 - a * 1.6;
+      r.ac.push([ax, az]);
+      r.solid.push([ax - 0.6, az - 0.5, ax + 0.6, az + 0.5, y + 0.8]);
+    }
+    if (b.h > 18 && zh(cx, cz, 6) < 0.55) {
+      r.tank = [x1 - 2.2, z0 + 2.2];
+      r.solid.push([x1 - 3.2, z0 + 1.2, x1 - 1.2, z0 + 3.2, y + 3.1]);
+    }
+    if (b.h > 38) r.ant = [x0 + 2, z0 + 2];
+  }
+  ROOFS.set(k, r);
+  return r;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Merged lots: some road segments between two blocks are gone, so the blocks join into one lot
+// (like the arrival plaza). Never two missing arms at one crossing, never on race routes or next
+// to the plaza / special houses, so traffic always has a way on.
+// Segment H(i, L): the road along x at z = L·CELL, from x = i·CELL to (i+1)·CELL (cells (i, L-1) | (i, L)).
+// Segment V(L, j): the road along z at x = L·CELL, from z = j·CELL to (j+1)·CELL (cells (L-1, j) | (L, j)).
+// ---------------------------------------------------------------------------------------------
+const RES_CELLS = new Set<string>();
+const RES_SEGS = new Set<string>();
+const resFns: (() => [number, number][])[] = [];
+/** Cells whose roads must stay (shops, workshop, airfield…), given lazily. */
+export function reserveCells(fn: () => [number, number][]): void { resFns.push(fn); }
+/** A route along road lines (race tracks): every segment it uses stays a road. */
+export function reserveRoute(pts: { x: number; z: number }[]): void {
+  for (let k = 0; k + 1 < pts.length; k++) {
+    const a = pts[k], b = pts[k + 1];
+    if (Math.abs(a.z - b.z) < 1) { // along x on z = L·CELL
+      const L = Math.round(a.z / CELL);
+      for (let i = Math.floor(Math.min(a.x, b.x) / CELL); i < Math.ceil(Math.max(a.x, b.x) / CELL); i++) RES_SEGS.add(`H${i},${L}`);
+    } else if (Math.abs(a.x - b.x) < 1) {
+      const L = Math.round(a.x / CELL);
+      for (let j = Math.floor(Math.min(a.z, b.z) / CELL); j < Math.ceil(Math.max(a.z, b.z) / CELL); j++) RES_SEGS.add(`V${L},${j}`);
+    }
+  }
+}
+let resReady = false;
+function okCell(cx: number, cz: number): boolean {
+  if (!resReady) { resReady = true; for (const f of resFns) for (const [a, b] of f()) RES_CELLS.add(a + ',' + b); }
+  if (cx >= -1 && cx <= 1 && cz >= -2 && cz <= 1) return false; // the plaza, the church and their streets
+  return !RES_CELLS.has(cx + ',' + cz);
+}
+const SCORE = new Map<string, number>();
+/** Candidate score in [0, 1) (lower wins at a crossing), or -1 when the segment must stay a road. */
+function score(h: boolean, a: number, b: number): number {
+  const key = (h ? 'H' : 'V') + a + ',' + b;
+  let s = SCORE.get(key);
+  if (s !== undefined) return s;
+  s = -1;
+  const [c1, c2]: [number, number][] = h ? [[a, b - 1], [a, b]] : [[a - 1, b], [a, b]];
+  if (!RES_SEGS.has(key) && key !== 'V-3,0' && okCell(c1[0], c1[1]) && okCell(c2[0], c2[1])) {
+    const open = (zone(c1[0], c1[1]) ? 1 : 0) + (zone(c2[0], c2[1]) ? 1 : 0);
+    const p = open === 2 ? 0.6 : open === 1 ? 0.24 : 0.09;
+    const r = zh(a * 3 + (h ? 1 : 2), b, 333);
+    if (r < p) s = r / p;
+  }
+  SCORE.set(key, s);
+  return s;
+}
+const CLOSED = new Map<string, boolean>();
+/** Arms of the crossing at road lines (X, Z). */
+const arms = (X: number, Z: number): [boolean, number, number][] => [[true, X - 1, Z], [true, X, Z], [false, X, Z - 1], [false, X, Z]];
+function closed(h: boolean, a: number, b: number): boolean {
+  const key = (h ? 'H' : 'V') + a + ',' + b;
+  let c = CLOSED.get(key);
+  if (c !== undefined) return c;
+  const s = score(h, a, b);
+  c = s >= 0;
+  if (c) {
+    const ends: [number, number][] = h ? [[a, b], [a + 1, b]] : [[a, b], [a, b + 1]];
+    for (const [X, Z] of ends) for (const [hh, p, q] of arms(X, Z)) {
+      if (hh === h && p === a && q === b) continue;
+      const o = score(hh, p, q);
+      if (o >= 0 && o <= s) { c = false; break; }
+    }
+  }
+  CLOSED.set(key, c);
+  return c;
+}
+/** The road along x at z = L·CELL between x = i·CELL and (i+1)·CELL is gone (a merged lot). */
+export const closedH = (i: number, L: number): boolean => closed(true, i, L);
+/** The road along z at x = L·CELL between z = j·CELL and (j+1)·CELL is gone. */
+export const closedV = (L: number, j: number): boolean => closed(false, L, j);
+/** Is (x, z) on a road segment that became part of a lot (not in a crossing)? */
+export function onClosedRoad(x: number, z: number): boolean {
+  const X = Math.round(x / CELL), Z = Math.round(z / CELL);
+  const dx = Math.abs(x - X * CELL), dz = Math.abs(z - Z * CELL);
+  if (dz <= 5 && dx > 5) return closedH(Math.floor(x / CELL), Z);
+  if (dx <= 5 && dz > 5) return closedV(X, Math.floor(z / CELL));
+  return false;
+}
+/** Can traffic drive from the crossing at road lines (X, Z) in direction (dx, dz) (unit axis)? */
+export function armOpen(X: number, Z: number, dx: number, dz: number): boolean {
+  if (dx > 0) return !closedH(X, Z);
+  if (dx < 0) return !closedH(X - 1, Z);
+  if (dz > 0) return !closedV(X, Z);
+  return !closedV(X, Z - 1);
 }

@@ -9,7 +9,7 @@ import { box, canvasTex, cyl, mat, rng } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
 import { buildChurch } from './church';
 import { facadeMaterial, STYLES } from './facades';
-import { CELL, bld, cityGround, cityHitY, zone } from './gen';
+import { CELL, bld, cityGround, cityHitY, closedH, closedV, roofBits, zone } from './gen';
 import { shopSpots } from './shops';
 
 const R = 4; // cells streamed around the player in each direction
@@ -66,6 +66,18 @@ function grassTex(): THREE.CanvasTexture {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
+/** Paving of merged lots (where a road used to be): the sidewalk's light slabs. */
+function paveTex(): THREE.CanvasTexture {
+  const t = canvasTex(256, 256, (x) => {
+    const r = rng(9);
+    x.fillStyle = '#b4b6bc'; x.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 3000; i++) { x.fillStyle = `rgba(0,0,0,${r() * 0.05})`; x.fillRect(r() * 256, r() * 256, 2, 2); }
+    x.strokeStyle = 'rgba(0,0,0,.18)'; x.lineWidth = 2;
+    for (let i = 0; i <= 4; i++) { x.beginPath(); x.moveTo(i * 64, 0); x.lineTo(i * 64, 256); x.stroke(); x.beginPath(); x.moveTo(0, i * 64); x.lineTo(256, i * 64); x.stroke(); }
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
 /** Lawns use world-space UVs so the grass keeps its scale on any size. */
 function worldUV(m: THREE.MeshStandardMaterial, k: number) {
   m.onBeforeCompile = (sh) => {
@@ -103,12 +115,14 @@ export function buildCity() {
   const M = (c: number, o: Parameters<typeof mat>[1] = {}) => mat(c, o, false);
   const lawn = IM(PG, worldUV(new THREE.MeshStandardMaterial({ map: grassTex(), roughness: 1 }), 0.25), 900);
   const curb = IM(BG, M(0x9a9ca2, { roughness: 0.9 }), 900);
+  const pave = IM(PG, worldUV(new THREE.MeshStandardMaterial({ map: paveTex(), roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 1 / 6), 120);
   const trunk = IM(new THREE.CylinderGeometry(0.13, 0.2, 1.7, 7), M(0x6a4a32, { roughness: 1 }), 900, true);
-  const leafA = IM(new THREE.IcosahedronGeometry(1.25, 1), M(0xffffff, { roughness: 0.85, flatShading: true }), 900, true, true);
-  const leafB = IM(new THREE.IcosahedronGeometry(0.85, 1), M(0xffffff, { roughness: 0.85, flatShading: true }), 900, true, true);
-  const cone1 = IM(new THREE.ConeGeometry(1.25, 2.4, 8), M(0xffffff, { roughness: 0.9, flatShading: true }), 300, true, true);
-  const cone2 = IM(new THREE.ConeGeometry(0.9, 1.9, 8), M(0xffffff, { roughness: 0.9, flatShading: true }), 300, true, true);
-  const bush = IM(new THREE.IcosahedronGeometry(0.55, 1), M(0xffffff, { roughness: 0.9, flatShading: true }), 1400, false, true);
+  // foliage is double-sided: a camera inside a crown still sees leaves around it (+ the green veil, foliage.ts)
+  const leafA = IM(new THREE.IcosahedronGeometry(1.25, 1), M(0xffffff, { roughness: 0.85, flatShading: true, side: THREE.DoubleSide }), 900, true, true);
+  const leafB = IM(new THREE.IcosahedronGeometry(0.85, 1), M(0xffffff, { roughness: 0.85, flatShading: true, side: THREE.DoubleSide }), 900, true, true);
+  const cone1 = IM(new THREE.ConeGeometry(1.25, 2.4, 8), M(0xffffff, { roughness: 0.9, flatShading: true, side: THREE.DoubleSide }), 300, true, true);
+  const cone2 = IM(new THREE.ConeGeometry(0.9, 1.9, 8), M(0xffffff, { roughness: 0.9, flatShading: true, side: THREE.DoubleSide }), 300, true, true);
+  const bush = IM(new THREE.IcosahedronGeometry(0.55, 1), M(0xffffff, { roughness: 0.9, flatShading: true, side: THREE.DoubleSide }), 1400, false, true);
   const poleM = M(0x2a2e36, { metalness: 0.6, roughness: 0.4 });
   const pole = IM(new THREE.CylinderGeometry(0.06, 0.08, 4.6, 8), poleM, 700, true);
   const arm = IM(new THREE.BoxGeometry(0.08, 0.08, 1.2), poleM, 700);
@@ -124,7 +138,11 @@ export function buildCity() {
   const flower = IM(new THREE.IcosahedronGeometry(0.13, 0), M(0xffffff, { roughness: 0.6 }), 2400, false, true);
   const para = IM(BG, M(0x8a8c92, { roughness: 0.9 }), 400, true);
   const ac = IM(new THREE.BoxGeometry(1.2, 0.8, 1), M(0xb8bcc4, { metalness: 0.4, roughness: 0.5 }), 300, true);
+  const acFan = IM(new THREE.CylinderGeometry(0.34, 0.34, 0.03, 14), M(0x2a2e36, { roughness: 0.6 }), 300);
   const tank = IM(new THREE.CylinderGeometry(1, 1, 1.6, 14), M(0x8a6a4a, { roughness: 0.9 }), 90, true);
+  const leg = IM(new THREE.BoxGeometry(0.14, 0.9, 0.14), M(0x4a4038, { roughness: 0.8, metalness: 0.3 }), 360, true);
+  const tankBase = IM(new THREE.BoxGeometry(2.2, 0.08, 2.2), M(0x4a4038, { roughness: 0.8, metalness: 0.3 }), 90);
+  const antBase = IM(new THREE.BoxGeometry(0.5, 0.3, 0.5), M(0x6a6e78, { roughness: 0.6 }), 90);
   const tankR = IM(new THREE.ConeGeometry(1.05, 0.6, 14), M(0x6a4a32, { roughness: 0.9 }), 90, true);
   const ant = IM(new THREE.CylinderGeometry(0.05, 0.08, 6, 6), M(0x9aa0aa, { metalness: 0.7, roughness: 0.3 }), 90);
   const antM = new THREE.MeshBasicMaterial({ color: 0xff3030 });
@@ -132,7 +150,7 @@ export function buildCity() {
   const hyd = IM(new THREE.CylinderGeometry(0.16, 0.2, 0.84, 10), M(0xc8302a, { roughness: 0.5, metalness: 0.3 }), 300, true);
   const hydCap = IM(new THREE.SphereGeometry(0.17, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), M(0xd8d0c0, { roughness: 0.4, metalness: 0.5 }), 300);
   const bin = IM(new THREE.CylinderGeometry(0.3, 0.26, 0.9, 12), M(0xffffff, { roughness: 0.6, metalness: 0.3 }), 300, true, true);
-  const ALL = [hyd, hydCap, bin, lawn, curb, trunk, leafA, leafB, cone1, cone2, bush, pole, arm, lamp, benchS, benchL, pond, rim, fount, jet, flower, para, ac, tank, tankR, ant, antL, ...BM];
+  const ALL = [hyd, hydCap, bin, lawn, curb, pave, trunk, leafA, leafB, cone1, cone2, bush, pole, arm, lamp, benchS, benchL, pond, rim, fount, jet, flower, para, ac, acFan, tank, leg, tankBase, antBase, tankR, ant, antL, ...BM];
 
   const groundTex = groundTexture();
   groundTex.repeat.set(16, 16);
@@ -264,6 +282,27 @@ export function buildCity() {
         if (hr < 0.35) { const h = brk('h', hx, hz, 1); putB(h, hyd, hx, 0.42, hz, 1, 1, 1); putB(h, hydCap, hx, 0.86, hz, 1, 1, 1); }
         else if (hr < 0.7) { const h = brk('b', hx, hz, 1); putB(h, bin, hx, 0.45, hz, 1, 1, 1, 0, BINC[(hr * 30) % 3 | 0]); if (h) h.color = 0x3a6a4a; }
       }
+      // merged lots: the road to the east / north of this cell is gone → paving, a lawn island, trees, benches
+      for (const east of [true, false]) {
+        if (!(east ? closedV(cx + 1, cz) : closedH(cx, cz + 1))) continue;
+        const X = east ? ox + CELL : ox + 15, Z = east ? oz + 15 : oz + CELL;
+        const [hw, hd] = east ? [5.05, 10.2] : [10.2, 5.05];
+        put(pave, X, 0.008, Z, hw * 2, 1, hd * 2);
+        const [lw, ld] = east ? [2.4, 7.2] : [7.2, 2.4];
+        // a raised lawn bed in the middle (kerb 15 cm, so it never fights with the paving)
+        put(lawn, X, 0.13, Z, lw * 2, 1, ld * 2);
+        put(curb, X, 0.07, Z - ld, lw * 2 + 0.2, 0.14, 0.2); put(curb, X, 0.07, Z + ld, lw * 2 + 0.2, 0.14, 0.2);
+        put(curb, X - lw, 0.07, Z, 0.2, 0.14, ld * 2); put(curb, X + lw, 0.07, Z, 0.2, 0.14, ld * 2);
+        for (const k of [-1, 1]) {
+          const tx = east ? X : X + k * 5, tz = east ? Z + k * 5 : Z;
+          tree(tx, tz, hs(cx * 3 + (east ? 1 : 2), cz, 90 + k), k + 2);
+          const bxp = east ? X + k * 3.4 : X, bzp = east ? Z : Z + k * 3.4, ry = east ? (k > 0 ? -Math.PI / 2 : Math.PI / 2) : (k > 0 ? Math.PI : 0);
+          const q = brk('n', bxp, bzp, 1);
+          putB(q, benchS, bxp, 0.45, bzp, 1, 1, 1, ry);
+          putB(q, benchL, bxp, 0.2, bzp, 1, 1, 1, ry);
+        }
+        for (let f = 0; f < 10; f++) put(flower, X + (east ? Math.cos(f * 2.1) * 1.6 : (f - 4.5) * 1.3), 0.24, Z + (east ? (f - 4.5) * 1.3 : Math.sin(f * 2.1) * 1.6), 1, 1, 1, 0, FLW[f % 5]);
+      }
       if (isChurch || plaza) continue;
       if (b) {
         const st = b.c % STYLES, hh = hs(cx, cz, 3);
@@ -274,10 +313,16 @@ export function buildCity() {
         put(para, (x0 + x1) / 2, y + 0.25, z1 - 0.12, b.w, 0.5, 0.24);
         put(para, x0 + 0.12, y + 0.25, (z0 + z1) / 2, 0.24, 0.5, b.d);
         put(para, x1 - 0.12, y + 0.25, (z0 + z1) / 2, 0.24, 0.5, b.d);
-        const na = 1 + Math.floor(hs(cx, cz, 5) * 3);
-        for (let a = 0; a < na; a++) put(ac, x0 + 2 + hs(cx, cz, 10 + a) * (b.w - 4), y + 0.4, z1 - 1.6 - a * 1.6, 1, 1, 1);
-        if (b.h > 18 && hs(cx, cz, 6) < 0.55) { put(tank, x1 - 2.2, y + 1.7, z0 + 2.2, 1, 1, 1); put(tankR, x1 - 2.2, y + 2.8, z0 + 2.2, 1, 1, 1); }
-        if (b.h > 38) { put(ant, x0 + 2, y + 3, z0 + 2, 1, 1, 1); put(antL, x0 + 2, y + 6.1, z0 + 2, 1, 1, 1); }
+        // rooftop clutter stands on the roof (gen.ts roofBits: the same boxes are solid)
+        const rb = roofBits(cx, cz);
+        for (const [ax, az] of rb.ac) { put(ac, ax, y + 0.4, az, 1, 1, 1); put(acFan, ax, y + 0.81, az, 1, 1, 1); }
+        if (rb.tank) {
+          const [tx, tz] = rb.tank;
+          for (const [lx, lz] of [[-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7], [0.7, 0.7]]) put(leg, tx + lx, y + 0.45, tz + lz, 1, 1, 1);
+          put(tankBase, tx, y + 0.93, tz, 1, 1, 1);
+          put(tank, tx, y + 1.78, tz, 1, 1, 1); put(tankR, tx, y + 2.88, tz, 1, 1, 1);
+        }
+        if (rb.ant) { const [nx, nz] = rb.ant; put(antBase, nx, y + 0.15, nz, 1, 1, 1); put(ant, nx, y + 3, nz, 1, 1, 1); put(antL, nx, y + 6.1, nz, 1, 1, 1); }
         // lawns around the house, hedges in front, trees on wide sides
         const L0 = 5.6 + ox, L1 = 24.4 + ox, M0 = 5.6 + oz, M1 = 24.4 + oz, g = 0.7;
         lawnR(L0 + 0.3, M0 + 0.3, x0 - g, M1 - 0.3);

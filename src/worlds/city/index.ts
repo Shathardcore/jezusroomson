@@ -13,7 +13,7 @@ import type { Interactable, World, WorldFactory } from '@/game/types';
 import { t } from '@/i18n';
 import { Destruct } from './destruct';
 import { CityFx } from './fx';
-import { carHit, cityGround, cityHit, CELL } from './gen';
+import { carHit, cityGround, cityHit, cityHitY, CELL, inLake } from './gen';
 import { KitLayer } from './kit';
 import { PLAY, Levels, type AnyLevel } from '../workshop/levels';
 import { ChurchPuzzle } from './laser';
@@ -25,6 +25,7 @@ import { Races } from './races';
 import { Shops } from './shops';
 import { Fleet, type Car, type Center, type Proxy } from './traffic';
 import { NetCars } from './netcars';
+import { LeafVeil } from './foliage';
 import { Minimap, type MapDot } from './minimap';
 import { buildVehicle, charVehicle, crumple, VDEFS, Vehicle, type VKind, type VMesh } from './vehicles';
 import { WebSwing } from './web';
@@ -51,8 +52,16 @@ const factory: WorldFactory = (ctx) => {
   // props kit: zone pieces (dirt yards, skate plazas, lakes, street banners) + editor tracks; cars ride on them
   const kit = new KitLayer(fx, (n) => ctx.sfx(n));
   C.root.add(kit.root);
+  let bbHint = 0;
+  kit.onBillboard = (smashed, sp) => {
+    if (smashed) { hud.toast(t('ci.bbSmash'), true, 2500); shakeK = Math.max(shakeK, 0.7); ctx.sfx('glass'); if (drive) fleet.damage(drive, 6, true); return; }
+    shakeK = Math.max(shakeK, Math.min(0.6, sp / 25));
+    if (drive && sp > 6) fleet.damage(drive, sp * 0.8, true);
+    if (performance.now() - bbHint > 8000) { bbHint = performance.now(); hud.toast(t('ci.bbSlow'), false, 3000); }
+  };
   Vehicle.ground = (x, z, y) => cityGround(x, z, y, 0, 0.7);
   let shakeK = 0;
+  let wading = false;
   const fleet = new Fleet(C.root, fx, {
     sfx: (n) => ctx.sfx(n),
     bumpRemote: (id, ix, iz) => net.event('city.bump', { to: id, ix: Math.round(ix * 10) / 10, iz: Math.round(iz * 10) / 10 }),
@@ -70,6 +79,7 @@ const factory: WorldFactory = (ctx) => {
   // the old red car waits at the arrival plaza
   const red = fleet.add('sedan', 0xb03030, 3, 1.1, -Math.PI / 2, 'parked');
   red.keep = true;
+  (globalThis as { jrCity?: unknown }).jrCity = { fleet, C }; // debug handle (tester screenshots)
   // one shared headlight pair follows whatever I drive (light count stays constant: no shader recompiles)
   const headL = new THREE.SpotLight(0xfff2d0, 0, 45, 0.5, 0.5, 1.6);
   headL.position.set(0, 0.8, -2.1);
@@ -660,13 +670,25 @@ const factory: WorldFactory = (ctx) => {
   });
 
   // ---- camera helpers ----
+  // the camera never sits inside a wall: march from the car to the wanted spot and stop before the first solid.
+  // `camT` (share of the way out) snaps in at once and eases back out, so it never bounces against a wall.
+  let camT = 1;
+  const camOut = new THREE.Vector3();
   const chase = (dt: number, x: number, z: number, h: number, sp: number, dist: number, yOff: number, orbit = 0, y0 = 0, tilt = 0) => {
     const L = dist + Math.abs(sp) * 0.08;
     const back = new THREE.Vector3(0, 3.2 + yOff + Math.sin(tilt) * L, L * Math.cos(tilt)).applyAxisAngle(UP, h + orbit);
     camPos.lerp(back.add(new THREE.Vector3(x, y0, z)), Math.min(1, dt * (orbit || tilt ? 12 : 5)));
-    // keep the camera out of buildings
-    if (cityHit(camPos.x, camPos.z, 0.3)) camPos.lerp(new THREE.Vector3(x, camPos.y + 2, z), 0.35);
-    engine.camera.position.copy(camPos);
+    const py = y0 + 1.7 + yOff * 0.3;
+    let hit = 1;
+    const N = 16;
+    for (let i = 1; i <= N; i++) {
+      const f = i / N;
+      const qx = x + (camPos.x - x) * f, qy = py + (camPos.y - py) * f, qz = z + (camPos.z - z) * f;
+      if (cityHitY(qx, qz, 0.4, qy - 0.5, 0, 1)) { hit = Math.max(0.12, (i - 1.5) / N); break; }
+    }
+    camT = hit < camT ? hit : camT + (hit - camT) * Math.min(1, dt * 2.2);
+    camOut.set(x + (camPos.x - x) * camT, py + (camPos.y - py) * camT, z + (camPos.z - z) * camT);
+    engine.camera.position.copy(camOut);
     if (shakeK > 0) engine.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shakeK * 0.4, (Math.random() - 0.5) * shakeK * 0.4, 0));
     engine.camera.lookAt(x, y0 + 1.2 + yOff * 0.3, z);
     engine.camera.fov += (player.fovTarget + Math.abs(sp) * 0.5 + (drive && drive.v.nitro > 0 ? 8 : 0) - engine.camera.fov) * Math.min(1, dt * 3);
@@ -683,7 +705,8 @@ const factory: WorldFactory = (ctx) => {
   };
 
   const centers: Center[] = [];
-  const minimap = new Minimap();
+  const minimap = new Minimap((open) => { input.blocked = open; if (open) document.exitPointerLock?.(); });
+  const leafVeil = new LeafVeil();
   const dots: MapDot[] = [];
   const camDir = new THREE.Vector3();
   const tint = (id: string) => { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 80% 62%)`; };
@@ -743,6 +766,14 @@ const factory: WorldFactory = (ctx) => {
         if (impact > 6) fx.spark(v.x - Math.sin(v.heading) * v.def.len * 0.5, 0.6, v.z - Math.cos(v.heading) * v.def.len * 0.5, 12);
       }
       destruct.scan(v, true);
+      // lakes: the car wades in, slows hard and throws water
+      if (v.y < -0.15 && inLake(v.x, v.z)) {
+        const k = Math.min(1, dt * (1.2 - v.y));
+        v.vx *= 1 - k; v.vz *= 1 - k;
+        const sp = Math.hypot(v.vx, v.vz);
+        if (sp > 1.5) for (let i = 0; i < Math.min(4, sp / 3); i++) fx.spray(v.x + (Math.random() - 0.5) * v.def.wid * 1.4, 0.1, v.z + (Math.random() - 0.5) * v.def.len);
+        if (!wading) { wading = true; ctx.sfx('water'); }
+      } else wading = false;
       engineSound(v, mv.y);
       px = v.x; pz = v.z;
       player.pos.copy(v.seatWorld(0, tmpV));
@@ -812,13 +843,19 @@ const factory: WorldFactory = (ctx) => {
     findVehicle();
     const mTarget = missions.update(dt, time);
     races.update(dt, time);
-    const target = races.target() ?? mTarget;
+    const wp = minimap.waypoint;
+    const target = races.target() ?? mTarget ?? (wp ? { x: wp.x, z: wp.z, label: t('mm.wp') } : null);
     if (target) {
       const yaw = drive ? drive.v.heading : player.yaw;
       const ang = Math.atan2(-(target.x - px), -(target.z - pz)) - yaw;
       hud.compass(-Math.atan2(Math.sin(ang), Math.cos(ang)), `${target.label} · ${Math.round(Math.hypot(target.x - px, target.z - pz))} m`);
     } else hud.compass(null);
     drawMap(dt, px, pz, target);
+    leafVeil.update(dt, engine.camera.position, C.breakables);
+    // wading into a lake on foot
+    if (!drive && !ride && player.pos.y < -0.25 && inLake(player.pos.x, player.pos.z)) {
+      if (!wading) { wading = true; ctx.sfx('water'); for (let i = 0; i < 10; i++) fx.spray(player.pos.x, 0.1, player.pos.z); }
+    } else if (!drive) wading = false;
   };
 
   setMood(false);
@@ -924,6 +961,7 @@ const factory: WorldFactory = (ctx) => {
       destruct.dispose();
       netCars.dispose();
       minimap.dispose();
+      leafVeil.dispose();
       fleet.dispose();
       kit.dispose();
       Vehicle.ground = null;

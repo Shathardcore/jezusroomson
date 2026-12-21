@@ -8,7 +8,7 @@ import { box, canvasTex, mat } from '@/engine/build';
 import { t } from '@/i18n';
 import type { WorldContext } from '@/game/types';
 import type { CityFx } from './fx';
-import { CELL } from './gen';
+import { CELL, closedH } from './gen';
 import type { Vehicle } from './vehicles';
 
 const MARKS = 700;
@@ -18,7 +18,7 @@ export function repairAt(cx: number, cz: number): boolean {
   if (Math.abs(cx) <= 1 && Math.abs(cz) <= 1) return false; // keep the plaza and the race start clear
   let h = ((cx * 92837111) ^ (cz * 689287499)) >>> 0;
   h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
-  return h % 100 < 9;
+  return h % 100 < 9 && !closedH(cx, cz);
 }
 /** Station centre on the road (x along the road, z = road line). */
 const stationPos = (cx: number, cz: number) => [cx * CELL + 12, cz * CELL] as const;
