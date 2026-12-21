@@ -96,7 +96,12 @@ export class Social {
     this.hud.status('');
   }
   private key(e: KeyboardEvent): void {
-    if (this.input.blocked) return;
+    if (e.target instanceof HTMLInputElement) return;
+    if (this.input.blocked && !this.menuFor) {
+      // offers can be answered from full-screen mini-games too
+      if ((e.code === 'KeyY' || e.code === 'KeyN') && this.hud.answer(e.code === 'KeyY')) e.preventDefault();
+      return;
+    }
     if (e.code === 'KeyY' && this.hud.answer(true)) { e.preventDefault(); return; }
     if (e.code === 'KeyN' && this.hud.answer(false)) { e.preventDefault(); return; }
     if (!this.menuFor) return;

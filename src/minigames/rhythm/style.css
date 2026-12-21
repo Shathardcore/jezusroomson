@@ -42,3 +42,11 @@
   .rh-dt { max-height: 40vh; }
   .rh-sel { padding: 14px; }
 }
+/* duel: invite block on the song screen */
+.rh-duel { margin-top: 12px; display: grid; gap: 8px; }
+.rh-duel small { color: #b9acd8; font-size: 12px; line-height: 1.35; }
+.rh-duel .ev-list { margin: 0; }
+.rh-dbtn { padding: 9px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.06); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.rh-dbtn:hover { background: rgba(255,255,255,.14); }
+.rh-dbtn.on { background: var(--sc, #b44dff); border-color: transparent; }
+.rh-dt { overflow-y: auto; }

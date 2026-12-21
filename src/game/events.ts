@@ -23,19 +23,34 @@ export interface EvSpec {
   kind: string;
   /** shown on invites and the intro card (already translated) */
   title: string;
+  /** small payload every participant gets (song + mode…) */
+  data?: unknown;
   world: string;
   /** where guests appear (spread around it) */
   spot: World['spawn'];
   /** intro length before the start, s (default 6; the last 3 are the countdown) */
   intro?: number;
 }
-export interface EvStart { id: string; kind: string; host: string; players: string[]; in: number; title: string }
+export interface EvStart { id: string; kind: string; host: string; players: string[]; in: number; title: string; data?: unknown }
 
-interface Inv { id: string; k: string; title: string; world: string; spot: World['spawn']; to: string[]; use?: 1 }
-type St = 'inv' | 'way' | 'rdy' | 'no';
+interface Inv { id: string; k: string; title: string; world: string; spot: World['spawn']; to: string[]; use?: 1; data?: unknown }
+export type St = 'inv' | 'way' | 'rdy' | 'no';
+/** Non-modal invite list (an activity draws it itself, e.g. inside its own screen). */
+export interface Lobby {
+  id: string;
+  status(id: string): St | null;
+  others(): { id: string; name: string }[];
+  where(id: string): string;
+  invite(ids: string[]): void;
+  /** sends the start to everyone ready and returns it */
+  start(): EvStart;
+  cancel(): void;
+}
 
 export interface EventsApi {
   gather(spec: EvSpec): Promise<EvStart | null>;
+  /** The same as gather without the modal panel: the caller shows the rows (see `lobbyRows`). */
+  lobby(spec: EvSpec, onChange?: () => void): Lobby;
   /**
    * Open invite to everyone online for a versus mini-game I just started here (no lobby, no waiting):
    * whoever accepts is brought to where I stand, facing the same way, and presses «use» on the same machine.
@@ -99,66 +114,78 @@ export class Events implements EventsApi {
   }
 
   // ---------------------------------------------------------------- host
-  gather(spec: EvSpec): Promise<EvStart | null> {
+  lobby(spec: EvSpec, onChange: () => void = () => {}): Lobby {
     const net = this.net;
     const id = net.myId + '.' + Date.now().toString(36);
     const intro = spec.intro ?? 6;
-    const others = net.online ? net.roster.filter((p) => p.id !== net.myId) : [];
-    if (!others.length) return Promise.resolve({ id, kind: spec.kind, host: net.myId, players: [net.myId], in: 3, title: spec.title });
-    return new Promise((resolve) => {
-      const st = new Map<string, St>();
-      let finished = false;
-      const offs: (() => void)[] = [];
-      const mine = (fn: (d: { id: string }, from: string) => void) => (d: unknown, from: string) => { if ((d as { id: string }).id === id) fn(d as { id: string }, from); };
-      offs.push(net.onEvent('ev.acc', mine((_, from) => { st.set(from, 'way'); draw(); })));
-      offs.push(net.onEvent('ev.rdy', mine((_, from) => { st.set(from, 'rdy'); draw(); Audio.sfx('join'); })));
-      offs.push(net.onEvent('ev.no', mine((_, from) => { st.set(from, 'no'); draw(); })));
-      const off = () => offs.forEach((f) => f());
-      const invite = (ids: string[]) => {
+    const st = new Map<string, St>();
+    let closed = false;
+    const offs: (() => void)[] = [];
+    const mine = (s2: St, sfx?: 'join') => (d: unknown, from: string) => {
+      if ((d as { id: string }).id !== id || closed) return;
+      st.set(from, s2);
+      if (sfx) Audio.sfx(sfx);
+      onChange();
+    };
+    offs.push(net.onEvent('ev.acc', mine('way')), net.onEvent('ev.rdy', mine('rdy', 'join')), net.onEvent('ev.no', mine('no')));
+    const end = () => { closed = true; offs.forEach((f) => f()); };
+    return {
+      id,
+      status: (pid) => st.get(pid) ?? null,
+      others: () => (net.online ? net.roster.filter((p) => p.id !== net.myId) : []),
+      where: (pid) => this.whereOf(pid),
+      invite: (ids) => {
         const to = ids.filter((i) => st.get(i) !== 'rdy' && st.get(i) !== 'way');
-        if (!to.length) return;
+        if (!to.length || closed) return;
         for (const i of to) st.set(i, 'inv');
-        net.event('ev.inv', { id, k: spec.kind, title: spec.title, world: spec.world, spot: spec.spot, to } satisfies Inv);
+        net.event('ev.inv', { id, k: spec.kind, title: spec.title, world: spec.world, spot: spec.spot, to, data: spec.data } satisfies Inv);
         Audio.sfx('ui');
-        draw();
-      };
-      const finish = (go: boolean) => {
-        if (finished) return;
-        finished = true;
-        off();
-        if (!go) { net.event('ev.x', { id }); resolve(null); return; }
-        const players = [net.myId, ...[...st].filter(([, s]) => s === 'rdy').map(([i]) => i)];
-        const e: EvStart = { id, kind: spec.kind, host: net.myId, players, in: players.length > 1 ? intro : 3, title: spec.title };
+        onChange();
+      },
+      start: () => {
+        end();
+        const players = [net.myId, ...[...st].filter(([, s2]) => s2 === 'rdy').map(([i]) => i)];
+        const e: EvStart = { id, kind: spec.kind, host: net.myId, players, in: players.length > 1 ? intro : 3, title: spec.title, data: spec.data };
         if (players.length > 1) net.event('ev.go', e); // fires locally too → intro for me as well
-        resolve(e);
-      };
-      let list: HTMLElement;
+        return e;
+      },
+      cancel: () => { if (closed) return; end(); net.event('ev.x', { id }); },
+    };
+  }
+
+  gather(spec: EvSpec): Promise<EvStart | null> {
+    const net = this.net;
+    if (!net.online || !net.roster.some((p) => p.id !== net.myId)) {
+      return Promise.resolve({ id: net.myId + '.' + Date.now().toString(36), kind: spec.kind, host: net.myId, players: [net.myId], in: 3, title: spec.title, data: spec.data });
+    }
+    return new Promise((resolve) => {
+      let finished = false;
+      let list: HTMLElement | null = null;
       let sig = '';
       const draw = () => {
         if (!list) return;
         // rebuild only on change: a redraw under the cursor would swallow the click
-        const now = net.roster.map((p) => p.id + ':' + p.name + ':' + (st.get(p.id) ?? '') + ':' + this.whereOf(p.id)).join('|');
+        const now = lb.others().map((p) => p.id + ':' + p.name + ':' + (lb.status(p.id) ?? '') + ':' + lb.where(p.id)).join('|');
         if (now === sig) return;
         sig = now;
-        const rows = net.roster.filter((p) => p.id !== net.myId).map((p) => {
-          const s = st.get(p.id);
-          const row = el('div', 'ev-row');
-          const where = this.whereOf(p.id);
-          row.append(el('b', '', p.name), el('small', '', where), el('span', 'ev-st ' + (s ?? ''), s ? t(`ev.st.${s}` as never) : ''));
-          if (!s || s === 'no') { const b = el('button', 'btn small', t('ev.invite')); b.onclick = () => invite([p.id]); row.append(b); }
-          return row;
-        });
-        list.replaceChildren(...(rows.length ? rows : [el('p', 'hint', t('ev.nobody'))]));
+        list.replaceChildren(...lobbyRows(lb));
+      };
+      const lb = this.lobby(spec, draw);
+      const finish = (go: boolean) => {
+        if (finished) return;
+        finished = true;
+        if (!go) { lb.cancel(); resolve(null); return; }
+        resolve(lb.start());
       };
       this.panel((close) => {
         list = el('div', 'ev-list');
         const all = el('button', 'btn', t('ev.inviteAll'));
-        all.onclick = () => invite(net.roster.filter((p) => p.id !== net.myId).map((p) => p.id));
+        all.onclick = () => lb.invite(lb.others().map((p) => p.id));
         const go = el('button', 'btn primary', t('ev.start'));
         go.onclick = () => { finish(true); close(); };
-        const solo = el('button', 'btn ghost small', t('ev.cancel'));
-        solo.onclick = () => { finish(false); close(); };
-        const card = el('div', 'panel ev-panel', el('h2', '', spec.title), el('p', 'hint', t('ev.hint')), list, el('div', 'col', all, go, solo));
+        const no = el('button', 'btn ghost small', t('ev.cancel'));
+        no.onclick = () => { finish(false); close(); };
+        const card = el('div', 'panel ev-panel', el('h2', '', spec.title), el('p', 'hint', t('ev.hint')), list, el('div', 'col', all, go, no));
         draw();
         const tick = setInterval(() => { if (finished || !card.isConnected) clearInterval(tick); else draw(); }, 1000);
         return card;
@@ -249,6 +276,18 @@ export class Events implements EventsApi {
     setTimeout(() => box.classList.add('out'), card * 1000 - 400);
     setTimeout(() => { box.remove(); if (this.introEl === box) this.introEl = null; if (!wasFrozen) p.frozen = false; }, card * 1000);
   }
+}
+
+/** Player rows with status and a «Позвать» button, for any screen that hosts a lobby. */
+export function lobbyRows(lb: Lobby): HTMLElement[] {
+  const rows = lb.others().map((p) => {
+    const s = lb.status(p.id);
+    const row = el('div', 'ev-row');
+    row.append(el('b', '', p.name), el('small', '', lb.where(p.id)), el('span', 'ev-st ' + (s ?? ''), s ? t(`ev.st.${s}` as never) : ''));
+    if (!s || s === 'no') { const b = el('button', 'btn small', t('ev.invite')); b.onclick = () => lb.invite([p.id]); row.append(b); }
+    return row;
+  });
+  return rows.length ? rows : [el('p', 'hint', t('ev.nobody'))];
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {

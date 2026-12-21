@@ -14,6 +14,7 @@ import { SONGS, type Song } from './songs';
 import { hitScore, makeChart, rankOf, type Built, type Hit } from './chart';
 import './style.css';
 import { setRich } from '@/ui/rich';
+import { lobbyRows, type EvStart, type Lobby } from '@/game/events';
 
 export const LANE_COLORS = ['#ff5a5a', '#5b8fd9', '#f2d14a', '#5bd98f'];
 const LANE_KEYS = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
@@ -46,7 +47,10 @@ export interface RhythmHooks {
   done?(rank: string, score: number): void;
 }
 
-export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
+/** Duel payload: song index + mode. */
+interface Duel { i: number; m: number }
+
+export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}, duelStart?: EvStart): Minigame {
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: string) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -161,6 +165,9 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
 
   // ---- versus ----
   let raceStart = 0, sendT = 0;
+  /** in a duel (invited, same start for everyone): no auto-restart, combo attacks fog the rivals' boards */
+  let duel = false, fog = 0, lobby: Lobby | null = null;
+  const FOG_EVERY = 25, FOG_T = 3;
   const racers = new Map<string, { name: string; sc: number; acc: number; hp: number; done: number }>();
   const joinRace = () => {
     racers.clear();
@@ -185,6 +192,11 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
       if (v.s !== raceStart || !raceStart) return;
       racers.set(from, { name: ctx.net.nameOf(from), sc: v.sc, acc: v.acc, hp: v.hp, done: v.done });
       drawBoard();
+    }),
+    ctx.net.onEvent('rh.atk', (d, from) => {
+      if (from === ctx.net.myId || !duel || (d as { s: number }).s !== raceStart || mode !== 'play') return;
+      fog = FOG_T;
+      ctx.hud.toast(t('rh.fogged', { p: ctx.net.nameOf(from) }));
     }),
     ctx.net.onEvent('rh.open', (d, from) => {
       if (from === ctx.net.myId) return;
@@ -249,11 +261,47 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
     go.disabled = lk;
     go.addEventListener('click', () => begin());
     dt.append(go);
+    if (!lk && ctx.net.online && ctx.net.roster.length > 1) dt.append(duelBox());
     sel.replaceChildren(hd, el('div', 'rh-bd'), setRich(el('div', 'rh-ft'), ctx.input.touch ? t('rh.helpT') : t('rh.help')));
     sel.children[1].append(ls, dt);
     ls.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
   };
+  /** «Дуэль»: invite players right from the song screen; the start comes to everyone at once. */
+  const duelBox = (): HTMLElement => {
+    const box = el('div', 'rh-duel');
+    if (!lobby) {
+      const b = el('button', 'rh-dbtn', t('rh.duel'));
+      b.addEventListener('click', () => {
+        const spec = { kind: 'rh', title: `${SONGS[cur].n} · ${t(MODES[md].k)}`, world: 'room', spot: { x: 0.2, z: -1.35, yaw: 0 }, data: { i: cur, m: md } satisfies Duel, intro: 7 };
+        lobby = ctx.events.lobby(spec, () => { if (mode === 'select') renderSel(); });
+        lobby.invite(lobby.others().map((p) => p.id));
+        renderSel();
+      });
+      box.append(b, el('small', '', t('rh.duelHint')));
+      return box;
+    }
+    const L = lobby;
+    const list = el('div', 'ev-list');
+    list.append(...lobbyRows(L));
+    const go = el('button', 'rh-dbtn on', t('rh.duelGo'));
+    go.addEventListener('click', () => { lobby = null; const e = L.start(); if (e.players.length > 1) beginDuel(e); else begin(); });
+    const x = el('button', 'rh-dbtn', t('ev.cancel'));
+    x.addEventListener('click', () => { L.cancel(); lobby = null; renderSel(); });
+    box.append(list, go, x);
+    return box;
+  };
+  const beginDuel = (e: EvStart) => {
+    const d = e.data as Duel;
+    if (!d || !SONGS[d.i]) return;
+    cur = d.i; md = d.m;
+    duel = true;
+    raceStart = parseInt(e.id.split('.')[1] ?? '0', 36) || Date.now();
+    racers.clear();
+    for (const id of e.players) racers.set(id, { name: ctx.net.nameOf(id), sc: 0, acc: 0, hp: 100, done: 0 });
+    begin(e.in);
+  };
   const showSel = () => {
+    if (duel) { duel = false; ctx.events.done(); }
     mode = 'select';
     hooks.beat?.(-1);
     clearInterval(timer);
@@ -265,8 +313,8 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
   };
 
   // ---- play ----
-  const begin = () => {
-    if (!unlocked(cur)) { ctx.sfx('bad'); ctx.hud.toast('🔒 ' + lockTxt(cur)); return; }
+  const begin = (delay = 0.6) => {
+    if (!duel && !unlocked(cur)) { ctx.sfx('bad'); ctx.hud.toast('🔒 ' + lockTxt(cur)); return; }
     Audio.unlock();
     A = Audio.ctx;
     if (!ensureBus() || !A) return;
@@ -276,14 +324,14 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
     chart = r.chart; B = r.built; sp = r.sp; len = B.len * sp;
     bus!.gain.cancelScheduledValues(A.currentTime);
     bus!.gain.setTargetAtTime(VOL * Save.get('vol', 0.8), A.currentTime, 0.02);
-    t0 = A.currentTime + 0.6; next = t0; step = 0; kicks = [];
+    t0 = A.currentTime + Math.max(0.6, delay); next = t0; step = 0; kicks = [];
     sc = 0; cb = 0; mx = 0; hit = 0; per = 0; miss = 0; hp = 100; pops = []; res = null;
     mode = 'play';
     sel.hidden = true;
     panel.hidden = false;
     clearInterval(timer);
     timer = window.setInterval(sched, 25);
-    if (!restart) joinRace();
+    if (!restart && !duel) joinRace();
     restart = false;
     if (ctx.net.online) racers.set(ctx.net.myId, { name: ctx.net.nameOf(ctx.net.myId), sc: 0, acc: 0, hp: 100, done: 0 });
     drawBoard();
@@ -302,6 +350,7 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
       if (pf) per++;
       sc += hitScore(pf, cb, MODES[md].mul);
       hp = Math.min(100, hp + 2);
+      if (duel && cb % FOG_EVERY === 0) { ctx.net.event('rh.atk', { s: raceStart }); pops.push({ l, t: 0, g: true, txt: t('rh.fogSent') }); }
       pops.push({ l, t: 0, g: pf, txt: t(pf ? 'rh.perfect' : 'rh.good') });
       const now = A.currentTime;
       o(now, song.ld, mf(b.m), 0, b.dur || 0.32, song.ld === 'sine' ? 0.16 : 0.1, 3200);
@@ -309,7 +358,7 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
       hooks.fly?.(l, false);
     } else {
       cb = 0;
-      if (autoRe) restart = true; else hp -= 3;
+      if (autoRe && !duel) restart = true; else hp -= 3;
       o(A.currentTime, 'sawtooth', 140, 90, 0.1, 0.04);
     }
   };
@@ -325,6 +374,7 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
     if (ok && (rank === 'S' || rank === 'A')) ctx.flag('ach.simon10', true);
     if (ok) ctx.flag('ach.song', true);
     res = { ok, acc, rank, rec: ok && sc > prev };
+    if (duel) { duel = false; ctx.events.done(); }
     status(1);
     hooks.done?.(rank, sc);
     ctx.sfx(ok ? 'win' : 'over');
@@ -371,6 +421,13 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
       c.beginPath(); c.moveTo(x + 8, y - 26); c.quadraticCurveTo(x + 22, y - 18, x + 18, y - 6); c.quadraticCurveTo(x + 16, y - 16, x + 8, y - 16); c.fill();
       c.globalAlpha = 1; c.shadowBlur = 0;
     }
+    if (fog > 0) { // rival's combo attack: the top of the board is covered, notes show up late
+      fog = Math.max(0, fog - dt);
+      const k = Math.min(1, fog * 2, (FOG_T - fog) * 4);
+      const fg = c.createLinearGradient(0, 0, 0, HY * 0.72);
+      fg.addColorStop(0, song.col[0]); fg.addColorStop(0.75, song.col[0]); fg.addColorStop(1, 'rgba(0,0,0,0)');
+      c.globalAlpha = 0.97 * k; c.fillStyle = fg; c.fillRect(0, 0, CW, HY * 0.72); c.globalAlpha = 1;
+    }
     for (let j = 0; j < 4; j++) {
       c.strokeStyle = LANE_COLORS[j]; c.lineWidth = fl[j] > 0.1 ? 6 : 3;
       c.beginPath(); c.arc(j * LW + LW / 2, HY, 22 + lv * 3, 0, 6.3); c.stroke();
@@ -396,7 +453,7 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
     c.fillStyle = '#fff'; c.fillRect(CW - 110, 28, 98 * prog, 4);
     c.textAlign = 'center';
     if (cb >= 5) { c.font = '800 34px system-ui,sans-serif'; c.fillStyle = song.col[1]; c.globalAlpha = 0.85; c.fillText(cb + '×', CW / 2, CH / 2 - 40); c.globalAlpha = 1; }
-    if (mode === 'play' && tm < 0) { c.font = '700 30px system-ui'; c.fillStyle = '#fff'; c.fillText(t('rh.ready'), CW / 2, CH / 2); }
+    if (mode === 'play' && tm < 0) { c.font = '700 30px system-ui'; c.fillStyle = '#fff'; c.fillText(tm < -0.7 ? String(Math.ceil(-tm - 0.6)) : t('rh.ready'), CW / 2, CH / 2); }
     if (mode === 'res' && res) {
       c.fillStyle = 'rgba(8,6,16,.78)'; c.fillRect(0, 0, CW, CH);
       c.fillStyle = res.ok ? song.col[1] : '#ff5a5a'; c.font = '800 72px system-ui'; c.fillText(res.rank, CW / 2, CH / 2 - 70);
@@ -417,7 +474,7 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
     if (mode === 'play' && A) {
       sched();
       const tm = A.currentTime - t0;
-      for (const q of chart) if (!q.s && tm > q.t + 0.15) { q.s = -1; cb = 0; miss++; if (autoRe) restart = true; else hp -= 6; }
+      for (const q of chart) if (!q.s && tm > q.t + 0.15) { q.s = -1; cb = 0; miss++; if (autoRe && !duel) restart = true; else hp -= 6; }
       if (restart) {
         silence();
         o(A.currentTime, 'sawtooth', 160, 70, 0.25, 0.06);
@@ -479,11 +536,14 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}): Minigame {
       for (const ev of ['pointerdown', 'mousedown', 'click', 'wheel']) root.addEventListener(ev, block);
       addEventListener('keydown', onKey, true);
       showSel();
+      if (duelStart) beginDuel(duelStart);
       last = performance.now();
       raf = requestAnimationFrame(frame);
     },
     action: () => true,
     stop() {
+      lobby?.cancel();
+      if (duel) ctx.events.done();
       cancelAnimationFrame(raf);
       clearInterval(timer);
       silence();
