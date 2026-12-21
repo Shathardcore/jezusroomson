@@ -16,7 +16,7 @@ import { WORLDS } from '@/worlds';
 const WORLD_NAMES: Record<string, string> = {
   room: 'Комната', flight: 'Полёт', city: 'Город', nether: 'Незер', table: 'Стол (напёрстки)',
   attic: 'Чердак (21, чай)', pool: 'Бассейн (Которидор)', epilogue: 'Эпилог', island: 'Остров (Мегалодон)',
-  pad: 'Мягкая палата (концовка)', backrooms: 'Бэкрумы', arena: 'Арена (крыша)',
+  pad: 'Мягкая палата (концовка)', backrooms: 'Бэкрумы', arena: 'Арена (крыша)', drawn: 'Нарисованный мир (кооп)',
 };
 
 export function initDev(game: Game, input: Input, start: () => Promise<void>): void {

@@ -12,6 +12,7 @@
  */
 const SVG: Record<string, string> = {
   '⏱': '<circle cx="12" cy="13.5" r="8.5"/><rect x="10" y="1.5" width="4" height="3" rx="1"/><path d="M12 13.5V8" stroke-width="2"/><circle cx="12" cy="13.5" r="1.5" fill="#fff"/>',
+  '🖍': '<path d="M15 3l6 6-11 11H4v-6z"/><path d="M12 6l6 6M4 14l6 6" stroke-width="1.6"/>',
   '☕': '<path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H17" stroke-width="2"/><rect x="5.5" y="9" width="10" height="2.2"/><path d="M8 3c-1 1.5 1 2.5 0 4M12 3c-1 1.5 1 2.5 0 4" stroke-width="1.4"/>',
   '⚔': '<path d="M4 3l11 11-2 2L2 5V3zM20 3L9 14l2 2L22 5V3z"/><path d="M5 15l4 4M19 15l-4 4" stroke-width="3"/>',
   '⚙': '<path d="M10 2h4l.6 3 2.4 1 2.6-1.7 2.8 2.8L20.7 9.7l1 2.3 2.3.6v4l-3 .6-1 2.4 1.7 2.6-2.8 2.8-2.6-1.7-2.4 1-.6 3h-4l-.6-3-2.4-1-2.6 1.7-2.8-2.8L5 17.3 4 15l-3-.6v-4l3-.6 1-2.4L3.3 4.8l2.8-2.8L8.7 3.7 11 2.7z" transform="scale(.92) translate(1 1)"/><circle cx="12" cy="12" r="3.5" fill="#fff"/>',

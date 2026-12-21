@@ -119,6 +119,7 @@ export const ACHIEVEMENTS: AchDef[] = [
   { flag: 'ach.meg', icon: '🦈', name: 'pr.a.meg', desc: 'ach.meg' },
   // story milestones that take the whole game
   { flag: 'story.end', icon: '🏝', name: 'pr.a.end', desc: 'pr.a.end.d', secret: true },
+  { flag: 'ach.coopend', icon: '🖍️', name: 'pr.a.coopend', desc: 'pr.a.coopend.d', secret: true },
   { flag: 'ach.truend', icon: '🌅', name: 'pr.a.truend', desc: 'pr.a.truend.d', secret: true },
 ];
 

@@ -19,6 +19,7 @@ export const WORLDS: Record<string, () => Promise<{ default: WorldFactory }>> = 
   backrooms: () => import('./backrooms'),
   arena: () => import('./arena'),
   workshop: () => import('./workshop'),
+  drawn: () => import('./drawn'),
 };
 
 /** Worlds that exist in the classic game but are not ported yet. */

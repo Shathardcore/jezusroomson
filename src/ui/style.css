@@ -812,3 +812,11 @@ body:has(.ng-badge:not([hidden])) #net { top: 52px; }
 .ev-card small { letter-spacing: .3em; text-transform: uppercase; color: #ffd25a; }
 .ev-card h1 { margin: 6px 0; font-size: clamp(30px, 6vw, 64px); color: #fff; text-shadow: 0 0 8px #ff4fd8, 0 0 28px #b44dff; }
 .ev-card p { margin: 0; font-size: 16px; color: #e8dcff; }
+
+/* drawn world: «Together» ending card (crayon on paper) */
+.dw-end { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; text-align: center; opacity: 0;
+  background: radial-gradient(circle at 50% 55%, #fffdf2 0%, #fbf3dc 60%, #f1e2bd 100%); color: #2a1a10; pointer-events: auto; z-index: 90; position: fixed; }
+.dw-end h2 { margin: 0; font: 800 clamp(30px, 5vw, 54px)/1.1 'Comic Sans MS', 'Segoe Print', system-ui; letter-spacing: .02em; color: #e0442a; text-shadow: 2px 2px 0 #ffd23b; }
+.dw-end p { margin: 0; max-width: 520px; font: 500 18px/1.45 system-ui; }
+.dw-end .btn { justify-content: center; text-align: center; min-width: 200px; }
+.dw-end .dw-sub { color: #8a5226; font-weight: 700; min-height: 1em; }

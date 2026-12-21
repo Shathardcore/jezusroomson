@@ -221,3 +221,10 @@ Blocks in dependency order (⇒ = needs the block before it). The user playtests
 - `ui/EmoteWheel.ts`: the wheel never releases the pointer lock (old version did, and Chrome refuses a re-lock for ~1 s, so the mouse "broke"). While open, `Input.lookSink` routes mouse/stick deltas to a virtual cursor. Hold G + flick + release, or tap G then aim + click; 1…0 pick directly; right click / Esc / Q cancel. Touch and an unlocked mouse use the real pointer over the wheel.
 - Emotes: `EMOTES` in `game/Avatar.ts` (order = wheel order = number keys), lengths in `EMOTE_LEN`, poses in `Avatar.update`. Dance cycles 3 moves. Icons: `game/emoteIcons.ts` (one SVG path set, used by the wheel and the bubble over the head).
 - First person: `Player.emoteCam()` swings the camera to the front for the emote; it lets go on a step, a mouse look, or when the emote ends.
+
+### Co-op branch (user decision 2026-12-21: main story unchanged, works in MP; third co-op ending)
+- Story credit in MP: `game/credit.ts`. Any story flag (not `ach.*`), quest item or cassette I get is sent (`st.cr`) to players in the same world and applied there (`World.onCredit` refreshes visuals). Room window is shared (`room.window`), pool ending (`pool.end`) takes the whole group.
+- Nether: «Купаться запрещено» sign on the shore nearest the portal (lava still leads to the table).
+- Backrooms: maze from shared seed `br.seed`. With 2+ players inside, the real (drawn) door pulls everyone into `worlds/drawn` (`br.coop`).
+- `worlds/drawn/` (layout.ts scene, art.ts crayon kit, index.ts logic): ghost bridge (two plates), colouring field (crayon per player, double tiles need two), eraser ring (survive 40 s, stand by an erased friend to redraw), door home with three crayon slots → all at the door → ending «Вместе» (`story.coop`, `ach.coopend`). World master = lowest id in the world simulates; shared keys `dw.got/br/col/er`. Dev: «Можно одному» + trial shortcuts.
+- Side games: booths load `minigames/{monopoly,crocodile,alias}/index.ts` (default export `(ctx) => Minigame`) via import.meta.glob; until they exist the booth says «ещё рисуется». Built by a parallel thread.

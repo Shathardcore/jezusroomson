@@ -533,10 +533,14 @@ const factory: WorldFactory = (ctx) => {
   black.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;transition:opacity .5s;z-index:99;pointer-events:none;display:flex;align-items:center;justify-content:center;color:#a01010;font:700 34px serif;letter-spacing:.2em';
   black.textContent = t('br.seen');
   document.body.append(black);
+  // co-op branch: if friends wander the maze with me, the drawn door pulls everyone into the drawing
+  let coop = false;
   const goHome = (door: boolean) => {
+    if (door && coop) { ctx.flag('br.door', true); ctx.goTo('drawn'); return; }
     if (door) { ctx.flag('br.door', true); ctx.hud.toast(t('br.out'), true, 4500); }
     ctx.goTo('room', { x: 3.2, z: 1.4, yaw: Math.PI / 2 });
   };
+  const offCoop = net.onEvent('br.coop', () => { if (leaving < 0) { coop = true; ctx.sfx('door'); leaving = 0; } });
 
   const sp = cellC(G.start.x, G.start.z);
   const world: World = {
@@ -549,7 +553,10 @@ const factory: WorldFactory = (ctx) => {
     dev: { 'Глаз перед тобой': () => { const p = ctx.player.pos; let best = 0, bd = 0; for (let a = 0; a < 8; a++) { const yy = (a / 8) * Math.PI * 2; let d = 0; while (d < 12 && !hitWall(p.x - Math.sin(yy) * d, p.z - Math.cos(yy) * d)) d += 0.5; if (d > bd) { bd = d; best = yy; } } ctx.player.yaw = best; ctx.player.pitch = 0; fw.set(-Math.sin(best), 0, -Math.cos(best)); eye.position.copy(cam.position).addScaledVector(fw, Math.min(bd - 1, 7)); eye.position.y = 1.7; eye.visible = true; ES.life = 12; ES.watch = 0; } },
     ceiling: 1.2,
     interactables: [
-      { id: 'brDoor', label: 'br.door', at: D.p.clone().setY(1.1), radius: 1.9, use: () => { ctx.sfx('door'); leaving = 0; } },
+      { id: 'brDoor', label: 'br.door', at: D.p.clone().setY(1.1), radius: 1.9, use: () => {
+        if (net.online && net.playersIn('backrooms').length > 1) { ctx.hud.toast(t('br.coop'), true, 3000); net.event('br.coop'); return; }
+        ctx.sfx('door'); leaving = 0;
+      } },
       ...fakeDoors.map((f, i) => ({
         id: 'brFake' + i, label: 'br.door' as const, at: f.at.clone().setY(1.1), radius: 1.9, enabled: () => !f.used,
         use: () => { f.used = true; f.sign.material = new THREE.MeshBasicMaterial({ map: signTex(t('br.noExit')), transparent: true }); ctx.sfx('bad'); ES.next = Math.min(ES.next, ES.t + 1); },
@@ -644,6 +651,7 @@ const factory: WorldFactory = (ctx) => {
       }
     },
     dispose() {
+      offCoop();
       if (hum && A) { hum.g.gain.setTargetAtTime(0, A.currentTime, 0.1); hum.o.forEach((x) => x.stop(A.currentTime + 0.5)); }
       fear.remove(); cap.remove();
       setTimeout(() => { black.style.transition = 'opacity 1.2s'; black.style.opacity = '0'; setTimeout(() => black.remove(), 1300); }, 300);
