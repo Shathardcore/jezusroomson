@@ -190,7 +190,8 @@ export class Destruct {
   /** Props in the way of a moving vehicle. */
   scan(v: Vehicle, mine: boolean): void {
     const sp = Math.hypot(v.vx, v.vz);
-    if (sp < 3) return;
+    // high on a bridge deck or in the air over a jump: the street props are below
+    if (sp < 3 || v.y > 1.6) return;
     const s = Math.sin(v.heading), c = Math.cos(v.heading);
     const fx = -s, fz = -c, rx = c, rz = -s;
     const hl = v.def.len / 2, hw = v.def.wid / 2;
