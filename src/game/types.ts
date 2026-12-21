@@ -57,6 +57,8 @@ export interface World {
   ambient?(dt: number, t: number): void;
   /** Where a pet of this owner rides while the owner is mounted (car pet seat), or null to wait hidden. */
   petSeat?(ownerId: string, out: THREE.Vector3): { pos: THREE.Vector3; yaw: number } | null;
+  /** The local player threw a punch: fist at `at`, horizontal direction `dir` (break props, knock NPCs). */
+  onPunch?(at: THREE.Vector3, dir: THREE.Vector3): void;
   /** The local player played an emote (wave, dance…). */
   onEmote?(e: string): void;
   dispose?(): void;

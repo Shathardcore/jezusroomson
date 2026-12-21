@@ -94,6 +94,14 @@ export class Game {
       this.hud.coins(fmtTok(Wallet.bal), this.coinsPinned(), d < 0 ? d : 0);
     });
     input.on('action', (a) => this.onAction(a));
+    // other players are solid: I can't walk through them (each side pushes itself out)
+    const self = this;
+    this.player.bodies = function* () {
+      if (!self.world) return;
+      for (const r of net.others(self.world.id)) if (!r.mount) yield r.root.position;
+    };
+    // punches: the puncher announces, every victim checks itself (like gun KOs)
+    net.onEvent('pl.p', (d, from) => this.onPunch(d as PunchMsg, from));
     engine.onUpdate((dt, time) => this.update(dt, time));
   }
 
@@ -246,11 +254,41 @@ export class Game {
     return best;
   }
 
+  private punchHeld = false;
+  /** LMB / RT with empty hands, on foot: jab. */
+  private pollPunch(busy: boolean): void {
+    const i = this.input, p = this.player, w = this.world!;
+    const held = !i.blocked && (i.held('Mouse0') || i.held('Pad7'));
+    const edge = held && !this.punchHeld;
+    this.punchHeld = held;
+    if (!edge || this.minigame || this.overlay || w.customControl || p.mount || p.gear || p.frozen || (i.mouseUse && this.focus) || busy) return;
+    if (!p.punch()) return;
+    const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
+    this.net.event('pl.p', { x: +p.pos.x.toFixed(2), y: +p.pos.y.toFixed(2), z: +p.pos.z.toFixed(2), dx: +(-s).toFixed(3), dz: +(-c).toFixed(3), w: w.id } satisfies PunchMsg);
+    const at = new THREE.Vector3(p.pos.x - s * 0.75, p.pos.y + 1.1, p.pos.z - c * 0.75);
+    w.onPunch?.(at, new THREE.Vector3(-s, 0, -c));
+  }
+  private onPunch(d: PunchMsg, from: string): void {
+    if (!this.world || d.w !== this.world.id) return;
+    if (from === this.net.myId) return;
+    const r = this.net.others(d.w).find((o) => o.id === from);
+    r?.avatar.punch(Math.random() < 0.5);
+    const p = this.player;
+    if (p.mount) return;
+    // fist reaches ~1.1 m in a 70° cone in front of the puncher
+    const ex = p.pos.x - d.x, ez = p.pos.z - d.z, dist = Math.hypot(ex, ez);
+    if (dist > 1.15 || Math.abs(p.pos.y - d.y) > 1.2) return;
+    if (dist > 0.2 && (ex * d.dx + ez * d.dz) / dist < 0.55) return;
+    p.shove(d.dx * 5.5, d.dz * 5.5, 2.4);
+    Audio.sfx('thud');
+  }
+
   private update(dt: number, time: number): void {
     if (!this.world) return;
     if (!this.running) { this.world.ambient?.(dt, time); return; }
     this.input.pollGamepad(dt);
     const kp = this.keeper.active(this.world, !!this.minigame || this.overlay);
+    this.pollPunch(kp);
     if (!this.world.customControl) this.player.update(dt);
     if (kp) this.keeper.update(dt);
     this.world.update?.(dt, time);
@@ -266,6 +304,8 @@ export class Game {
     this.pets.update(dt, owners, this.world);
   }
 }
+
+interface PunchMsg { x: number; y: number; z: number; dx: number; dz: number; w: string }
 
 const TRACKS = { room: 1, city: 1, nether: 1, flight: 1, island: 1 };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
