@@ -153,39 +153,52 @@ export function buildCity() {
   const plinth = IM(BG, M(0x8a847a, { roughness: 0.95 }), 60, true);
   const ALL = [plinth, hyd, hydCap, bin, lawn, curb, pave, trunk, leafA, leafB, cone1, cone2, bush, pole, arm, lamp, benchS, benchL, pond, rim, fount, jet, flower, para, ac, acFan, tank, leg, tankBase, antBase, tankR, ant, antL, ...BM];
 
-  // ground: one height-mapped sheet over 16×16 cells, rebuilt around the player (streets climb between
-  // crossings, blocks are flat terraces with a grassy bank down/up to the sidewalk; gen.ts groundH)
+  // ground: one height-mapped tile per cell, made when it comes into view and kept while near (streets
+  // climb between crossings, blocks are flat terraces with a grassy bank; gen.ts groundH). Normals come
+  // from the height function itself, so neighbouring tiles light the same across their seam.
   const groundTex = groundTexture();
-  const GN = 16, SAMP = [0, 2.5, 5, 5.6, 6.35, 7.1, 7.85, 8.6, 12, 15, 18, 21.4, 22.15, 22.9, 23.65, 24.4, 25, 27.5];
-  const NV = GN * SAMP.length + 1;
-  const gGeo = new THREE.BufferGeometry();
-  const gPos = new Float32Array(NV * NV * 3), gUV = new Float32Array(NV * NV * 2), gCol = new Float32Array(NV * NV * 3);
-  {
-    const idx: number[] = [];
-    for (let j = 0; j < NV - 1; j++) for (let i = 0; i < NV - 1; i++) { const a = j * NV + i; idx.push(a, a + NV, a + 1, a + 1, a + NV, a + NV + 1); }
-    gGeo.setIndex(idx);
-  }
-  gGeo.setAttribute('position', new THREE.BufferAttribute(gPos, 3));
-  gGeo.setAttribute('uv', new THREE.BufferAttribute(gUV, 2));
-  gGeo.setAttribute('color', new THREE.BufferAttribute(gCol, 3));
-  const ground = new THREE.Mesh(gGeo, new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.7, metalness: 0.05, vertexColors: true }));
-  ground.receiveShadow = true;
-  ground.frustumCulled = false;
-  root.add(ground);
-  const at1 = (k: number, c0: number) => c0 * CELL + Math.floor(k / SAMP.length) * CELL + (k === NV - 1 ? 0 : SAMP[k % SAMP.length]);
-  const buildGround = (cx0: number, cz0: number) => {
-    const c0x = cx0 - GN / 2, c0z = cz0 - GN / 2;
-    for (let j = 0; j < NV; j++) for (let i = 0; i < NV; i++) {
-      const x = at1(i, c0x), z = at1(j, c0z), k = j * NV + i;
+  const groundM = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.7, metalness: 0.05, vertexColors: true });
+  const SAMP = [0, 2.5, 5, 5.6, 6.35, 7.1, 7.85, 8.6, 12, 15, 18, 21.4, 22.15, 22.9, 23.65, 24.4, 25, 27.5, 30];
+  const NS = SAMP.length;
+  const tileIdx: number[] = [];
+  for (let j = 0; j < NS - 1; j++) for (let i = 0; i < NS - 1; i++) { const a = j * NS + i; tileIdx.push(a, a + NS, a + 1, a + 1, a + NS, a + NS + 1); }
+  const tiles = new Map<string, THREE.Mesh>();
+  const tileGroup = new THREE.Group();
+  root.add(tileGroup);
+  const makeTile = (cx: number, cz: number): THREE.Mesh => {
+    const pos = new Float32Array(NS * NS * 3), uv = new Float32Array(NS * NS * 2), col = new Float32Array(NS * NS * 3), nor = new Float32Array(NS * NS * 3);
+    const e = 0.35;
+    for (let j = 0; j < NS; j++) for (let i = 0; i < NS; i++) {
+      const x = cx * CELL + SAMP[i], z = cz * CELL + SAMP[j], k = j * NS + i;
       const y = groundH(x, z);
-      gPos[k * 3] = x; gPos[k * 3 + 1] = y; gPos[k * 3 + 2] = z;
-      gUV[k * 2] = x / CELL; gUV[k * 2 + 1] = -z / CELL;
+      pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z;
+      uv[k * 2] = SAMP[i] / CELL; uv[k * 2 + 1] = 1 - SAMP[j] / CELL;
+      const nx = groundH(x - e, z) - groundH(x + e, z), nz = groundH(x, z - e) - groundH(x, z + e), nl = Math.hypot(nx, 2 * e, nz);
+      nor[k * 3] = nx / nl; nor[k * 3 + 1] = (2 * e) / nl; nor[k * 3 + 2] = nz / nl;
       // the bank between the sidewalk and a higher / lower terrace is grass
       const bank = Math.min(1, Math.abs(y - streetH(x, z)) * 2.5);
-      gCol[k * 3] = 1 - bank * 0.58; gCol[k * 3 + 1] = 1 - bank * 0.3; gCol[k * 3 + 2] = 1 - bank * 0.66;
+      col[k * 3] = 1 - bank * 0.58; col[k * 3 + 1] = 1 - bank * 0.3; col[k * 3 + 2] = 1 - bank * 0.66;
     }
-    gGeo.attributes.position.needsUpdate = true; gGeo.attributes.uv.needsUpdate = true; gGeo.attributes.color.needsUpdate = true;
-    gGeo.computeVertexNormals();
+    const g = new THREE.BufferGeometry();
+    g.setIndex(tileIdx);
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, groundM);
+    m.receiveShadow = true;
+    return m;
+  };
+  const GR = 8;
+  const buildGround = (cx0: number, cz0: number) => {
+    const want = new Set<string>();
+    for (let i = -GR; i < GR; i++) for (let j = -GR; j < GR; j++) {
+      const cx = cx0 + i, cz = cz0 + j, k = cx + ',' + cz;
+      want.add(k);
+      if (!tiles.has(k)) { const m = makeTile(cx, cz); tiles.set(k, m); tileGroup.add(m); }
+    }
+    for (const [k, m] of tiles) if (!want.has(k)) { tileGroup.remove(m); m.geometry.dispose(); tiles.delete(k); }
   };
 
   const church = buildChurch();

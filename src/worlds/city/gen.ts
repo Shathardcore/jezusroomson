@@ -14,20 +14,25 @@ export const ROAD = 5; // half width of the road strip around each cell border
 // ---------------------------------------------------------------------------------------------
 const NODES = new Map<number, number>();
 function rawNode(i: number, j: number): number {
-  const n = 0.55 * Math.sin(i * 0.83 + j * 0.21 + 1.7) + 0.45 * Math.sin(j * 0.71 - i * 0.37 + 0.4) + 0.5 * (zh(i, j, 77) - 0.5);
-  return Math.max(0, 6 + 5.5 * n);
+  // broad hills (a few blocks wide) plus a little per-crossing jitter
+  const n = 0.6 * Math.sin(i * 0.42 + j * 0.13 + 1.7) + 0.5 * Math.sin(j * 0.37 - i * 0.21 + 0.4) + 0.4 * (zh(i, j, 77) - 0.5);
+  return Math.max(0, 10 + 11 * n);
 }
-/** Height of the crossing at (i·CELL, j·CELL). */
+/** Target heights before slope limiting: 0 on the plaza box, one low level under the overpass. */
+function wantNode(i: number, j: number): number {
+  if (i >= -1 && i <= 2 && j >= -2 && j <= 2) return 0;
+  if (i >= -4 && i <= -2 && j >= 0 && j <= 1) return 3;
+  return rawNode(i, j);
+}
+/** Steepest allowed height change between neighbouring crossings (m per block). */
+const SLOPE = 5.5;
+/** Height of the crossing at (i·CELL, j·CELL): the slope-limited envelope of wantNode (no street is a cliff). */
 export function nodeH(i: number, j: number): number {
   const key = (i + 4096) * 8192 + (j + 4096);
   let h = NODES.get(key);
   if (h !== undefined) return h;
-  // the overpass yards (two dirt cells west of the plaza) sit on one level so the bridge meets the ground
-  const ov = i >= -4 && i <= -2 && j >= 0 && j <= 1;
-  const [ri, rj] = ov ? [-3, 0] : [i, j];
-  const di = Math.max(0, -1 - ri, ri - 2), dj = Math.max(0, -2 - rj, rj - 2);
-  const k = Math.min(1, Math.hypot(di, dj) / 3);
-  h = k * k * (3 - 2 * k) * (ov ? Math.min(2.5, rawNode(ri, rj)) : rawNode(ri, rj));
+  h = Infinity;
+  for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) h = Math.min(h, wantNode(i + a, j + b) + SLOPE * Math.hypot(a, b));
   h = Math.round(h * 4) / 4;
   NODES.set(key, h);
   return h;

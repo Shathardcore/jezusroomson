@@ -267,8 +267,10 @@ export class Player {
     // vertical
     const g = col.ground(this.pos.x, this.pos.z, this.pos.y);
     if (this.onGround) {
-      if (g > this.pos.y) this.pos.y = g;
-      else if (g < this.pos.y - 0.01) { this.onGround = false; this.vy = 0; this.jumps = 1; }
+      // walking down a slope or a step: stick to the ground instead of a string of tiny falls
+      const snap = Math.max(0.12, Math.hypot(this.vel.x, this.vel.y) * dt * 1.6);
+      if (g > this.pos.y || g >= this.pos.y - snap) this.pos.y = g;
+      else { this.onGround = false; this.vy = 0; this.jumps = 1; }
     }
     if (!this.onGround) {
       this.vy -= GRAV * dt;

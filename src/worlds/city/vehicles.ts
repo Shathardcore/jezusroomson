@@ -611,7 +611,9 @@ export class Vehicle {
       this.vy -= 17 * dt;
       this.y += this.vy * dt;
       if (this.y <= g) {
-        this.landed = Math.max(0, -this.vy);
+        // impact = falling speed relative to the ground's own slope under the car (landing on a downhill is soft)
+        const gs = (gf(this.x + this.vx * 0.05, this.z + this.vz * 0.05, this.y + 0.7) - g) / 0.05;
+        this.landed = Math.max(0, Math.min(-this.vy, gs - this.vy));
         this.y = g; this.vy = 0; this.air = false;
       }
     } else if (g < this.y - 0.3 && this.vy > -1) {

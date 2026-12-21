@@ -691,10 +691,17 @@ const factory: WorldFactory = (ctx) => {
   // `camT` (share of the way out) snaps in at once and eases back out, so it never bounces against a wall.
   let camT = 1;
   const camOut = new THREE.Vector3();
+  let camY = 0;
   const chase = (dt: number, x: number, z: number, h: number, sp: number, dist: number, yOff: number, orbit = 0, y0 = 0, tilt = 0) => {
     const L = dist + Math.abs(sp) * 0.08;
+    // the car's height is followed softly (hills, crests and bumps must not jerk the view)
+    if (Math.abs(y0 - camY) > 6) camY = y0; else camY += (y0 - camY) * Math.min(1, dt * 6);
+    y0 = camY;
     const back = new THREE.Vector3(0, 3.2 + yOff + Math.sin(tilt) * L, L * Math.cos(tilt)).applyAxisAngle(UP, h + orbit);
-    camPos.lerp(back.add(new THREE.Vector3(x, y0, z)), Math.min(1, dt * (orbit || tilt ? 12 : 5)));
+    back.add(new THREE.Vector3(x, y0, z));
+    // never behind a hill: keep the camera above the street behind the car
+    back.y = Math.max(back.y, groundH(back.x, back.z) + 1.6);
+    camPos.lerp(back, Math.min(1, dt * (orbit || tilt ? 12 : 5)));
     const py = y0 + 1.7 + yOff * 0.3;
     let hit = 1;
     const N = 16;
