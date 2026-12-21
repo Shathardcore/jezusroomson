@@ -63,6 +63,8 @@ export const BANK: Partial<Record<SfxName, Layer[]>> = {
   reload: [L('latch', 0.4, [1.05, 1.2]), L('metal-light', 0.22, [1.1, 1.3], 0.28)],
   hitmark: [L('hit', 0.16, [1.7, 2])],
   empty: [L('click', 0.35, [0.6, 0.7])],
+  shell: [L('metal-light', 0.07, [2.3, 2.9])],
+  crate: [L('thud', 0.5, [0.8, 1]), L('door-close', 0.25, [1.3, 1.5])],
   // Snake Land: soft auto-fire and apples, kept under the music (shots fire several times a second)
   spit: [L('spit', 0.13, [1.05, 1.35]), L('drip', 0.05, [1.2, 1.5])],
   eat: [L('bubble', 0.24, [0.95, 1.15]), L('shimmer-short', 0.05)],
@@ -76,7 +78,7 @@ const CORE: SfxName[] = ['step', 'jump', 'land', 'flip', 'ui', 'click', 'pickup'
 const WORLD: Record<string, SfxName[]> = {
   room: ['door', 'boom', 'thud', 'glass', 'crack', 'hurt', 'fix', 'spit', 'eat', 'swish', 'lob', 'spark', 'pop', 'coin', 'over'],
   city: ['door', 'thud', 'fix', 'over', 'boom', 'coin', 'gunP', 'reload', 'hitmark', 'hurt', 'glass'],
-  arena: ['boom', 'coin', 'gunP', 'gunS', 'gunSG', 'gunR', 'gunL', 'reload', 'hitmark', 'empty', 'hurt', 'win', 'over', 'thud', 'pickup'],
+  arena: ['boom', 'coin', 'gunP', 'gunS', 'gunSG', 'gunR', 'gunL', 'reload', 'hitmark', 'empty', 'hurt', 'win', 'over', 'thud', 'pickup', 'shell', 'crate', 'kill'],
   nether: ['thud', 'over', 'repair'],
   island: ['boom', 'water', 'shot', 'hit', 'kill', 'fix', 'hurt', 'over', 'coin'],
   pool: ['glass', 'water', 'shot', 'thud', 'crack', 'kill', 'boom', 'hurt', 'pop', 'fix', 'blip', 'over', 'coin'],

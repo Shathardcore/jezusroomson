@@ -37,18 +37,36 @@ export interface WDef {
   proj?: { speed: number; grav: number; splash: number; radius: number };
   /** scope FOV (right mouse) */
   zoom?: number;
-  /** camera kick (rad) */
+  /** camera kick (rad): how hard the viewmodel jumps */
   kick: number;
+  /** bullet speed (m/s); bullets fly and drop with gravity × `drop` */
+  speed: number;
+  drop: number;
+  /** recoil per shot (rad): climb and sideways drift; `recover` = how fast the aim comes back (rad/s) */
+  climb: number;
+  drift: number;
+  recover: number;
+  /** knockback on the target per pellet (m/s) */
+  knock: number;
+  /** after each shot: pump (shotgun) or bolt (rifle) action, seconds */
+  cycle?: number;
+  /** casing kind: 0 none, 1 brass, 2 shell */
+  casing: 0 | 1 | 2;
   /** sound name */
   snd: 'gunP' | 'gunS' | 'gunSG' | 'gunR' | 'gunL';
 }
 
 export const WEAPONS: Record<WeaponId, WDef> = {
-  pistol: { id: 'pistol', icon: '🔫', dmg: 21, pellets: 1, rate: 4.5, spread: 0.01, bloom: 0.012, fall: 30, range: 70, mag: 12, reload: 1.0, auto: false, head: 1.6, kick: 0.025, snd: 'gunP' },
-  smg: { id: 'smg', icon: '💨', dmg: 12, pellets: 1, rate: 12, spread: 0.022, bloom: 0.006, fall: 14, range: 40, mag: 32, reload: 1.5, auto: true, head: 1.3, kick: 0.012, snd: 'gunS' },
-  shotgun: { id: 'shotgun', icon: '💥', dmg: 11, pellets: 9, rate: 1.25, spread: 0.075, bloom: 0, fall: 6, range: 18, mag: 6, reload: 2.1, auto: false, head: 1.2, kick: 0.07, snd: 'gunSG' },
-  rifle: { id: 'rifle', icon: '🎯', dmg: 52, pellets: 1, rate: 0.85, spread: 0.0015, bloom: 0.05, fall: 150, range: 200, mag: 5, reload: 2.3, auto: false, head: 2, zoom: 24, kick: 0.06, snd: 'gunR' },
-  launcher: { id: 'launcher', icon: '🚀', dmg: 75, pellets: 1, rate: 0.7, spread: 0.004, bloom: 0, fall: 999, range: 999, mag: 3, reload: 2.6, auto: false, head: 1, kick: 0.09, snd: 'gunL', proj: { speed: 30, grav: 7, splash: 75, radius: 4.2 } },
+  pistol: { id: 'pistol', icon: '🔫', dmg: 21, pellets: 1, rate: 4.5, spread: 0.01, bloom: 0.012, fall: 30, range: 70, mag: 12, reload: 1.0, auto: false, head: 1.6, kick: 0.025, snd: 'gunP',
+    speed: 230, drop: 1, climb: 0.022, drift: 0.006, recover: 0.5, knock: 1.1, casing: 1 },
+  smg: { id: 'smg', icon: '💨', dmg: 12, pellets: 1, rate: 12, spread: 0.022, bloom: 0.006, fall: 14, range: 40, mag: 32, reload: 1.5, auto: true, head: 1.3, kick: 0.012, snd: 'gunS',
+    speed: 200, drop: 1, climb: 0.0095, drift: 0.007, recover: 0.42, knock: 0.6, casing: 1 },
+  shotgun: { id: 'shotgun', icon: '💥', dmg: 11, pellets: 9, rate: 1.25, spread: 0.075, bloom: 0, fall: 6, range: 18, mag: 6, reload: 2.1, auto: false, head: 1.2, kick: 0.07, snd: 'gunSG',
+    speed: 150, drop: 1.5, climb: 0.055, drift: 0.012, recover: 0.7, knock: 0.75, cycle: 0.45, casing: 2 },
+  rifle: { id: 'rifle', icon: '🎯', dmg: 52, pellets: 1, rate: 0.85, spread: 0.0015, bloom: 0.05, fall: 150, range: 200, mag: 5, reload: 2.3, auto: false, head: 2, zoom: 24, kick: 0.06, snd: 'gunR',
+    speed: 400, drop: 1, climb: 0.065, drift: 0.01, recover: 0.6, knock: 3, cycle: 0.7, casing: 1 },
+  launcher: { id: 'launcher', icon: '🚀', dmg: 75, pellets: 1, rate: 0.7, spread: 0.004, bloom: 0, fall: 999, range: 999, mag: 3, reload: 2.6, auto: false, head: 1, kick: 0.09, snd: 'gunL',
+    speed: 30, drop: 0.7, climb: 0.05, drift: 0.01, recover: 0.8, knock: 0, casing: 0, proj: { speed: 30, grav: 7, splash: 75, radius: 4.2 } },
 };
 export const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 
@@ -88,6 +106,7 @@ const cy = (r: number, l: number, m: THREE.Material, p: THREE.Object3D, x: numbe
 /** Gun model, barrel along -Z, grip at the origin. `muzzle` is where shots start. */
 export function buildGun(id: WeaponId): { root: THREE.Group; muzzle: THREE.Object3D } {
   const g = new THREE.Group();
+  g.userData.gun = id;
   const muzzle = new THREE.Object3D();
   g.add(muzzle);
   switch (id) {

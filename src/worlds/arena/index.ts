@@ -22,7 +22,8 @@ import { t, type Key } from '@/i18n';
 import { shopSpots } from '../city/shops';
 import { Bot, makeBotDefs, type BotDef, type BotHost, type Fighter } from './bots';
 import { Referee } from './referee';
-import { BASES, EXIT, HX, HZ, KIOSK, PICK_SPOTS, SPAWNS, buildArena } from './layout';
+import { BARREL_DMG, BARREL_HP, BARREL_R, BASES, CRATE_HP, EXIT, KIOSK, PICK_SPOTS, SPAWNS, buildArena } from './layout';
+import { rayBoxes, type RayBox } from '@/game/ballistics';
 
 type Mode = 'ffa' | 'zone' | 'cap';
 type Phase = 'lobby' | 'count' | 'run' | 'end';
@@ -63,7 +64,7 @@ const factory: WorldFactory = (ctx) => {
   const bots = new Map<string, Bot>();
   let myGuns: WeaponId[] = [...WEAPON_IDS];
   let spect = false; // watching (late joiner or out in zone mode)
-  let deathCam: { at: THREE.Vector3; t: number } | null = null;
+  let deathCam: { at: THREE.Vector3; t: number; hid?: boolean } | null = null;
   let disposed = false;
   let lastPhase: Phase = M.phase;
   let lastMatch = M.id;
@@ -114,17 +115,30 @@ const factory: WorldFactory = (ctx) => {
 
   // ------------------------------------------------------------------ guns
   const gunTargets: GunTarget[] = [];
-  const wallDist = (o: THREE.Vector3, dir: THREE.Vector3, max: number) => {
-    for (let s = 0.25; s < max; s += 0.25) {
-      const x = o.x + dir.x * s, y = o.y + dir.y * s, z = o.z + dir.z * s;
-      if (y <= 0.02 || (y < 6 && C.blocked(x, z, y))) return s;
-      if (Math.abs(x) > HX + 8 || Math.abs(z) > HZ + 8) return s;
-    }
-    return max;
+  // exact rays against the level; breakables are hit through `props` instead (they take damage)
+  const solid: RayBox[] = [...C.boxes.filter((b) => !b.id) as RayBox[], ...L.rayOnly];
+  const rayLevel = (o: THREE.Vector3, dir: THREE.Vector3, max: number) => {
+    const r = rayBoxes(solid, o, dir, max);
+    return r ? { t: r.t, n: r.n, mat: r.b?.mat } : null;
   };
+  const brBoxes = L.breakables.map((b) => b.box as RayBox);
+  const rayBreak = (o: THREE.Vector3, dir: THREE.Vector3, max: number) => {
+    const r = rayBoxes(brBoxes, o, dir, max, -99);
+    return r?.b ? { t: r.t, i: L.breakables.findIndex((b) => b.box === r.b) } : null;
+  };
+  /** for line of sight (bots): breakables block it too while they stand */
+  const wallDist = (o: THREE.Vector3, dir: THREE.Vector3, max: number) => Math.min(rayLevel(o, dir, max)?.t ?? max, rayBreak(o, dir, max)?.t ?? max);
+  // damage to crates and barrels: batched to the arena host, who keeps their hp
+  const brPending = new Map<number, number>();
+  let brT = 0;
+  const hitBreak = (i: number, dmg: number) => brPending.set(i, (brPending.get(i) ?? 0) + dmg);
   const guns = new Gunplay(ctx, {
     fxRoot,
+    env: C,
     wallDist,
+    ray: rayLevel,
+    posOf: (id) => bots.get(id)?.pos ?? null,
+    rootOf: (id) => bots.get(id)?.av.root ?? null,
     targets: () => {
       gunTargets.length = 0;
       if (!running() || !meIn() || guns.dead) return gunTargets;
@@ -132,9 +146,20 @@ const factory: WorldFactory = (ctx) => {
       for (const b of bots.values()) if (b.alive && foes(net.myId, b.id)) gunTargets.push({ id: b.id, pos: b.pos });
       return gunTargets;
     },
+    props: (o, dir, max) => {
+      const r = rayBreak(o, dir, max);
+      if (!r || r.i < 0) return null;
+      const br = L.breakables[r.i];
+      return { d: r.t, mat: br.kind === 'crate' ? 'wood' : 'hard', hit: (dmg) => { if (running()) hitBreak(r.i, dmg); } };
+    },
+    blast: (p, rad) => {
+      if (!running()) return;
+      L.breakables.forEach((b, i) => { if (!b.box.off) { const d = b.at.distanceTo(p); if (d < rad + 0.5) hitBreak(i, 120 * (1 - d / (rad + 0.5)) + 20); } });
+    },
     allowed: () => !spect && !deathCam && M.phase !== 'end' && M.phase !== 'count' && !truce(),
   }, {
     owned: () => myGuns,
+    bodies: true,
     get regen() { return M.mode !== 'zone' || !running(); },
     get alwaysDrawn() { return running() && meIn() && !truce(); },
     onDeath: (by) => {
@@ -300,7 +325,7 @@ const factory: WorldFactory = (ctx) => {
   const slot = (id: string) => { const i = M.players.indexOf(id); return i >= 0 ? i : M.players.length + Math.max(0, M.bots.findIndex((b) => b.id === id)); };
   const putMe = (p: THREE.Vector3, yaw: number) => { player.pos.copy(p); player.yaw = yaw; player.pitch = 0; player.vy = 0; };
   const lobbyPos = () => new THREE.Vector3(-23 + Math.random() * 2, 0, 1 + Math.random() * 3);
-  const hideMe = () => { player.pos.set(0, -30, 0); };
+  const hideMe = () => { player.pos.set(0, -30, 0); player.avatar.root.position.copy(player.pos); };
 
   // ------------------------------------------------------------------ phase changes (every client)
   const onMatch = (m: Match) => {
@@ -310,6 +335,7 @@ const factory: WorldFactory = (ctx) => {
     if (m.phase === lastPhase && !newMatch) { drawHud(); return; }
     lastPhase = m.phase; lastMatch = m.id;
     if (m.phase === 'count') {
+      resetLoose();
       stakedIn = false;
       ref = newReferee(m);
       res.hidden = true;
@@ -425,9 +451,14 @@ const factory: WorldFactory = (ctx) => {
     const h = (d as { h?: [string, number, string, WeaponId][] })?.h;
     if (!Array.isArray(h) || !isHost(from)) return;
     if (running()) ref?.botHits(from, h);
-    for (const [id, dmg, by, w] of h) if (id === net.myId && running() && meIn() && foes(net.myId, by) && typeof dmg === 'number') {
+    for (const [id, dmg, by, w] of h) {
+      if (id !== net.myId || !running() || !meIn() || !foes(net.myId, by) || typeof dmg !== 'number') continue;
       const ok = guns.guard.take(by, id, w, dmg);
-      if (ok > 0) guns.hurt(ok, by, w);
+      if (ok <= 0) continue;
+      const src = bots.get(by)?.pos;
+      guns.hurt(ok, by, w, src);
+      const k = Gunplay.knockOf(w, ok);
+      if (src && k > 0.05 && !guns.dead) { const l = Math.hypot(player.pos.x - src.x, player.pos.z - src.z) || 1; player.push(((player.pos.x - src.x) / l) * k, k > 2.5 ? 1.2 : 0, ((player.pos.z - src.z) / l) * k); }
     }
   }));
   // bot snapshots (non-hosts)
@@ -455,7 +486,14 @@ const factory: WorldFactory = (ctx) => {
   // players' hits on bots (host applies)
   offs.push(net.onEvent('gun.hit', (d, from) => {
     if (!amHost() || !running()) return;
-    for (const [id, dmg, w] of Gunplay.hitsOf(d)) { const b = bots.get(id); if (b && foes(from, id)) b.damage(Math.min(dmg, 250), from, w, botHost); }
+    for (const [id, dmg, w, , dx, dz] of Gunplay.hitsOf(d)) {
+      const b = bots.get(id);
+      if (!b || !foes(from, id)) continue;
+      const src = from === net.myId ? player.pos : net.others('arena').find((r) => r.id === from)?.root.position;
+      const kx = dx || (src ? b.pos.x - src.x : 0), kz = dz || (src ? b.pos.z - src.z : 0);
+      b.knock(kx, kz, Gunplay.knockOf(w, dmg));
+      b.damage(Math.min(dmg, 250), from, w, botHost);
+    }
   }));
   offs.push(net.onEvent('ar.in', (_d, from) => {
     if (!amHost() || S.pot.includes(from)) return;
@@ -469,6 +507,98 @@ const factory: WorldFactory = (ctx) => {
   }));
   offs.push(net.onEvent('ar.go', (d, from) => { if (amHost() && M.phase === 'lobby') void startMatch(d as GoOpts, from); }));
   offs.push(net.onEvent('ar.up', () => { /* respawned: nothing to do, positions come with poses */ }));
+
+  // ------------------------------------------------------------------ crates, barrels and loose props
+  const brHp = L.breakables.map((b) => (b.kind === 'crate' ? CRATE_HP : BARREL_HP));
+  let broken: number[] = ctx.shared.get<number[]>('ar.br', []);
+  const barrelBack = new Map<number, number>(); // host: barrels come back in ffa / capture
+  const applyBroken = (list: number[], fx: boolean) => {
+    L.breakables.forEach((b, i) => {
+      const off = list.includes(i);
+      if (off === !!b.box.off) return;
+      b.box.off = off;
+      b.mesh.visible = !off;
+      if (off && fx && b.kind === 'crate') {
+        guns.phys.chip(b.at, UP, 18, 0x8a6a48, 4.5, 0.1, 3.5);
+        guns.phys.chip(b.at, UP, 10, 0x6a5038, 3, 0.05, 2.5);
+        if (b.at.distanceTo(player.pos) < 40) ctx.sfx('crate');
+      }
+    });
+  };
+  applyBroken(broken, false);
+  /** host: damage a crate / barrel; breaking it is shared, a barrel also explodes for everyone */
+  const breakHit = (i: number, dmg: number, by: string) => {
+    const b = L.breakables[i];
+    if (!b || typeof dmg !== 'number' || broken.includes(i)) return;
+    brHp[i] -= Math.min(dmg, 250);
+    if (brHp[i] > 0) return;
+    broken = [...broken, i];
+    ctx.shared.set('ar.br', broken);
+    if (b.kind === 'barrel') { net.event('ar.bx', { i, by }); if (M.mode !== 'zone') barrelBack.set(i, 40); }
+  };
+  const resetBreakables = () => {
+    L.breakables.forEach((b, i) => { brHp[i] = b.kind === 'crate' ? CRATE_HP : BARREL_HP; });
+    broken = [];
+    barrelBack.clear();
+    ctx.shared.set('ar.br', broken);
+  };
+  offs.push(ctx.shared.watch('ar.br', (v) => { broken = (v as number[]) ?? []; applyBroken(broken, true); }));
+  offs.push(net.onEvent('ar.ph', (d, from) => {
+    if (!amHost() || !running()) return;
+    const h = (d as { h?: [number, number][] })?.h;
+    if (Array.isArray(h)) for (const x of h) if (Array.isArray(x)) breakHit(Number(x[0]), Number(x[1]), from);
+  }));
+  const tmpV = new THREE.Vector3();
+  offs.push(net.onEvent('ar.bx', (d, from) => {
+    if (!isHost(from)) return;
+    const e = d as { i?: number; by?: string };
+    const b = typeof e?.i === 'number' ? L.breakables[e.i] : undefined;
+    if (!b) return;
+    const by = String(e.by ?? 'zone');
+    const p = b.at.clone().setY(0.6);
+    b.mesh.visible = false;
+    b.box.off = true;
+    guns.fx.boom(p, BARREL_R);
+    ctx.sfx('boom');
+    guns.explode(p, BARREL_R, false);
+    guns.phys.chip(p, UP, 10, 0xc22a2a, 7, 0.07, 3);
+    if (running() && meIn() && !guns.dead) {
+      const dd = player.eye(tmpV).distanceTo(p);
+      if (dd < BARREL_R) guns.hurt(BARREL_DMG * (1 - (dd / BARREL_R) * 0.75), by, 'launcher', p);
+    }
+    if (!amHost() || !running()) return;
+    for (const bt of bots.values()) {
+      if (!bt.alive) continue;
+      const dd = tmpV.set(bt.pos.x, bt.pos.y + 0.9, bt.pos.z).distanceTo(p);
+      if (dd >= BARREL_R) continue;
+      bt.knock(bt.pos.x - p.x, bt.pos.z - p.z, 9 * (1 - dd / BARREL_R));
+      bt.damage(BARREL_DMG * (1 - (dd / BARREL_R) * 0.75), by, 'launcher', botHost);
+    }
+    // chain reaction: neighbours go off a moment later
+    L.breakables.forEach((o, j) => {
+      if (j === e.i || o.box.off) return;
+      const dd = o.at.distanceTo(p);
+      if (dd < BARREL_R + 0.6) setTimeout(() => { if (!disposed && running()) breakHit(j, o.kind === 'barrel' ? 250 : 90 * (1 - dd / (BARREL_R + 0.6)) + 40, by); }, 160 + dd * 70);
+    });
+  }));
+  const looseBodies = L.loose.map((l) => guns.phys.addBody(l.obj, l.h, l.r, l.mass));
+  const resetLoose = () => { for (const b of looseBodies) { b.obj.position.copy(b.home); b.obj.quaternion.copy(b.homeQ); b.v.set(0, 0, 0); b.w.set(0, 0, 0); b.rest = true; } };
+  const lastFeet = new Map<string, THREE.Vector3>();
+  /** walking into a cone or a bucket kicks it */
+  const bumpLoose = (id: string, feet: THREE.Vector3, dt: number) => {
+    const last = lastFeet.get(id) ?? feet.clone();
+    const vx = (feet.x - last.x) / Math.max(dt, 1e-3), vz = (feet.z - last.z) / Math.max(dt, 1e-3);
+    lastFeet.set(id, last.copy(feet));
+    if (vx * vx + vz * vz < 0.5 || vx * vx + vz * vz > 200) return;
+    for (const b of looseBodies) {
+      const o = b.obj.position;
+      if (Math.abs(o.y - feet.y) > 1.2) continue;
+      const dx = o.x - feet.x, dz = o.z - feet.z, rr = b.r + 0.32;
+      if (dx * dx + dz * dz > rr * rr) continue;
+      const l = Math.hypot(dx, dz) || 1;
+      guns.phys.push(b, tmpV.set((dx / l) * 1.5 + vx * 0.9, 1.2, (dz / l) * 1.5 + vz * 0.9), 0.6);
+    }
+  };
 
   // ------------------------------------------------------------------ host: match flow
   interface GoOpts { mode: Mode; size: number; stake: number; bots: boolean }
@@ -503,6 +633,7 @@ const factory: WorldFactory = (ctx) => {
     const zone: [number, number] = [Math.round((Math.random() - 0.5) * 16), Math.round((Math.random() - 0.5) * 10)];
     S = { left: DUR[mode], k: {}, ts: { a: 0, b: 0 }, own: '', dead: [], pot: [] };
     ctx.shared.set('ar.s', S);
+    resetBreakables();
     // pickups
     const pk: Pick[] = [];
     if (mode === 'zone') {
@@ -563,6 +694,15 @@ const factory: WorldFactory = (ctx) => {
     }
     bhT -= dt;
     if (pendingBH.size && bhT <= 0) { bhT = 0.2; net.event('ar.bh', { h: [...pendingBH].map(([id, [d, by, w]]) => [id, Math.round(d), by, w]) }); pendingBH.clear(); }
+    for (const [i, tm] of barrelBack) {
+      const n = tm - dt, at = L.breakables[i].at;
+      if (n > 0) { barrelBack.set(i, n); continue; }
+      if (humans.some((f) => Math.hypot(f.pos.x - at.x, f.pos.z - at.z) < 1.6) || [...bots.values()].some((b) => b.alive && Math.hypot(b.pos.x - at.x, b.pos.z - at.z) < 1.6)) continue;
+      barrelBack.delete(i);
+      brHp[i] = BARREL_HP;
+      broken = broken.filter((x) => x !== i);
+      ctx.shared.set('ar.br', broken);
+    }
     for (const [i, tm] of pickTimers) { const n = tm - dt; if (n <= 0) { pickTimers.delete(i); PK = PK.map((p, j) => (j === i ? [p[0], p[1], p[2], p[3], ''] : p)) as Pick[]; ctx.shared.set('ar.pk', PK); } else pickTimers.set(i, n); }
     // capture point
     let changed = false;
@@ -712,8 +852,12 @@ const factory: WorldFactory = (ctx) => {
       const host = amHost();
       if (running()) { ref?.step(dt); const was = truce(); elapsed += dt; if (was && !truce() && meIn() && !guns.dead && !guns.cur) { guns.select(myGuns[myGuns.length - 1]); ctx.sfx('horn'); } }
       if (host) hostTick(dt);
-      for (const b of bots.values()) b.view(dt, host);
+      for (const b of bots.values()) { b.view(dt, host); if (b.alive) bumpLoose(b.id, b.pos, dt); }
+      if (!spect && !deathCam) bumpLoose(net.myId, player.pos, dt);
+      for (const r of net.others('arena')) bumpLoose(r.id, r.root.position, dt);
       guns.update(dt);
+      brT -= dt;
+      if (brPending.size && brT <= 0) { brT = 0.15; net.event('ar.ph', { h: [...brPending].map(([i, v]) => [i, Math.round(v)]) }); brPending.clear(); }
       L.fans.forEach((f, i) => { f.rotation.y = time * (6 + i); });
       // pickups spin; touch to take (ask the host)
       pickViews.forEach((g, i) => {
@@ -755,7 +899,7 @@ const factory: WorldFactory = (ctx) => {
       const cam = ctx.engine.camera;
       if (deathCam) {
         deathCam.t += dt;
-        if (deathCam.t < 0.05) hideMe();
+        if (!deathCam.hid) { deathCam.hid = true; hideMe(); }
         const a = deathCam.t * 0.4;
         cam.position.set(deathCam.at.x + Math.sin(a) * 6, 4 + deathCam.t * 1.5, deathCam.at.z + Math.cos(a) * 6);
         cam.lookAt(deathCam.at.x, 0.8, deathCam.at.z);
