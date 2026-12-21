@@ -23,6 +23,8 @@ export class Player {
   jumps = 0;
   flip = 0;
   private vel = new THREE.Vector2();
+  /** outside push (hits, explosions): decays with friction, not with the stick */
+  private ext = new THREE.Vector2();
   private stepT = 0;
   private bob = 0;
   thirdPerson = Save.get('tp', false);
@@ -65,6 +67,15 @@ export class Player {
     this.vy = 0;
     this.onGround = true;
     this.vel.set(0, 0);
+    this.ext.set(0, 0);
+  }
+
+  /** Knockback: horizontal push plus an upward kick (lifts you off the ground when big enough). */
+  push(x: number, y: number, z: number): void {
+    if (this.mount) return;
+    this.ext.x += x;
+    this.ext.y += z;
+    if (y > 0.5) { this.vy = Math.max(this.vy, y); this.onGround = false; this.jumps = Math.max(this.jumps, 1); }
   }
   /** 0…1 blend of the "look at me" camera that plays an emote in first person. */
   private ecam = 0;
@@ -109,8 +120,7 @@ export class Player {
   shove(vx: number, vz: number, up = 2.2): void {
     if (this.mount || this.frozen) return;
     this.mantle = null;
-    this.vel.x += vx; this.vel.y += vz;
-    if (up > 0) { this.vy = Math.max(this.vy, up); this.onGround = false; this.jumps = 2; }
+    this.push(vx, up, vz);
     this.stagger = 0.45;
     this.avatar.hurt();
   }
@@ -221,9 +231,15 @@ export class Player {
     this.vel.x += (tx - this.vel.x) * Math.min(1, dt * acc);
     this.vel.y += (tz - this.vel.y) * Math.min(1, dt * acc);
     const col = w.collision;
-    const [nx, nz] = col.slide(this.pos.x, this.pos.z, this.pos.x + this.vel.x * dt, this.pos.z + this.vel.y * dt, this.pos.y);
-    this.vel.x = (nx - this.pos.x) / Math.max(dt, 1e-4);
-    this.vel.y = (nz - this.pos.z) / Math.max(dt, 1e-4);
+    const ex = this.ext.x * dt, ez = this.ext.y * dt;
+    const [nx, nz] = col.slide(this.pos.x, this.pos.z, this.pos.x + this.vel.x * dt + ex, this.pos.z + this.vel.y * dt + ez, this.pos.y);
+    this.vel.x = (nx - this.pos.x - ex) / Math.max(dt, 1e-4);
+    this.vel.y = (nz - this.pos.z - ez) / Math.max(dt, 1e-4);
+    if (this.ext.lengthSq() > 1e-4) {
+      if (nx === this.pos.x && Math.abs(ex) > 1e-5) this.ext.x *= -0.3;
+      if (nz === this.pos.z && Math.abs(ez) > 1e-5) this.ext.y *= -0.3;
+      this.ext.multiplyScalar(Math.exp(-dt * (this.onGround ? 7 : 1.2)));
+    } else this.ext.set(0, 0);
     const wantX = this.vel.x, wantZ = this.vel.y;
     this.pos.x = nx;
     this.pos.z = nz;

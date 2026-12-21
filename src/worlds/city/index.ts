@@ -231,6 +231,7 @@ const factory: WorldFactory = (ctx) => {
   const gunTargets: GunTarget[] = [];
   const guns = new Gunplay(ctx, {
     fxRoot: C.root,
+    env: C.col,
     wallDist: (o, dir, max) => {
       for (let s = 0.3; s < max; s += 0.3) {
         const x = o.x + dir.x * s, y = o.y + dir.y * s, z = o.z + dir.z * s;

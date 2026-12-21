@@ -6,7 +6,8 @@
  */
 import * as THREE from 'three';
 import { box, cyl, glow, mat, noiseTex, rng } from '@/engine/build';
-import { Collision } from '@/engine/Collision';
+import { Collision, type AABB } from '@/engine/Collision';
+import type { RayBox } from '@/game/ballistics';
 import { facadeMaterial, STYLES } from '../city/facades';
 
 export const HX = 32, HZ = 22;
@@ -25,11 +26,22 @@ export const PICK_SPOTS: [number, number, number][] = [
 export const KIOSK = new THREE.Vector3(-21, 0, 6.5);
 export const EXIT = new THREE.Vector3(-29.9, 0, -4.2);
 
+/** Things that break: wooden crates (splinter, then gone until the next match) and red barrels (explode). */
+export interface Breakable { kind: 'crate' | 'barrel'; mesh: THREE.Object3D; box: AABB; at: THREE.Vector3; hp: number }
+/** Loose props that tumble from bullets and blasts (cosmetic, every client simulates its own). */
+export interface Loose { obj: THREE.Object3D; h: number; r: number; mass: number }
+export const CRATE_HP = 110, BARREL_HP = 45, BARREL_R = 4.6, BARREL_DMG = 95;
+
 export function buildArena() {
   const root = new THREE.Group();
   const C = new Collision();
   C.bounds = { x0: -HX, z0: -HZ, x1: HX, z1: HZ };
   const R = rng(41);
+  const rb = (b: AABB, o: { vh?: number; ry0?: number; mat?: RayBox['mat'] }) => Object.assign(b as AABB & RayBox, o);
+  /** extra boxes bullets hit but players never touch (parapet, tank, billboard) */
+  const rayOnly: RayBox[] = [];
+  const breakables: Breakable[] = [];
+  const loose: Loose[] = [];
 
   // ---- roof slab: tar with seams and stains
   const tarTex = noiseTex('#4a4652', 0.1, 12, 512);
@@ -54,6 +66,11 @@ export function buildArena() {
     box(0.75, 0.08, HZ * 2 + 1.4, capM, { parent: root, x: s * (HX + 0.3), y: 1.14 });
   }
 
+  rayOnly.push(
+    { x0: -HX - 0.6, x1: HX + 0.6, z0: -HZ - 0.6, z1: -HZ, top: 1.18 }, { x0: -HX - 0.6, x1: HX + 0.6, z0: HZ, z1: HZ + 0.6, top: 1.18 },
+    { x0: -HX - 0.6, x1: -HX, z0: -HZ, z1: HZ, top: 1.18 }, { x0: HX, x1: HX + 0.6, z0: -HZ, z1: HZ, top: 1.18 },
+  );
+
   // ---- stairwell huts (team bases): 6×6, 3.4 m, door facing the centre
   const hutM = mat(0x7a6a80, { roughness: 0.85 });
   const doorM = mat(0x2a2430, { roughness: 0.5, metalness: 0.4 });
@@ -62,7 +79,7 @@ export function buildArena() {
     const cx = s * 29;
     box(6, 3.4, 8, hutM, { parent: root, x: cx, y: 1.7 });
     box(6.3, 0.2, 8.3, capM, { parent: root, x: cx, y: 3.5 });
-    C.addC(cx, 0, 6, 8);
+    rb(C.addC(cx, 0, 6, 8), { vh: 3.6 });
     box(0.1, 2.3, 1.4, doorM, { parent: root, x: cx - s * 3.02, y: 1.15 });
     box(0.06, 0.12, 1.6, glow(teamC[k], 2.4), { parent: root, x: cx - s * 3.04, y: 2.5, shadow: false });
     const lamp = new THREE.PointLight(teamC[k], 6, 9, 1.8);
@@ -74,7 +91,7 @@ export function buildArena() {
   // the lobby kiosk (match terminal) next to the blue hut
   box(0.9, 1.25, 0.6, doorM, { parent: root, x: KIOSK.x, y: 0.62, z: KIOSK.z });
   box(0.8, 0.5, 0.05, glow(0x5be3a8, 1.4), { parent: root, x: KIOSK.x, y: 1.1, z: KIOSK.z + 0.31, rx: -0.3, shadow: false });
-  C.addC(KIOSK.x, KIOSK.z, 0.9, 0.6);
+  rb(C.addC(KIOSK.x, KIOSK.z, 0.9, 0.6), { vh: 1.25 });
   // exit door on the side of the blue hut (back to the city)
   box(0.1, 2.3, 1.4, doorM, { parent: root, x: EXIT.x + 0.02, y: 1.15, z: EXIT.z });
   box(0.06, 0.12, 1.6, glow(0xffd24a, 2), { parent: root, x: EXIT.x, y: 2.5, z: EXIT.z, shadow: false });
@@ -86,7 +103,7 @@ export function buildArena() {
     const z = s * 15;
     box(10, 0.25, 5, deckM, { parent: root, y: 1.38, z });
     for (const lx of [-4.6, 4.6]) for (const lz of [-2.2, 2.2]) box(0.25, 1.38, 0.25, railM, { parent: root, x: lx, y: 0.69, z: z + lz });
-    C.add(-5, z - 2.5, 5, z + 2.5, 1.5);
+    rb(C.add(-5, z - 2.5, 5, z + 2.5, 1.5), { ry0: 1.25 });
     // back rail (towards the parapet) so you can't fall off; front stays open to jump down
     box(10, 0.06, 0.06, railM, { parent: root, y: 2.4, z: z + s * 2.45 });
     for (let i = 0; i <= 5; i++) box(0.06, 0.9, 0.06, railM, { parent: root, x: -5 + i * 2, y: 1.95, z: z + s * 2.45 });
@@ -114,7 +131,11 @@ export function buildArena() {
   };
   ac(-12, -8); ac(12, 8); ac(-12, 8, 1); ac(12, -8, 1); ac(-20, -14); ac(20, 14); ac(4, 0, 1); ac(-4, 0, 1);
   const crateM = mat(0x8a6a48, { roughness: 0.85 });
-  const crate = (x: number, z: number, h = 1, s = 1.1) => { box(s, h, s, crateM, { parent: root, x, y: h / 2, z, ry: R() * 0.4 }); C.addC(x, z, s, s, h); };
+  const crate = (x: number, z: number, h = 1, s = 1.1) => {
+    const m = box(s, h, s, crateM, { parent: root, x, y: h / 2, z, ry: R() * 0.4 });
+    const b = rb(C.addC(x, z, s, s, h, 'cr' + breakables.length), { mat: 'wood' });
+    breakables.push({ kind: 'crate', mesh: m, box: b, at: new THREE.Vector3(x, h / 2, z), hp: CRATE_HP });
+  };
   crate(-8, -16); crate(-6.9, -16.3, 1.6); crate(8, 16); crate(6.9, 16.3, 1.6); crate(-22, 10); crate(22, -10); crate(-16, 19); crate(16, -19);
   crate(0, -5, 0.9, 1.4); crate(0, 5, 0.9, 1.4);
   const glassM = new THREE.MeshStandardMaterial({ color: 0x9ad0ff, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.45, emissive: 0x3a5a8a, emissiveIntensity: 0.5 });
@@ -122,16 +143,17 @@ export function buildArena() {
     box(3, 0.3, 4, glassM, { parent: root, x, y: 0.15, z, shadow: false });
     box(3.2, 0.32, 0.12, capM, { parent: root, x, y: 0.16, z: z - 2 });
     box(3.2, 0.32, 0.12, capM, { parent: root, x, y: 0.16, z: z + 2 });
-    C.addC(x, z, 3, 4, 0.3);
+    rb(C.addC(x, z, 3, 4, 0.3), { mat: 'glass' });
   }
-  for (const [x, z] of [[-30, -20], [30, 20], [-26, 20], [26, -20]] as const) { box(0.9, 2.4, 0.9, brickM, { parent: root, x, y: 1.2, z }); C.addC(x, z, 0.9, 0.9); }
+  for (const [x, z] of [[-30, -20], [30, 20], [-26, 20], [26, -20]] as const) { box(0.9, 2.4, 0.9, brickM, { parent: root, x, y: 1.2, z }); rb(C.addC(x, z, 0.9, 0.9), { vh: 2.4 }); }
 
   // ---- water tower on legs (south-east corner): legs are thin colliders, you can walk under
   const tankM = mat(0x7a5a40, { roughness: 0.8 });
   const wt = new THREE.Group();
   wt.position.set(23, 0, -15);
   root.add(wt);
-  for (const [lx, lz] of [[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]]) { box(0.2, 4.2, 0.2, railM, { parent: wt, x: lx, y: 2.1, z: lz }); C.addC(23 + lx, -15 + lz, 0.22, 0.22); }
+  for (const [lx, lz] of [[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]]) { box(0.2, 4.2, 0.2, railM, { parent: wt, x: lx, y: 2.1, z: lz }); rb(C.addC(23 + lx, -15 + lz, 0.22, 0.22), { vh: 4.2 }); }
+  rayOnly.push({ x0: 21.5, x1: 24.5, z0: -16.5, z1: -13.5, top: 7.4, ry0: 4.2 });
   cyl(2.1, 2.1, 3, tankM, { parent: wt, y: 5.7 }, 20);
   cyl(0.2, 2.3, 1.1, mat(0x4a3a30, { roughness: 0.8 }), { parent: wt, y: 7.75 }, 20);
   for (let i = 0; i < 3; i++) cyl(2.15, 2.15, 0.08, railM, { parent: wt, y: 4.6 + i * 1.1 }, 20);
@@ -160,12 +182,118 @@ export function buildArena() {
   const neonL = new THREE.PointLight(0xff4adf, 14, 22, 1.6);
   neonL.position.set(0, 4.4, 2.5);
   bb.add(neonL);
+  rayOnly.push({ x0: -7.5, x1: 7.5, z0: -HZ - 1.4, z1: -HZ - 1.1, top: 5.9, ry0: 2.9 });
+
+  // ---- more cover (mirrored through the centre so both bases get the same lanes)
+  const concM = mat(0xa8a2b0, { roughness: 0.9 });
+  const stripeM = mat(0xffc23a, { roughness: 0.6 });
+  // jersey barriers around the capture point: hip-high, you shoot over them
+  const jersey = (x: number, z: number, along: 'x' | 'z') => {
+    const w = along === 'x' ? 2.4 : 0.6, d = along === 'x' ? 0.6 : 2.4;
+    box(w, 0.95, d, concM, { parent: root, x, y: 0.475, z }, 0.08);
+    box(along === 'x' ? 2.42 : 0.62, 0.12, along === 'x' ? 0.62 : 2.42, stripeM, { parent: root, x, y: 0.72, z, shadow: false });
+    C.addC(x, z, w, d, 0.95);
+  };
+  jersey(-8, -4, 'z'); jersey(8, 4, 'z'); jersey(-3.5, 9, 'x'); jersey(3.5, -9, 'x');
+  // brick half walls with a metal cap on the side lanes
+  const halfWall = (x: number, z: number, along: 'x' | 'z') => {
+    const w = along === 'x' ? 3 : 0.4, d = along === 'x' ? 0.4 : 3;
+    box(w, 1.15, d, brickM, { parent: root, x, y: 0.575, z });
+    box(w + 0.12, 0.06, d + 0.12, capM, { parent: root, x, y: 1.18, z });
+    C.addC(x, z, w, d, 1.2);
+  };
+  halfWall(-16, -6, 'x'); halfWall(16, 6, 'x'); halfWall(-14, 13, 'z'); halfWall(14, -13, 'z');
+  // air ducts in front of the decks: long, chest-high, with round vents
+  const ductM = mat(0xc4c0cc, { roughness: 0.35, metalness: 0.7 });
+  for (const s of [-1, 1]) {
+    const z = s * 11;
+    box(6, 0.8, 0.9, ductM, { parent: root, x: 0, y: 0.48, z });
+    for (const x of [-3.2, 3.2]) box(0.3, 0.08, 1.1, railM, { parent: root, x, y: 0.04, z, shadow: false });
+    for (const x of [-1.6, 1.6]) { cyl(0.22, 0.22, 0.5, ductM, { parent: root, x, y: 1.1, z }, 12); cyl(0.3, 0.3, 0.06, ventM, { parent: root, x, y: 1.36, z }, 12); }
+    C.addC(0, z, 6, 0.9, 0.88);
+  }
+  // storage sheds on the flanks (tall: break line of sight)
+  const shedM = mat(0x5a6a7a, { roughness: 0.6, metalness: 0.5 });
+  for (const s of [-1, 1]) {
+    const x = s * 13, z = s * -15;
+    box(3.6, 2.6, 2.4, shedM, { parent: root, x, y: 1.3, z });
+    for (let i = 0; i < 7; i++) box(0.05, 2.5, 2.42, railM, { parent: root, x: x - 1.5 + i * 0.5, y: 1.3, z, shadow: false });
+    box(3.8, 0.1, 2.6, capM, { parent: root, x, y: 2.65, z });
+    rb(C.addC(x, z, 3.6, 2.4), { vh: 2.7 });
+  }
+  // antenna platform (mirror of the water tower): jump up for a view over the west half
+  {
+    const x = -23, z = 15;
+    box(3.2, 1, 3.2, deckM, { parent: root, x, y: 0.5, z });
+    C.addC(x, z, 3.2, 3.2, 1);
+    const dish = new THREE.Mesh(new THREE.SphereGeometry(0.9, 18, 8, 0, Math.PI * 2, 0, 1.1), mat(0xe8e4ee, { roughness: 0.4, metalness: 0.3, side: THREE.DoubleSide }));
+    dish.position.set(x + 0.6, 2.1, z + 0.6);
+    dish.rotation.set(-0.9, 0.8, 0);
+    dish.castShadow = true;
+    root.add(dish);
+    box(0.1, 1.2, 0.1, railM, { parent: root, x: x + 0.6, y: 1.6, z: z + 0.6 });
+    box(0.06, 4.5, 0.06, railM, { parent: root, x: x - 1.2, y: 3.25, z: z - 1.2 });
+    box(0.12, 0.12, 0.12, glow(0xff3a4a, 3), { parent: root, x: x - 1.2, y: 5.5, z: z - 1.2, shadow: false });
+  }
+  // red barrels: shoot them and they go off (chain reactions welcome)
+  const barrelM = mat(0xc22a2a, { roughness: 0.45, metalness: 0.4 });
+  const hazM = glow(0xffd24a, 0.5);
+  for (const [x, z] of [[-6.5, 9.5], [6.5, -9.5], [-15.5, -3.6], [15.5, 3.6], [-10, -19], [10, 19]] as const) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    cyl(0.4, 0.4, 1, barrelM, { parent: g, y: 0.5 }, 16);
+    for (const y of [0.18, 0.82]) cyl(0.415, 0.415, 0.05, railM, { parent: g, y }, 16);
+    cyl(0.41, 0.41, 0.14, hazM, { parent: g, y: 0.5 }, 16);
+    cyl(0.07, 0.07, 0.06, railM, { parent: g, x: 0.18, y: 1.02 }, 8);
+    root.add(g);
+    const b = C.addC(x, z, 0.8, 0.8, 1, 'bx' + breakables.length);
+    breakables.push({ kind: 'barrel', mesh: g, box: b, at: new THREE.Vector3(x, 0.5, z), hp: BARREL_HP });
+  }
+  // loose props: cones, paint buckets, cardboard boxes, a tyre
+  const coneM = mat(0xff7a2a, { roughness: 0.6 });
+  const whiteM = mat(0xf2eef6, { roughness: 0.5 });
+  const cardM = mat(0xb08a5a, { roughness: 0.9 });
+  const tyreM = mat(0x1e1c22, { roughness: 0.9 });
+  const looseAt: [string, number, number][] = [
+    ['cone', -20.5, -2.4], ['cone', -20.5, 2.4], ['cone', 20.5, 2.4], ['cone', 20.5, -2.4], ['cone', -9.2, 6.4], ['cone', 9.2, -6.4],
+    ['bucket', -11.4, -6.9], ['bucket', 11.4, 6.9], ['bucket', -1.2, 12.3], ['bucket', 1.2, -12.3],
+    ['card', -18.6, 12.2], ['card', 18.6, -12.2], ['card', -5.8, -14.1], ['card', 5.8, 14.1], ['card', 26.2, 6.5], ['card', -26.2, -6.5],
+    ['tyre', -3, 4.2], ['tyre', 3, -4.2],
+  ];
+  for (const [k, x, z] of looseAt) {
+    const g = new THREE.Group();
+    let h = 0.2, r = 0.2, mass = 0.6;
+    if (k === 'cone') {
+      cyl(0.03, 0.17, 0.48, coneM, { parent: g }, 12);
+      cyl(0.11, 0.135, 0.09, whiteM, { parent: g, y: 0.02 }, 12);
+      box(0.4, 0.04, 0.4, coneM, { parent: g, y: -0.22 });
+      h = 0.25; r = 0.18; mass = 0.4;
+    } else if (k === 'bucket') {
+      cyl(0.17, 0.14, 0.34, whiteM, { parent: g }, 14);
+      cyl(0.172, 0.172, 0.07, mat(0x4aa8ff, { roughness: 0.5 }), { parent: g, y: 0.08 }, 14);
+      h = 0.17; r = 0.17; mass = 0.7;
+    } else if (k === 'card') {
+      box(0.55, 0.4, 0.45, cardM, { parent: g });
+      box(0.56, 0.05, 0.1, mat(0xd8c8a0, { roughness: 0.9 }), { parent: g, y: 0.18, shadow: false });
+      h = 0.2; r = 0.25; mass = 0.5;
+    } else {
+      const ty = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.12, 8, 18), tyreM);
+      ty.rotation.x = Math.PI / 2;
+      ty.castShadow = true;
+      g.add(ty);
+      h = 0.12; r = 0.4; mass = 1.4;
+    }
+    g.position.set(x, h, z);
+    g.rotation.y = R() * 6;
+    root.add(g);
+    loose.push({ obj: g, h, r, mass });
+  }
 
   // ---- string lights (classic fairy lights) between poles over the middle
   const poleM = railM;
   const bulbs: THREE.Vector3[] = [];
   const poles: [number, number][] = [[-14, -20.5], [14, -20.5], [14, 20.5], [-14, 20.5]];
-  for (const [x, z] of poles) { box(0.12, 4.5, 0.12, poleM, { parent: root, x, y: 2.25, z }); C.addC(x, z, 0.14, 0.14); }
+  for (const [x, z] of poles) { box(0.12, 4.5, 0.12, poleM, { parent: root, x, y: 2.25, z }); rb(C.addC(x, z, 0.14, 0.14), { vh: 4.5 }); }
   const lines: [number, number, number, number][] = [[-14, -20.5, 14, 20.5], [14, -20.5, -14, 20.5], [-14, -20.5, 14, -20.5], [-14, 20.5, 14, 20.5]];
   for (const [x0, z0, x1, z1] of lines) {
     const n = Math.round(Math.hypot(x1 - x0, z1 - z0) / 1.3);
@@ -220,5 +348,5 @@ export function buildArena() {
     root.add(im);
   });
 
-  return { root, C, fans, lightsIM, bulbCount: bulbs.length };
+  return { root, C, fans, lightsIM, bulbCount: bulbs.length, rayOnly, breakables, loose };
 }

@@ -687,6 +687,19 @@ body.touch .minimap small { display: none; }
 .gh-hp b { position: absolute; right: 8px; top: -2px; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px #000; }
 .gh-mark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -52%) scale(.6); font-size: 26px; font-weight: 800; color: #fff; opacity: 0; transition: opacity .05s, transform .1s; text-shadow: 0 0 6px #000; }
 .gh-mark.on { opacity: 1; transform: translate(-50%, -52%) scale(1); }
+.gh-mark.head { color: #ffd24a; }
+.gh-mark.kill { color: #ff4a5a; transform: translate(-50%, -52%) scale(1.5); text-shadow: 0 0 10px rgba(255,40,70,.8); }
+.gh-cross { --gap: 8px; position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; transition: opacity .12s; }
+.gh-cross.on { opacity: .9; }
+.gh-cross i { position: absolute; background: #fff; box-shadow: 0 0 3px rgba(0,0,0,.8); border-radius: 1px; }
+.gh-cross i:nth-child(1), .gh-cross i:nth-child(2) { width: 2px; height: 8px; left: -1px; }
+.gh-cross i:nth-child(3), .gh-cross i:nth-child(4) { width: 8px; height: 2px; top: -1px; }
+.gh-cross i:nth-child(1) { bottom: var(--gap); }
+.gh-cross i:nth-child(2) { top: var(--gap); }
+.gh-cross i:nth-child(3) { right: var(--gap); }
+.gh-cross i:nth-child(4) { left: var(--gap); }
+.gh-dir { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
+.gh-dir i { position: absolute; left: -46px; top: -128px; width: 92px; height: 22px; border-radius: 50% 50% 0 0 / 100% 100% 0 0; border-top: 5px solid rgba(255,60,80,.9); filter: drop-shadow(0 0 6px rgba(255,40,70,.7)); }
 .gh-hurt { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(255,30,60,.55) 100%); }
 .gh-scope { position: absolute; inset: 0; opacity: 0; transition: opacity .12s; background: radial-gradient(circle at center, transparent 0 28vmin, rgba(0,0,0,.92) 28.5vmin); }
 .gh-scope::after { content: ''; position: absolute; left: 50%; top: 50%; width: 56vmin; height: 56vmin; transform: translate(-50%, -50%); background: linear-gradient(transparent calc(50% - .5px), rgba(255,90,58,.8) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)), linear-gradient(90deg, transparent calc(50% - .5px), rgba(255,90,58,.8) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)); }
