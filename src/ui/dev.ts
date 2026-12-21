@@ -12,6 +12,7 @@ import type { Game } from '@/game/Game';
 import { ITEMS, Items, type ItemId } from '@/game/items';
 import { t } from '@/i18n';
 import { WORLDS } from '@/worlds';
+import { PARTY } from '@/minigames/party';
 
 const WORLD_NAMES: Record<string, string> = {
   room: 'Комната', flight: 'Полёт', city: 'Город', nether: 'Незер', table: 'Стол (напёрстки)',
@@ -91,6 +92,15 @@ export function initDev(game: Game, input: Input, start: () => Promise<void>): v
         panel.append(row);
       }
     }
+    panel.append(head('Настолки нарисованного мира (в текущей локации)'), group(...PARTY.map((p) => mk(p.icon + ' ' + t(p.name), () => {
+      close();
+      void (async () => {
+        await ensureRunning();
+        if (!game.world) await game.goTo('room');
+        const w = game.world;
+        if (w) game.startMinigame(await p.make(game.ctx, w.id));
+      })();
+    }))));
     panel.append(head('Предметы'), group(
       ...(Object.keys(ITEMS) as ItemId[]).map((id) => mk(ITEMS[id].icon + (Items.has(id) ? '✓' : ''), () => { Items.has(id) ? Items.take(id) : Items.give(id); render(); })),
       mk('Все', () => { (Object.keys(ITEMS) as ItemId[]).forEach((id) => Items.give(id)); render(); }),

@@ -10,9 +10,9 @@ import { Save } from '@/engine/Save';
 import type { Key } from '@/i18n';
 import { BOARD, type BoardKind } from './boards';
 
-export type Group = 'room' | 'flight' | 'city' | 'arena' | 'attic' | 'pool' | 'nether' | 'island';
+export type Group = 'room' | 'kid' | 'flight' | 'city' | 'arena' | 'attic' | 'pool' | 'nether' | 'island';
 /** Story order of the groups on the Records screen. */
-export const GROUPS: Group[] = ['room', 'flight', 'city', 'arena', 'attic', 'pool', 'nether', 'island'];
+export const GROUPS: Group[] = ['room', 'kid', 'flight', 'city', 'arena', 'attic', 'pool', 'nether', 'island'];
 
 export interface RecordDef {
   /** Also the leaderboard id (`game/boards.ts`). */
@@ -59,6 +59,9 @@ export const RECORDS: RecordDef[] = [
   { id: 'snakeland', group: 'room', name: 'pr.r.snakeland', icon: '🌋', value: rec('rec.snakeland'), unit: 'pr.u.pts', secret: true, quick: { world: 'room', unlocked: () => Save.get('rec.snakeland', 0) > 0 } },
   { id: 'rack', group: 'room', name: 'pr.r.rack', icon: '🖥', value: best('rack'), unit: 'pr.u.pts' },
   { id: 'rhythm', group: 'room', name: 'pr.r.simon', icon: '🎵', value: () => Object.values(Save.get<Record<string, { sc: number }>>('rec.rh', {})).reduce((a, r) => a + r.sc, 0), unit: 'pr.u.pts' },
+  { id: 'mono', group: 'kid', name: 'pr.r.mono', icon: '🎲', value: rec('rec.mono.wins'), unit: 'pr.u.wins' },
+  { id: 'croc', group: 'kid', name: 'pr.r.croc', icon: '🎨', value: rec('rec.croc'), unit: 'pr.u.pts' },
+  { id: 'alias', group: 'kid', name: 'pr.r.alias', icon: '💬', value: rec('rec.alias'), unit: 'pr.u.words' },
   { id: 'flight', group: 'flight', name: 'pr.r.flight', icon: '⭕', value: () => Save.get('best.flight', 0), fmt: lap },
   ...RACES.map(([id, name, g, sv, b]): RecordDef => ({
     id: 'race.' + id, group: 'city', name, icon: id === 'air' ? '🛩' : id === 'web' ? '🕸' : '🏁',
@@ -100,6 +103,13 @@ export const ACHIEVEMENTS: AchDef[] = [
   { flag: 'ach.slWave', icon: '⤴', name: 'ach.slWave', desc: 'pr.a.slWave.d' },
   { flag: 'ach.slLv', icon: '🧬', name: 'ach.slLv', desc: 'pr.a.slLv.d' },
   { flag: 'ach.slAll', icon: '🌋', name: 'ach.slAll', desc: 'pr.a.slAll.d' },
+  // drawn world party games
+  { flag: 'ach.mono', icon: '🎲', name: 'pr.a.mono', desc: 'pr.a.mono.d' },
+  { flag: 'ach.mono3', icon: '👑', name: 'pr.a.mono3', desc: 'pr.a.mono3.d' },
+  { flag: 'ach.croc.fast', icon: '👁', name: 'pr.a.crocFast', desc: 'pr.a.crocFast.d' },
+  { flag: 'ach.croc.art', icon: '🎨', name: 'pr.a.crocArt', desc: 'pr.a.crocArt.d' },
+  { flag: 'ach.alias10', icon: '💬', name: 'pr.a.alias10', desc: 'pr.a.alias10.d' },
+  { flag: 'ach.aliasWin', icon: '🏆', name: 'pr.a.aliasWin', desc: 'pr.a.aliasWin.d' },
   // flight + city
   { flag: 'ach.ghast', icon: '👻', name: 'ne.ghastAch', desc: 'pr.a.ghast.d', secret: true },
   { flag: 'city.church', icon: '✝', name: 'pr.a.church', desc: 'pr.a.church.d' },
