@@ -13,7 +13,9 @@ import type { Interactable, World, WorldFactory } from '@/game/types';
 import { t } from '@/i18n';
 import { Destruct } from './destruct';
 import { CityFx } from './fx';
-import { cityHit } from './gen';
+import { carHit, cityGround, cityHit } from './gen';
+import { KitLayer } from './kit';
+import { PLAY, Levels, type AnyLevel } from '../workshop/levels';
 import { ChurchPuzzle } from './laser';
 import { buildCity } from './layout';
 import { CityMissions } from './missions';
@@ -24,7 +26,7 @@ import { Shops } from './shops';
 import { Fleet, type Car, type Center, type Proxy } from './traffic';
 import { NetCars } from './netcars';
 import { Minimap, type MapDot } from './minimap';
-import { buildVehicle, charVehicle, crumple, VDEFS, type VKind, type VMesh } from './vehicles';
+import { buildVehicle, charVehicle, crumple, VDEFS, Vehicle, type VKind, type VMesh } from './vehicles';
 import { WebSwing } from './web';
 import { garage, openStore, tuneLevel, TUNE_FX } from './store';
 import { Gunplay, type GunTarget } from '@/game/gunplay';
@@ -46,6 +48,10 @@ const factory: WorldFactory = (ctx) => {
   const { player, input, engine, hud, net } = ctx;
   const fx = new CityFx();
   C.root.add(fx.root);
+  // props kit: zone pieces (dirt yards, skate plazas, lakes, street banners) + editor tracks; cars ride on them
+  const kit = new KitLayer(fx, (n) => ctx.sfx(n));
+  C.root.add(kit.root);
+  Vehicle.ground = (x, z, y) => cityGround(x, z, y, 0, 0.7);
   let shakeK = 0;
   const fleet = new Fleet(C.root, fx, {
     sfx: (n) => ctx.sfx(n),
@@ -134,7 +140,7 @@ const factory: WorldFactory = (ctx) => {
   const church = new ChurchPuzzle(ctx, C.root, giveWeb);
   const plane = new PlaneCtl(ctx, C.root, fx);
   plane.bindWeb(web);
-  const races = new Races(ctx, C.root, { web, plane, car: () => drive?.v ?? null, fleet, busy: (): boolean => missions.active });
+  const races = new Races(ctx, C.root, { web, plane, car: () => drive?.v ?? null, fleet, busy: (): boolean => missions.active, layout: (pc) => (pc ? kit.addLayout('lvl', pc) : kit.removeLayout('lvl')) });
   const offs: (() => void)[] = [];
   // invited racers arrive ready to go: a car beside the line, the plane on the pad, or at the bone
   for (const tr of races.tracks) offs.push(ctx.events.arrive('race.' + tr.id, (i) => {
@@ -326,7 +332,7 @@ const factory: WorldFactory = (ctx) => {
     if (!drive) return;
     const v = drive.v;
     const [ex, ez] = exitSpot(v.x, v.z, v.heading, v.def.wid);
-    player.pos.set(ex, 0, ez);
+    player.pos.set(ex, cityGround(ex, ez, v.y + 0.5), ez);
     player.yaw = v.heading;
     drive.role = 'parked';
     drive.keep = true;
@@ -705,7 +711,13 @@ const factory: WorldFactory = (ctx) => {
       if (nitroOn) { v.nitro = 0.1; nitro -= dt; } else nitro = Math.min(nitroMax, nitro + dt * (races.boost() ? 0.6 : 0.25) * (nitroMax / 3));
       driveDist += Math.abs(v.speed) * dt;
       if (driveDist > 100) { ctx.wallet.track('drive', Math.floor(driveDist)); driveDist %= 1; }
-      const impact = v.drive(dt, mv.y, -mv.x, input.held('Space'), (x, z) => cityHit(x, z, 0.05));
+      const impact = v.drive(dt, mv.y, -mv.x, input.held('Space'), (x, z, y) => carHit(x, z, 0.05, y));
+      if (v.landed > 0) {
+        // touch-down after a jump: thump, shake, and a hard landing dents the car
+        if (v.landed > 5) { ctx.sfx('land'); shakeK = Math.max(shakeK, Math.min(0.8, v.landed / 20)); fx.puff(v.x, 0.3 + v.y, v.z, 0.2, 1.2); }
+        if (v.landed > 15) fleet.damage(drive, (v.landed - 15) * 2, null);
+        v.landed = 0;
+      }
       if (impact > 4) {
         fleet.damage(drive, (impact - 5) * 4, v.speed > 0);
         destruct.wallHit(v, impact);
@@ -729,7 +741,7 @@ const factory: WorldFactory = (ctx) => {
       lookPitch = THREE.MathUtils.clamp(lookPitch + ly * 0.0024, -0.35, 0.9);
       if (lookIdle > 1.4 && !guns.drawn) { lookYaw *= Math.exp(-dt * 2.5); lookPitch *= Math.exp(-dt * 2.5); }
       lookYaw = Math.atan2(Math.sin(lookYaw), Math.cos(lookYaw));
-      chase(dt, v.x, v.z, v.heading, v.speed, v.def.cam, v.kind === 'bus' ? 1.5 : 0, lookYaw, 0, lookPitch);
+      chase(dt, v.x, v.z, v.heading, v.speed, v.def.cam, v.kind === 'bus' ? 1.5 : 0, lookYaw, v.y, lookPitch);
       carFx.update(dt, time, v, nitroOn, nitro / nitroMax, v.x, v.z);
       player.mount = mountOf(drive, nitroOn);
       if (v.wrecked && drive.burn < 0) { hud.toast(t('ci.wrecked')); leaveWheel(); }
@@ -756,6 +768,9 @@ const factory: WorldFactory = (ctx) => {
     if (!drive) { Audio.hum('engine', 0, 40); Audio.hiss('skid', 0, 1800); carFx.update(dt, time, null, false, 0, px, pz); }
     plane.update(dt, time);
     C.stream(px, pz);
+    kit.stream(px, pz);
+    kit.update(dt, drive?.v ?? null, time);
+    if (pend) { const l = pend; pend = null; playLevel(l); }
     C.tick(time);
     fx.step(dt);
     destruct.update(dt, time, px, pz);
@@ -790,6 +805,39 @@ const factory: WorldFactory = (ctx) => {
   };
 
   setMood(false);
+
+  // ---- a level from the workshop: race it right away, then go back to the editor ----
+  let pend: AnyLevel | null = PLAY.level;
+  PLAY.level = null;
+  const playLevel = (lv: AnyLevel) => {
+    void Levels.played(lv);
+    const done = (win: boolean) => {
+      if (!PLAY.back) return;
+      setTimeout(() => {
+        if (disposed) return;
+        if (drive) leaveWheel();
+        if (plane.active) plane.exit();
+        PLAY.ret = lv;
+        ctx.goTo('workshop');
+      }, win ? 4000 : 1500);
+    };
+    if (lv.kind === 'track') {
+      const D = lv.data as import('../workshop/levels').TrackData;
+      if (drive) leaveWheel();
+      const c = fleet.add('sport', 0x2a9a9a, D.start.x, D.start.z, D.start.r, 'parked');
+      c.keep = true;
+      takeWheel(c);
+      camPos.set(D.start.x + Math.sin(D.start.r) * 9, 5, D.start.z + Math.cos(D.start.r) * 9);
+      races.startCustom(lv, done);
+    } else if (lv.kind === 'rings') {
+      if (drive) leaveWheel();
+      const F = plane.field;
+      player.pos.set(F.pad.x + 3, F.b.h, F.pad.z + 3);
+      plane.park();
+      plane.board();
+      races.startCustom(lv, done);
+    }
+  };
 
   const world: World = {
     id: 'city',
@@ -860,6 +908,8 @@ const factory: WorldFactory = (ctx) => {
       netCars.dispose();
       minimap.dispose();
       fleet.dispose();
+      kit.dispose();
+      Vehicle.ground = null;
       for (const rc of remoteCars.values()) rc.mesh.root.parent?.remove(rc.mesh.root);
       for (const r of net.others('city')) r.root.rotation.set(0, r.root.rotation.y, 0, 'XYZ');
       for (const p of thrown) p.a.dispose();

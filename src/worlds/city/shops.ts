@@ -20,8 +20,8 @@ const DEFS: { id: ShopId; name: Key; icon: string; color: string }[] = [
   { id: 'cars', name: 'sh.cars', icon: '🚗', color: '#ffd24a' },
 ];
 
-/** Deterministic: the four buildings closest to the plaza (not the airfield one), door on the face nearest a road. */
-export function shopSpots(): ShopSpot[] {
+/** Houses near the plaza (not the airfield one), closest first. */
+function nearBlds(): Bld[] {
   const air = airfield().b;
   const cand: Bld[] = [];
   for (let cx = -3; cx <= 3; cx++) for (let cz = -3; cz <= 2; cz++) {
@@ -29,17 +29,28 @@ export function shopSpots(): ShopSpot[] {
     if (b && !(b.x0 === air.x0 && b.z0 === air.z0)) cand.push(b);
   }
   cand.sort((a, b) => Math.hypot(a.x0 + a.w / 2, a.z0 + a.d / 2 + 10) - Math.hypot(b.x0 + b.w / 2, b.z0 + b.d / 2 + 10));
-  return DEFS.map((d, i) => {
-    const b = cand[i];
-    const cx = Math.floor(b.x0 / CELL) * CELL, cz = Math.floor(b.z0 / CELL) * CELL;
-    const faces: [number, number, number, number, number][] = [
-      [b.x0 - cx, b.x0, b.z0 + b.d / 2, -1, 0], [cx + CELL - (b.x0 + b.w), b.x0 + b.w, b.z0 + b.d / 2, 1, 0],
-      [b.z0 - cz, b.x0 + b.w / 2, b.z0, 0, -1], [cz + CELL - (b.z0 + b.d), b.x0 + b.w / 2, b.z0 + b.d, 0, 1],
-    ];
-    faces.sort((p, q) => p[0] - q[0]);
-    const f = faces[0];
-    return { ...d, b, door: new THREE.Vector3(f[1], 0, f[2]), n: new THREE.Vector3(f[3], 0, f[4]) };
-  });
+  return cand;
+}
+/** Door on the face of `b` nearest a road. */
+function doorOf(b: Bld): { door: THREE.Vector3; n: THREE.Vector3 } {
+  const cx = Math.floor(b.x0 / CELL) * CELL, cz = Math.floor(b.z0 / CELL) * CELL;
+  const faces: [number, number, number, number, number][] = [
+    [b.x0 - cx, b.x0, b.z0 + b.d / 2, -1, 0], [cx + CELL - (b.x0 + b.w), b.x0 + b.w, b.z0 + b.d / 2, 1, 0],
+    [b.z0 - cz, b.x0 + b.w / 2, b.z0, 0, -1], [cz + CELL - (b.z0 + b.d), b.x0 + b.w / 2, b.z0 + b.d, 0, 1],
+  ];
+  faces.sort((p, q) => p[0] - q[0]);
+  const f = faces[0];
+  return { door: new THREE.Vector3(f[1], 0, f[2]), n: new THREE.Vector3(f[3], 0, f[4]) };
+}
+/** Deterministic: the four buildings closest to the plaza (not the airfield one), door on the face nearest a road. */
+export function shopSpots(): ShopSpot[] {
+  const cand = nearBlds();
+  return DEFS.map((d, i) => ({ ...d, b: cand[i], ...doorOf(cand[i]) }));
+}
+/** The workshop (level editors) is the fifth house from the plaza. */
+export function workshopSpot(): { door: THREE.Vector3; n: THREE.Vector3; b: Bld } {
+  const b = nearBlds()[4];
+  return { b, ...doorOf(b) };
 }
 
 function neon(text: string, color: string): THREE.Mesh {
@@ -65,6 +76,7 @@ export class Shops {
   readonly spots = shopSpots();
   readonly interactables: Interactable[] = [];
   constructor(ctx: WorldContext, root: THREE.Object3D, open: (id: ShopId) => void) {
+    this.workshop(ctx, root);
     for (const s of this.spots) {
       const g = new THREE.Group();
       g.position.copy(s.door);
@@ -100,5 +112,26 @@ export class Shops {
     }
   }
   update(dt: number, time: number): void { void dt; void time; }
+  /** Big garage door with a neon sign: the workshop with the level editors. */
+  private workshop(ctx: WorldContext, root: THREE.Object3D): void {
+    const w = workshopSpot();
+    const g = new THREE.Group();
+    g.position.copy(w.door);
+    g.rotation.y = Math.atan2(w.n.x, w.n.z);
+    root.add(g);
+    const sign = neon(t('ws.title'), '#b46bff');
+    sign.scale.setScalar(1.2);
+    sign.position.set(0, 4.9, 0.14);
+    g.add(sign);
+    box(4.2, 3.4, 0.14, mat(0x2a2236, { roughness: 0.6, metalness: 0.5 }), { parent: g, y: 1.7, z: 0.07 });
+    for (let k = 0; k < 7; k++) box(4.0, 0.05, 0.03, mat(0x423650, { roughness: 0.5, metalness: 0.5 }), { parent: g, y: 0.3 + k * 0.45, z: 0.16, shadow: false });
+    for (const s of [-1, 1]) box(0.08, 3.6, 0.06, new THREE.MeshBasicMaterial({ color: 0xb46bff, toneMapped: false }), { parent: g, x: s * 2.2, y: 1.8, z: 0.16, shadow: false });
+    box(4.6, 0.08, 0.06, new THREE.MeshBasicMaterial({ color: 0xb46bff, toneMapped: false }), { parent: g, y: 3.55, z: 0.16, shadow: false });
+    this.interactables.push({
+      id: 'workshop', radius: 3, at: w.door.clone().addScaledVector(w.n, 0.2).setY(1.4),
+      label: () => t('ws.enter'),
+      use: () => { ctx.sfx('door'); ctx.goTo('workshop'); },
+    });
+  }
   dispose(): void { /* nothing */ }
 }

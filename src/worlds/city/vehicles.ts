@@ -229,7 +229,14 @@ export function circlesOf(def: VDef): [number, number][] {
 
 /** Arcade rigid body. Heading 0 = facing -Z. Velocity is in world space so it can slide and be pushed. */
 export class Vehicle {
+  /** Height of the ground under the wheels (ramps, bridges, hills): set by the city (vehicles stay flat without it). */
+  static ground: ((x: number, z: number, y: number) => number) | null = null;
   x = 0; z = 0; heading = 0;
+  /** wheel height above the street, vertical speed, airborne (jumps off ramps) */
+  y = 0; vy = 0; air = false;
+  /** last landing speed (m/s down) for the bump sound / damage, cleared by the reader */
+  landed = 0;
+  private slope = 0;
   vx = 0; vz = 0; yawV = 0;
   steer = 0;
   nitro = 0;
@@ -281,14 +288,23 @@ export class Vehicle {
   }
 
   /** Driven step. throttle -1..1, steer -1..1 (positive = left). Returns impact speed into walls (0 if none). */
-  drive(dt: number, throttle: number, steerIn: number, handbrake: boolean, blocked: (x: number, z: number) => boolean): number {
+  drive(dt: number, throttle: number, steerIn: number, handbrake: boolean, blocked: (x: number, z: number, y: number) => boolean): number {
     const d = this.def;
+    // in the air the wheels do nothing: keep the momentum, a little steering for style
+    if (this.air) { throttle = 0; handbrake = false; steerIn *= 0.3; }
     const dmg = this.wrecked ? 0 : this.hp < d.hp * 0.25 ? 0.55 : 1;
     if (this.wrecked) { throttle = 0; handbrake = true; }
     const s = Math.sin(this.heading), c = Math.cos(this.heading);
     const fx = -s, fz = -c, rx = c, rz = -s;
     let f = this.vx * fx + this.vz * fz;
     let l = this.vx * rx + this.vz * rz;
+    if (this.air) {
+      this.steer += (steerIn * d.steer - this.steer) * Math.min(1, dt * 7);
+      this.yawV *= Math.exp(-dt * 1.5);
+      this.nitro = Math.max(0, this.nitro - dt);
+      this.slip = 0;
+      return this.integrate(dt, blocked, false);
+    }
     const top = (d.max * this.power + (this.nitro > 0 ? 11 : 0)) * dmg;
     if (throttle > 0) f += (f < -0.5 ? d.brake : d.acc * this.power * (this.nitro > 0 ? 1.6 : 1) * Math.max(0, 1 - Math.max(0, f) / top)) * throttle * dt;
     else if (throttle < 0) f += (f > 0.5 ? -d.brake : -d.acc * 0.6 * (f > -9 ? 1 : 0)) * -throttle * dt;
@@ -321,8 +337,8 @@ export class Vehicle {
   private lastF = 0;
 
   /** Free slide (stunned/parked/AI-knocked cars): friction only. */
-  coast(dt: number, blocked: (x: number, z: number) => boolean): number {
-    const k = Math.exp(-dt * (this.stun > 0 ? 1.6 : 4));
+  coast(dt: number, blocked: (x: number, z: number, y: number) => boolean): number {
+    const k = this.air ? 1 : Math.exp(-dt * (this.stun > 0 ? 1.6 : 4));
     this.vx *= k; this.vz *= k;
     this.yawV *= Math.exp(-dt * 2.5);
     this.stun = Math.max(0, this.stun - dt);
@@ -332,7 +348,7 @@ export class Vehicle {
   }
 
   /** Move with wall probes; returns the impact speed lost against walls. */
-  private integrate(dt: number, blocked: (x: number, z: number) => boolean, braking: boolean): number {
+  private integrate(dt: number, blocked: (x: number, z: number, y: number) => boolean, braking: boolean): number {
     const n = Math.max(1, Math.ceil((Math.hypot(this.vx, this.vz) * dt) / 0.45));
     const h = dt / n;
     let impact = 0;
@@ -341,7 +357,7 @@ export class Vehicle {
       this.heading += this.yawV * h;
       const s = Math.sin(this.heading), c = Math.cos(this.heading);
       const hit = (px: number, pz: number) => {
-        for (const [ox, oz] of [[-hw, -hl], [hw, -hl], [-hw, hl], [hw, hl], [-hw, 0], [hw, 0]]) if (blocked(px + ox * c + oz * s, pz - ox * s + oz * c)) return true;
+        for (const [ox, oz] of [[-hw, -hl], [hw, -hl], [-hw, hl], [hw, hl], [-hw, 0], [hw, 0]]) if (blocked(px + ox * c + oz * s, pz - ox * s + oz * c, this.y)) return true;
         return false;
       };
       const nx = this.x + this.vx * h, nz = this.z + this.vz * h;
@@ -356,15 +372,44 @@ export class Vehicle {
       }
       this.yawV *= 0.6;
     }
+    this.vertical(dt);
     this.place(dt, braking);
     return impact;
+  }
+
+  /** Follow the ground (ramps, decks, hills), fly off crests, land. */
+  private vertical(dt: number): void {
+    const gf = Vehicle.ground;
+    if (!gf) return;
+    const s = Math.sin(this.heading), c = Math.cos(this.heading), hl = this.def.len * 0.4;
+    const g = gf(this.x, this.z, this.y);
+    if (this.air) {
+      this.vy -= 24 * dt;
+      this.y += this.vy * dt;
+      if (this.y <= g) {
+        this.landed = Math.max(0, -this.vy);
+        this.y = g; this.vy = 0; this.air = false;
+      }
+    } else if (g < this.y - 0.3 && this.vy > -1) {
+      // the ground fell away under a moving car: airborne with the speed it had going up
+      this.air = true;
+    } else {
+      const nv = (g - this.y) / Math.max(dt, 1e-3);
+      this.vy = THREE.MathUtils.clamp(nv, -12, 16);
+      this.y = g;
+    }
+    // body pitch from the ground under the front and rear axles (in the air: nose follows the flight)
+    const want = this.air
+      ? THREE.MathUtils.clamp(Math.atan2(this.vy, Math.max(4, Math.abs(this.speed))) * 0.8, -0.5, 0.5)
+      : Math.atan2(gf(this.x - s * hl, this.z - c * hl, this.y + 0.6) - gf(this.x + s * hl, this.z + c * hl, this.y + 0.6), hl * 2);
+    this.slope += (want - this.slope) * Math.min(1, dt * (this.air ? 3 : 12));
   }
 
   /** Update the mesh (also used by AI traffic that moves the car itself). */
   place(dt: number, braking: boolean): void {
     const m = this.mesh;
-    m.root.position.set(this.x, 0, this.z);
-    m.root.rotation.y = this.heading;
+    m.root.position.set(this.x, this.y, this.z);
+    m.root.rotation.set(this.slope, this.heading, 0, 'YXZ');
     m.body.rotation.set(this.pitchV, 0, this.rollV);
     const f = this.speed;
     for (const w of m.wheels) w.rotation.x -= (f * dt) / m.wr;
@@ -376,7 +421,7 @@ export class Vehicle {
   seatWorld(i: number, out = new THREE.Vector3()): THREE.Vector3 {
     const st = this.def.seats[Math.min(i, this.def.seats.length - 1)];
     const s = Math.sin(this.heading), c = Math.cos(this.heading);
-    return out.set(this.x + st.x * c + st.z * s, st.y, this.z - st.x * s + st.z * c);
+    return out.set(this.x + st.x * c + st.z * s, st.y + this.y, this.z - st.x * s + st.z * c);
   }
   /** Index of the pet seat. */
   get petSeat(): number { return this.def.seats.findIndex((q) => q.pet); }

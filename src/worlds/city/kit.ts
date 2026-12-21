@@ -1,0 +1,532 @@
+/**
+ * City props kit (B5): ramps, kickers, bridges, the road overpass, road barriers, tyre stacks, breakable
+ * banners, boost pads, cones and skate pieces (quarter pipes, ledges, rails). One `Piece` = type +
+ * position + yaw; `pieceParts` gives its colliders (gen.ts KPart: real tops, sloped ramps, bridge decks
+ * with room underneath), `pieceMesh` its look. The same pieces build the open zones of the city
+ * (off-road dirt with hills, skate plazas, lakes with a footbridge) and the editor's race tracks.
+ * `KitLayer` streams the zone meshes around the player and runs the triggers (banners tear, cones fly,
+ * boost pads fire the nitro) for both.
+ */
+import * as THREE from 'three';
+import { canvasTex, mat, rng, woodPlanks } from '@/engine/build';
+import { CELL, HILLS, hillsOf, kitAdd, kitRemove, setZoneParts, terrainH, zone, type KPart } from './gen';
+import type { CityFx } from './fx';
+import type { Vehicle } from './vehicles';
+
+export type PieceType = 'ramp' | 'kicker' | 'bridge' | 'overpass' | 'barrier' | 'tires' | 'banner' | 'boost' | 'cones' | 'quarter' | 'ledge' | 'rail' | 'arch' | 'rock' | 'gwall';
+export interface Piece { t: PieceType; x: number; z: number; r: number; /** banner text */ s?: string }
+
+/** Footprint (local width × length) and editor colour of every piece; length runs along local +z (ramps rise that way). */
+export const FOOT: Record<PieceType, { w: number; l: number; col: string }> = {
+  ramp: { w: 5, l: 7, col: '#c98a4a' },
+  kicker: { w: 4, l: 3, col: '#e0a860' },
+  bridge: { w: 6.4, l: 34, col: '#8a96a8' },
+  overpass: { w: 7, l: 40, col: '#8a96a8' },
+  barrier: { w: 0.7, l: 4, col: '#ff5a4a' },
+  tires: { w: 1.4, l: 1.4, col: '#30323a' },
+  banner: { w: 10.8, l: 0.6, col: '#ff5ad0' },
+  boost: { w: 3.2, l: 4, col: '#4ae0ff' },
+  cones: { w: 3, l: 0.6, col: '#ff9a2a' },
+  quarter: { w: 6, l: 3.2, col: '#b8b6b0' },
+  ledge: { w: 3, l: 1, col: '#a8a6a0' },
+  rail: { w: 0.2, l: 5, col: '#d8dce4' },
+  arch: { w: 2.6, l: 16, col: '#9a6a3a' },
+  rock: { w: 2.2, l: 2.2, col: '#7a7468' },
+  gwall: { w: 0.3, l: 9, col: '#b46bff' },
+};
+/** Pieces the race-track editor offers (order = palette). */
+export const TRACK_KIT: PieceType[] = ['ramp', 'kicker', 'bridge', 'barrier', 'banner', 'tires', 'boost', 'cones'];
+
+// ---------------- colliders ----------------
+type L = [number, number, number, number, number, number, number, number?]; // local x, z, hw, hd, y0, h0, h1, deck slope
+const BR = { ramp: 11, deck: 12, h: 4.4 };
+const OV = { ramp: 12, deck: 16, h: 4.8 };
+function localParts(p: Piece): L[] {
+  switch (p.t) {
+    case 'ramp': return [[0, 0, 2.5, 3.5, 0, 0, 1.9]];
+    case 'kicker': return [[0, 0, 2, 1.5, 0, 0, 0.9]];
+    case 'bridge': case 'overpass': {
+      const D = p.t === 'bridge' ? BR : OV, w = FOOT[p.t].w / 2, e = D.deck / 2 + D.ramp / 2;
+      return [
+        [0, -e, w, D.ramp / 2, 0, 0, D.h], [0, 0, w, D.deck / 2, D.h - 0.6, D.h, D.h, D.h / D.ramp], [0, e, w, D.ramp / 2, 0, D.h, 0],
+        // rails along the deck and ramps keep a car on it; pillars under the deck ends
+        [-w + 0.12, 0, 0.12, D.deck / 2, D.h, D.h + 1, D.h + 1], [w - 0.12, 0, 0.12, D.deck / 2, D.h, D.h + 1, D.h + 1],
+        [0, -D.deck / 2 + 0.6, w - 0.6, 0.45, 0, D.h - 0.6, D.h - 0.6], [0, D.deck / 2 - 0.6, w - 0.6, 0.45, 0, D.h - 0.6, D.h - 0.6],
+      ];
+    }
+    case 'barrier': return [[0, 0, 0.32, 2, 0, 0.9, 0.9]];
+    case 'tires': return [[0, 0, 0.65, 0.65, 0, 0.95, 0.95]];
+    case 'banner': return [[-5.2, 0, 0.15, 0.15, 0, 4.4, 4.4], [5.2, 0, 0.15, 0.15, 0, 4.4, 4.4]];
+    case 'quarter': return [[0, 0, 3, 1.6, 0, 0, 2.1], [0, 1.75, 3, 0.15, 0, 2.3, 2.3]];
+    case 'ledge': return [[0, 0, 1.5, 0.5, 0, 0.5, 0.5]];
+    case 'rail': return [[0, 0, 0.1, 2.5, 0, 0.6, 0.6]];
+    case 'arch': return [[0, -5.5, 1.3, 2.5, 0, 0, 1.1], [0, 0, 1.3, 3, 0.6, 1.1, 1.1, 0.22], [0, 5.5, 1.3, 2.5, 0, 1.1, 0], [-1.2, 0, 0.08, 8, 1.1, 2.1, 2.1], [1.2, 0, 0.08, 8, 1.1, 2.1, 2.1]];
+    case 'rock': return [[0, 0, 0.9, 0.9, 0, 1.1, 1.1]];
+    case 'gwall': return [[0, 0, 0.15, 4.5, 0, 1.2, 1.2]];
+    default: return [];
+  }
+}
+export function pieceParts(p: Piece): KPart[] {
+  const c = Math.cos(p.r), s = Math.sin(p.r);
+  return localParts(p).map(([lx, lz, hw, hd, y0, h0, h1, sl]) => ({ x: p.x + lx * c + lz * s, z: p.z - lx * s + lz * c, c, s, hw, hd, y0, h0, h1, sl }));
+}
+
+// ---------------- meshes ----------------
+const geoC = new Map<string, THREE.BufferGeometry>();
+function G(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  let g = geoC.get(key);
+  if (!g) geoC.set(key, (g = make()));
+  return g;
+}
+/** Box w×len whose top slopes from h0 (at -z) to h1 (at +z); flat shaded. */
+function wedge(w: number, len: number, h0: number, h1: number): THREE.BufferGeometry {
+  return G(`w${w},${len},${h0},${h1}`, () => {
+    const g = new THREE.BoxGeometry(w, 1, len).translate(0, 0.5, 0);
+    const a = g.attributes.position;
+    for (let i = 0; i < a.count; i++) if (a.getY(i) > 0.5) a.setY(i, Math.max(0.02, h0 + ((a.getZ(i) + len / 2) / len) * (h1 - h0)));
+    const n = g.toNonIndexed();
+    n.computeVertexNormals();
+    return n;
+  });
+}
+/** Quarter pipe: curved ramp (circle quarter of radius h) over length l. */
+function quarterGeo(w: number, l: number, h: number): THREE.BufferGeometry {
+  return G(`q${w},${l},${h}`, () => {
+    const sh = new THREE.Shape();
+    sh.moveTo(-l / 2, 0);
+    for (let i = 0; i <= 10; i++) { const a = (i / 10) * Math.PI / 2; sh.lineTo(-l / 2 + Math.sin(a) * l, h - Math.cos(a) * h); }
+    sh.lineTo(l / 2 + 0.3, h);
+    sh.lineTo(l / 2 + 0.3, 0);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: w, bevelEnabled: false });
+    g.rotateY(-Math.PI / 2).translate(w / 2, 0, 0);
+    return g;
+  });
+}
+const BG = new THREE.BoxGeometry(1, 1, 1);
+const M = {
+  wood: () => mat(0xffffff, { map: plankTex(), roughness: 0.85 }),
+  steel: mat(0x50545e, { metalness: 0.6, roughness: 0.4 }),
+  conc: mat(0xb4b2ac, { roughness: 0.95 }),
+  concD: mat(0x8e8c86, { roughness: 0.95 }),
+  red: mat(0xc8302a, { roughness: 0.6 }),
+  white: mat(0xeeeae2, { roughness: 0.6 }),
+  rubber: mat(0x1e2026, { roughness: 0.95 }),
+  yellow: mat(0xffc832, { roughness: 0.6 }),
+  orange: mat(0xff7a1a, { roughness: 0.6 }),
+  rock: mat(0x8a8274, { roughness: 1, flatShading: true }),
+  rail: mat(0xd8dce4, { metalness: 0.9, roughness: 0.2 }),
+};
+let plank: THREE.MeshStandardMaterial | null = null;
+function plankTex(): THREE.Texture {
+  const t = woodPlanks('#9a6a3a', 10, 9);
+  t.repeat.set(1, 2);
+  return t;
+}
+const woodM = () => (plank ??= M.wood());
+let chevM: THREE.MeshStandardMaterial | null = null;
+function chevron(): THREE.MeshStandardMaterial {
+  if (chevM) return chevM;
+  const t = canvasTex(128, 32, (c) => {
+    c.fillStyle = '#ffc832'; c.fillRect(0, 0, 128, 32);
+    c.fillStyle = '#16121f';
+    for (let i = -1; i < 9; i++) { c.beginPath(); c.moveTo(i * 16, 0); c.lineTo(i * 16 + 8, 0); c.lineTo(i * 16 + 20, 32); c.lineTo(i * 16 + 12, 32); c.fill(); }
+  });
+  return (chevM = mat(0xffffff, { map: t, roughness: 0.6, emissive: 0x2a2000, emissiveIntensity: 0.2 }));
+}
+const neon = (c: number) => new THREE.MeshBasicMaterial({ color: c, toneMapped: false });
+const NEON = { pink: neon(0xff4ad0), cyan: neon(0x4ae0ff), gold: neon(0xffd24a) };
+const bannerTex = new Map<string, THREE.Texture>();
+function bannerMat(text: string): THREE.MeshStandardMaterial {
+  let t = bannerTex.get(text);
+  if (!t) {
+    t = canvasTex(512, 128, (c, w, h) => {
+      const g = c.createLinearGradient(0, 0, w, 0);
+      g.addColorStop(0, '#2a0f3e'); g.addColorStop(0.5, '#4a1460'); g.addColorStop(1, '#2a0f3e');
+      c.fillStyle = g; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#ffd24a'; c.fillRect(0, 0, w, 7); c.fillRect(0, h - 7, w, 7);
+      c.font = `900 ${h * 0.5}px system-ui, sans-serif`;
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.shadowColor = '#ff4ad0'; c.shadowBlur = 18;
+      c.fillStyle = '#ffe8ff';
+      c.fillText(text, w / 2, h / 2 + 3);
+    });
+    bannerTex.set(text, t);
+  }
+  return mat(0xffffff, { map: t, side: THREE.DoubleSide, roughness: 0.9, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.35 }, false);
+}
+function bx(g: THREE.Object3D, m: THREE.Material, x: number, y: number, z: number, w: number, h: number, d: number, ry = 0, shadow = true): THREE.Mesh {
+  const o = new THREE.Mesh(BG, m);
+  o.position.set(x, y, z); o.scale.set(w, h, d); o.rotation.y = ry;
+  o.castShadow = shadow; o.receiveShadow = true;
+  g.add(o);
+  return o;
+}
+function mesh(g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, shadow = true): THREE.Mesh {
+  const o = new THREE.Mesh(geo, m);
+  o.position.set(x, y, z);
+  o.castShadow = shadow; o.receiveShadow = true;
+  g.add(o);
+  return o;
+}
+const cylG = (rt: number, rb: number, h: number, n = 10) => G(`c${rt},${rb},${h},${n}`, () => new THREE.CylinderGeometry(rt, rb, h, n));
+
+/** Trigger zone of a piece (banner cloth, cones, boost pad), local box. */
+export interface Trig { kind: 'banner' | 'cones' | 'boost'; x: number; z: number; c: number; s: number; hw: number; hd: number; y1: number; obj: THREE.Object3D; down: number; color: number }
+
+export function pieceMesh(p: Piece, trig?: Trig[]): THREE.Group {
+  const g = new THREE.Group();
+  g.position.set(p.x, 0, p.z);
+  g.rotation.y = p.r;
+  const T = (kind: Trig['kind'], obj: THREE.Object3D, hw: number, hd: number, y1: number, color: number) =>
+    trig?.push({ kind, x: p.x, z: p.z, c: Math.cos(p.r), s: Math.sin(p.r), hw, hd, y1, obj, down: 0, color });
+  switch (p.t) {
+    case 'ramp': case 'kicker': {
+      const [w, l, h] = p.t === 'ramp' ? [5, 7, 1.9] : [4, 3, 0.9];
+      mesh(g, wedge(w, l, 0, h), woodM());
+      for (const s of [-1, 1]) bx(g, M.steel, s * (w / 2 + 0.05), h / 2, l / 2 - 0.1, 0.12, h, 0.12);
+      bx(g, chevron(), 0, h + 0.01, l / 2 - 0.18, w, 0.04, 0.3, 0, false);
+      bx(g, NEON.pink, 0, 0.05, -l / 2 - 0.05, w, 0.06, 0.1, 0, false);
+      break;
+    }
+    case 'bridge': case 'overpass': {
+      const D = p.t === 'bridge' ? BR : OV, w = FOOT[p.t].w, e = D.deck / 2 + D.ramp / 2;
+      mesh(g, wedge(w, D.ramp, 0, D.h), M.conc, 0, 0, -e);
+      mesh(g, wedge(w, D.ramp, D.h, 0), M.conc, 0, 0, e);
+      bx(g, M.conc, 0, D.h - 0.3, 0, w, 0.6, D.deck);
+      bx(g, M.concD, 0, D.h - 0.65, 0, w - 0.4, 0.1, D.deck - 0.4);
+      for (const s of [-1, 1]) {
+        bx(g, M.steel, s * (w / 2 - 0.12), D.h + 0.95, 0, 0.1, 0.1, D.deck + 0.2);
+        for (let k = 0; k <= 6; k++) bx(g, M.steel, s * (w / 2 - 0.12), D.h + 0.5, -D.deck / 2 + (k * D.deck) / 6, 0.08, 1, 0.08);
+        bx(g, NEON.cyan, s * (w / 2 + 0.02), D.h - 0.35, 0, 0.04, 0.12, D.deck, 0, false);
+        bx(g, M.white, s * (w / 2 - 0.2), 0.3, -e, 0.25, 0.6, D.ramp * 0.9, 0);
+        bx(g, M.white, s * (w / 2 - 0.2), 0.3, e, 0.25, 0.6, D.ramp * 0.9, 0);
+      }
+      for (const z of [-D.deck / 2 + 0.6, D.deck / 2 - 0.6]) bx(g, M.concD, 0, (D.h - 0.6) / 2, z, w - 1.2, D.h - 0.6, 0.9);
+      bx(g, chevron(), 0, D.h + 0.02, -D.deck / 2, w - 0.6, 0.03, 0.4, 0, false);
+      bx(g, chevron(), 0, D.h + 0.02, D.deck / 2, w - 0.6, 0.03, 0.4, 0, false);
+      break;
+    }
+    case 'barrier': {
+      // jersey barrier: wide foot, narrow top, red/white sections
+      for (let k = 0; k < 2; k++) {
+        const m = k ? M.white : M.red, z = -1 + k * 2;
+        bx(g, m, 0, 0.18, z, 0.64, 0.36, 1.96);
+        bx(g, m, 0, 0.62, z, 0.34, 0.56, 1.96);
+      }
+      bx(g, NEON.gold, 0, 0.91, 0, 0.06, 0.03, 3.9, 0, false);
+      break;
+    }
+    case 'tires': {
+      for (let k = 0; k < 3; k++) {
+        const t = mesh(g, G('tire', () => new THREE.TorusGeometry(0.48, 0.18, 8, 16).rotateX(Math.PI / 2)), M.rubber, 0, 0.18 + k * 0.3, 0);
+        t.rotation.y = k * 0.7;
+      }
+      mesh(g, cylG(0.3, 0.3, 0.02, 12), M.yellow, 0, 0.92, 0);
+      break;
+    }
+    case 'banner': {
+      for (const s of [-1, 1]) {
+        mesh(g, cylG(0.1, 0.12, 4.4, 8), M.steel, s * 5.2, 2.2, 0);
+        mesh(g, cylG(0.16, 0.16, 0.12, 8), NEON.gold, s * 5.2, 4.45, 0, false);
+      }
+      const cloth = new THREE.Mesh(G('cloth', () => new THREE.PlaneGeometry(10.2, 2.1, 12, 2)), bannerMat(p.s ?? 'JEZUSROOMSON'));
+      cloth.position.y = 3.05;
+      g.add(cloth);
+      T('banner', cloth, 5.2, 0.6, 4.2, 0xff4ad0);
+      break;
+    }
+    case 'boost': {
+      bx(g, M.concD, 0, 0.03, 0, 3.2, 0.06, 4, 0, false);
+      const arrows = new THREE.Group();
+      g.add(arrows);
+      for (let k = 0; k < 3; k++) {
+        const a = mesh(arrows, G('arrow', () => { const s = new THREE.Shape(); s.moveTo(-1.1, -0.3); s.lineTo(0, 0.5); s.lineTo(1.1, -0.3); s.lineTo(1.1, -0.75); s.lineTo(0, 0.05); s.lineTo(-1.1, -0.75); return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2).rotateY(Math.PI); }), NEON.cyan, 0, 0.07, -1.2 + k * 1.2, false);
+        a.scale.setScalar(0.9);
+      }
+      T('boost', arrows, 1.6, 2, 1.5, 0x4ae0ff);
+      break;
+    }
+    case 'cones': {
+      const set = new THREE.Group();
+      g.add(set);
+      for (let k = 0; k < 4; k++) {
+        const c = mesh(set, cylG(0.04, 0.22, 0.7, 10), M.orange, -1.2 + k * 0.8, 0.35, 0);
+        mesh(c, cylG(0.12, 0.17, 0.12, 10), M.white, 0, 0.02, 0, false);
+      }
+      T('cones', set, 1.5, 0.4, 1, 0xff7a1a);
+      break;
+    }
+    case 'quarter': {
+      mesh(g, quarterGeo(6, 3.2, 2.1), M.conc, 0, 0, 0);
+      bx(g, M.rail, 0, 2.15, 1.62, 6, 0.08, 0.08);
+      bx(g, M.concD, 0, 1.15, 1.75, 6, 2.3, 0.3);
+      bx(g, NEON.pink, 0, 0.04, -1.62, 6, 0.04, 0.06, 0, false);
+      break;
+    }
+    case 'ledge': {
+      bx(g, M.conc, 0, 0.25, 0, 3, 0.5, 1);
+      bx(g, M.rail, 0, 0.5, 0.48, 3, 0.04, 0.06);
+      break;
+    }
+    case 'rail': {
+      bx(g, M.rail, 0, 0.6, 0, 0.08, 0.08, 5);
+      for (const z of [-2.2, 2.2]) bx(g, M.steel, 0, 0.3, z, 0.06, 0.6, 0.06);
+      break;
+    }
+    case 'arch': {
+      mesh(g, wedge(2.6, 5, 0, 1.1), woodM(), 0, 0, -5.5);
+      mesh(g, wedge(2.6, 5, 1.1, 0), woodM(), 0, 0, 5.5);
+      bx(g, woodM(), 0, 1.0, 0, 2.6, 0.2, 6);
+      for (const s of [-1, 1]) {
+        bx(g, woodM(), s * 1.2, 2.05, 0, 0.12, 0.12, 6.4);
+        for (let k = -3; k <= 3; k++) bx(g, woodM(), s * 1.2, 1.55, k * 1.05, 0.1, 1, 0.1);
+        for (const z of [-2.6, 2.6]) bx(g, woodM(), s * 1, 0.45, z, 0.25, 0.9, 0.25);
+      }
+      break;
+    }
+    case 'gwall': {
+      const w = bx(g, M.concD, 0, 0.6, 0, 0.3, 1.2, 9);
+      w.material = skateMat();
+      bx(g, NEON.pink, 0, 1.21, 0, 0.32, 0.03, 9, 0, false);
+      break;
+    }
+    case 'rock': {
+      const r = mesh(g, G('rock', () => new THREE.DodecahedronGeometry(1, 0)), M.rock, 0, 0.55, 0);
+      r.scale.set(1, 0.65, 0.9);
+      r.rotation.set(0.3, p.x, 0.2);
+      break;
+    }
+  }
+  return g;
+}
+
+// ---------------- zones (permanent pieces of the open cells) ----------------
+const hz = (a: number, b: number, k: number) => {
+  let h = ((a * 73856093) ^ (b * 19349663) ^ (k * 83492791)) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  h = Math.imul(h, 1274126177) >>> 0;
+  return (h % 100000) / 100000;
+};
+const ADS = ['JEZUSROOMSON', 'КОТОТАКСИ', 'МАСТЕРСКАЯ', 'ГОНКИ ПО ГОРОДУ', 'НЕ ВРЕЗАЙСЯ', 'СКЕЙТ-ПАРК'];
+/** Every permanent piece owned by a cell (zone props + a banner over some street segments of its lower edges). */
+export function zonePieces(cx: number, cz: number): Piece[] {
+  const out: Piece[] = [];
+  const ox = cx * CELL, oz = cz * CELL;
+  const z = zone(cx, cz);
+  const at = (t: PieceType, x: number, zz: number, r = 0, s?: string) => out.push({ t, x: ox + x, z: oz + zz, r, s });
+  if (z === 'dirt') {
+    const v = hillsOf(cx, cz);
+    // barriers around the yard with an opening in the middle of every side
+    for (const k of [7.6, 22.4]) for (const side of [-1, 1]) {
+      const along = 15 + side * 5.4;
+      if (!(v === 3 && ((cx === -4 && k === 22.4) || (cx === -3 && k === 7.6)))) at('barrier', k, along, 0);
+      at('barrier', along, k, Math.PI / 2);
+    }
+    if (v === 3) {
+      if (cx === -4) at('overpass', 25.5 + 4.5, 15, Math.PI / 2);
+      const tx = cx === -4 ? 8 : 22;
+      at('tires', tx, 15 + 3.4); at('tires', tx, 15 - 3.4);
+      at('kicker', cx === -4 ? 12 : 18, 22.5, cx === -4 ? Math.PI / 2 : -Math.PI / 2);
+    } else {
+      const r = hz(cx, cz, 3) * Math.PI * 2;
+      const hills = HILLS[v];
+      // a ramp in front of the biggest hill, a kicker in the open, rocks and tyres here and there
+      const big = hills.reduce((a, b) => (b[3] > a[3] ? b : a));
+      const dir = Math.atan2(big[0] - 15, big[1] - 15);
+      at('ramp', 15 - Math.sin(dir) * 2, 15 - Math.cos(dir) * 2, dir + Math.PI);
+      at('kicker', 15 + Math.cos(r) * 6, 15 + Math.sin(r) * 6, r);
+      for (let k = 0; k < 3; k++) { const a = r + 2 + k * 1.9; at(k ? 'rock' : 'tires', 15 + Math.cos(a) * 7.5, 15 + Math.sin(a) * 7.5, a); }
+    }
+  } else if (z === 'skate') {
+    at('quarter', 15, 8.2, Math.PI); at('quarter', 15, 21.8, 0);
+    at('kicker', 11.5, 13, 0); at('ledge', 18.5, 13.5, Math.PI / 2); at('kicker', 11.5, 17, Math.PI);
+    at('rail', 18.5, 17.8, 0); at('ledge', 9, 21, 0); at('rail', 21.5, 15, 0);
+    at('gwall', 6.4, 15, 0); at('gwall', 23.6, 15, 0);
+  } else if (z === 'lake') {
+    at('arch', 15, 15, hz(cx, cz, 4) < 0.5 ? 0 : Math.PI / 2);
+  }
+  // street banners: some street segments get one across the road (cars tear through)
+  // (poles on both pavements: the cloth spans the road, so across a road along x it turns 90°)
+  if (hz(cx, cz, 70) < 0.09) at('banner', 15, 0, Math.PI / 2, ADS[Math.floor(hz(cx, cz, 71) * ADS.length)]);
+  if (hz(cx, cz, 72) < 0.09) at('banner', 0, 15, 0, ADS[Math.floor(hz(cx, cz, 73) * ADS.length)]);
+  return out;
+}
+setZoneParts((cx, cz) => zonePieces(cx, cz).flatMap(pieceParts));
+
+// ---------------- zone ground meshes ----------------
+const dirtGeo: THREE.BufferGeometry[] = [];
+function dirtGround(v: number): THREE.BufferGeometry {
+  if (dirtGeo[v]) return dirtGeo[v];
+  const n = 40, S = 19.2;
+  const g = new THREE.PlaneGeometry(S, S, n, n).rotateX(-Math.PI / 2).translate(15, 0, 15);
+  const a = g.attributes.position;
+  // sample the real height on a fake cell that uses variant v (heights depend on the local position only)
+  const col: number[] = [];
+  const r = rng(11 + v);
+  const C = new THREE.Color();
+  for (let i = 0; i < a.count; i++) {
+    const u = a.getX(i), w = a.getZ(i);
+    const h = dirtH(v, u, w);
+    a.setY(i, h + 0.02);
+    const k = r();
+    C.setHSL(0.07 + k * 0.02, 0.42 + k * 0.1, 0.27 + h * 0.03 + k * 0.05, THREE.SRGBColorSpace);
+    if (h < 0.25 && k > 0.72) C.setHSL(0.24, 0.38, 0.3, THREE.SRGBColorSpace);
+    col.push(C.r, C.g, C.b);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const ni = g.toNonIndexed();
+  ni.computeVertexNormals();
+  return (dirtGeo[v] = ni);
+}
+function dirtH(v: number, u: number, w: number): number {
+  if (u < 5.6 || u > 24.4 || w < 5.6 || w > 24.4) return 0;
+  const e0 = Math.min(u - 5.6, 24.4 - u, w - 5.6, 24.4 - w) / 3;
+  const e = e0 >= 1 ? 1 : e0 * e0 * (3 - 2 * e0);
+  let h = 0;
+  for (const [hx, hzz, rr, a] of HILLS[v]) h += a * Math.exp(-((u - hx) ** 2 + (w - hzz) ** 2) / (rr * rr));
+  return e * (h + 0.12 * Math.sin(u * 1.3) * Math.sin(w * 1.1) + 0.12);
+}
+const dirtM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
+let skateM: THREE.MeshStandardMaterial | null = null;
+function skateMat(): THREE.MeshStandardMaterial {
+  if (skateM) return skateM;
+  const r = rng(21);
+  const t = canvasTex(512, 512, (c, w) => {
+    c.fillStyle = '#a9a7a1'; c.fillRect(0, 0, w, w);
+    for (let i = 0; i < 9000; i++) { c.fillStyle = `rgba(0,0,0,${r() * 0.05})`; c.fillRect(r() * w, r() * w, 2, 2); }
+    c.strokeStyle = 'rgba(0,0,0,.25)'; c.lineWidth = 2;
+    for (let i = 0; i <= 8; i++) { c.beginPath(); c.moveTo(i * w / 8, 0); c.lineTo(i * w / 8, w); c.stroke(); c.beginPath(); c.moveTo(0, i * w / 8); c.lineTo(w, i * w / 8); c.stroke(); }
+    // graffiti blobs in the classic neon colours
+    const cols = ['#ff4ad0', '#4ae0ff', '#ffd24a', '#7aff5a', '#b46bff'];
+    for (let k = 0; k < 14; k++) {
+      c.strokeStyle = cols[k % 5]; c.globalAlpha = 0.55; c.lineWidth = 6 + r() * 8; c.lineCap = 'round';
+      c.beginPath(); let x = r() * w, y = r() * w; c.moveTo(x, y);
+      for (let q = 0; q < 5; q++) { x += (r() - 0.5) * 90; y += (r() - 0.5) * 90; c.quadraticCurveTo(x + 20, y - 20, x, y); }
+      c.stroke();
+    }
+    c.globalAlpha = 1;
+  });
+  return (skateM = new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 }));
+}
+const waterM = new THREE.MeshStandardMaterial({ color: 0x3a7ab8, roughness: 0.06, metalness: 0.45, transparent: true, opacity: 0.9 });
+const lawnM = mat(0x3f6e30, { roughness: 1, flatShading: true });
+const sandM = mat(0xcab88a, { roughness: 1 });
+
+function zoneGround(cx: number, cz: number, g: THREE.Group): void {
+  const z = zone(cx, cz);
+  if (z === 'dirt') mesh(g, dirtGround(hillsOf(cx, cz)), dirtM, 0, 0, 0, false).receiveShadow = true;
+  else if (z === 'skate') {
+    const s = mesh(g, G('slab', () => new THREE.PlaneGeometry(18.8, 18.8).rotateX(-Math.PI / 2)), skateMat(), 15, 0.025, 15, false);
+    s.receiveShadow = true;
+  } else if (z === 'lake') {
+    mesh(g, G('lawnL', () => new THREE.PlaneGeometry(18.8, 18.8).rotateX(-Math.PI / 2)), lawnM, 15, 0.02, 15, false);
+    mesh(g, G('sand', () => new THREE.CircleGeometry(8.4, 28).rotateX(-Math.PI / 2)), sandM, 15, 0.035, 15, false);
+    mesh(g, G('lake', () => new THREE.CircleGeometry(7.4, 36).rotateX(-Math.PI / 2)), waterM, 15, 0.06, 15, false);
+    for (let k = 0; k < 9; k++) {
+      const a = (k / 9) * Math.PI * 2 + 0.3;
+      mesh(g, G('reed', () => new THREE.ConeGeometry(0.12, 1.1, 5)), lawnM, 15 + Math.cos(a) * 7.5, 0.5, 15 + Math.sin(a) * 7.5);
+    }
+  }
+}
+export { terrainH };
+
+// ---------------- the streamed layer + triggers ----------------
+export class KitLayer {
+  readonly root = new THREE.Group();
+  private cells = new Map<string, { g: THREE.Group; trig: Trig[] }>();
+  private temp = new Map<string, { g: THREE.Group; trig: Trig[] }>();
+  private lcx = 1e9; private lcz = 1e9;
+  /** Things torn down by a car (banners, cones): key → seconds until they are back. */
+  private down = new Map<THREE.Object3D, number>();
+  /** Count of trigger hits per layout tag (races score torn banners). */
+  hits = new Map<string, number>();
+
+  constructor(private fx: CityFx, private sfx: (n: 'thud' | 'whoosh' | 'pop' | 'kick') => void) {}
+
+  stream(x: number, z: number): void {
+    const cx0 = Math.floor(x / CELL), cz0 = Math.floor(z / CELL);
+    if (cx0 === this.lcx && cz0 === this.lcz) return;
+    this.lcx = cx0; this.lcz = cz0;
+    const want = new Set<string>();
+    const R = 3;
+    for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) {
+      const cx = cx0 + i, cz = cz0 + j, k = cx + ',' + cz;
+      want.add(k);
+      if (this.cells.has(k)) continue;
+      const g = new THREE.Group(), trig: Trig[] = [];
+      const zg = new THREE.Group();
+      zg.position.set(cx * CELL, 0, cz * CELL);
+      zoneGround(cx, cz, zg);
+      if (zg.children.length) g.add(zg);
+      for (const p of zonePieces(cx, cz)) g.add(this.placed(p, trig));
+      this.root.add(g);
+      this.cells.set(k, { g, trig });
+    }
+    for (const [k, c] of this.cells) if (!want.has(k)) { this.root.remove(c.g); this.cells.delete(k); }
+  }
+  /** Piece mesh standing on the terrain (a ramp on a dirt hill sits on the ground under its middle). */
+  private placed(p: Piece, trig: Trig[]): THREE.Group {
+    const m = pieceMesh(p, trig);
+    if (p.t !== 'overpass' && p.t !== 'banner') m.position.y = Math.max(0, terrainH(p.x, p.z) - 0.15);
+    return m;
+  }
+
+  /** Spawn an editor layout (meshes + colliders + triggers) under a tag. */
+  addLayout(tag: string, pieces: Piece[]): void {
+    this.removeLayout(tag);
+    const g = new THREE.Group(), trig: Trig[] = [];
+    for (const p of pieces) g.add(pieceMesh(p, trig));
+    this.root.add(g);
+    this.temp.set(tag, { g, trig });
+    kitAdd(pieces.flatMap(pieceParts), tag);
+    this.hits.set(tag, 0);
+  }
+  removeLayout(tag: string): void {
+    const l = this.temp.get(tag);
+    if (!l) return;
+    this.root.remove(l.g);
+    this.temp.delete(tag);
+    kitRemove(tag);
+  }
+  /** Reset torn banners/cones of a layout (race restart). */
+  resetLayout(tag: string): void {
+    for (const t of this.temp.get(tag)?.trig ?? []) { t.obj.visible = true; t.obj.scale.setScalar(1); this.down.delete(t.obj); }
+    this.hits.set(tag, 0);
+  }
+
+  /** Car (or null) vs triggers; runs the respawn timers. */
+  update(dt: number, v: Vehicle | null, time: number): void {
+    for (const [o, t] of this.down) {
+      const n = t - dt;
+      if (n <= 0) { o.visible = true; o.scale.setScalar(0.01); this.down.delete(o); } else this.down.set(o, n);
+    }
+    const all = [...this.cells.values(), ...this.temp.values()];
+    for (const c of all) for (const t of c.trig) {
+      if (t.obj.visible && t.obj.scale.x < 1) t.obj.scale.setScalar(Math.min(1, t.obj.scale.x + dt * 2));
+      if (t.kind === 'boost') t.obj.children.forEach((a, i) => { (a as THREE.Mesh).position.y = 0.07 + Math.max(0, Math.sin(time * 8 - i * 1.2)) * 0.06; });
+    }
+    if (!v) return;
+    const sp = Math.hypot(v.vx, v.vz);
+    if (sp < 3) return;
+    for (const [tag, c] of [...[...this.cells.values()].map((q) => ['', q] as const), ...[...this.temp].map(([k, q]) => [k, q] as const)]) for (const t of c.trig) {
+      if (!t.obj.visible || v.y > t.y1) continue;
+      const dx = v.x - t.x, dz = v.z - t.z;
+      const lx = dx * t.c - dz * t.s, lz = dx * t.s + dz * t.c;
+      if (Math.abs(lx) > t.hw + 0.8 || Math.abs(lz) > t.hd + 1.2) continue;
+      if (t.kind === 'boost') { v.nitro = Math.max(v.nitro, 1.4); if (time - t.down > 1) { this.sfx('whoosh'); t.down = time; } continue; }
+      t.obj.visible = false;
+      this.down.set(t.obj, t.kind === 'banner' ? 40 : 25);
+      const wx = t.kind === 'banner' ? v.x : t.x, wz = t.kind === 'banner' ? v.z : t.z;
+      this.fx.debris(wx, t.kind === 'banner' ? 3 : 0.5, wz, t.kind === 'banner' ? 26 : 10, t.color, 6 + sp * 0.3);
+      this.sfx(t.kind === 'banner' ? 'thud' : 'kick');
+      if (tag) this.hits.set(tag, (this.hits.get(tag) ?? 0) + 1);
+      v.vx *= 0.96; v.vz *= 0.96;
+    }
+  }
+
+  dispose(): void {
+    for (const k of [...this.temp.keys()]) this.removeLayout(k);
+    this.root.clear();
+    this.cells.clear();
+  }
+}

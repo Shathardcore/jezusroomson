@@ -10,14 +10,20 @@ import { box, cyl, label, mat } from '@/engine/build';
 import { Save } from '@/engine/Save';
 import type { Interactable, WorldContext } from '@/game/types';
 import { t, type Key } from '@/i18n';
-import { bld, CELL, solidsAround } from './gen';
+import { bld, CELL, kitTop, solidsAround } from './gen';
 import type { PlaneCtl } from './plane';
 import type { Fleet } from './traffic';
 import type { Vehicle } from './vehicles';
 import type { WebSwing } from './web';
+import type { Piece } from './kit';
+import { Levels, type AnyLevel, type TrackData, type RingData } from '../workshop/levels';
 
 export type RaceKind = 'car' | 'plane' | 'web';
-export interface Track { id: string; kind: RaceKind; name: Key; pts: THREE.Vector3[]; start: THREE.Vector3; startH: number; medals: [number, number, number] }
+export interface Track {
+  id: string; kind: RaceKind; name: Key; pts: THREE.Vector3[]; start: THREE.Vector3; startH: number; medals: [number, number, number];
+  /** a workshop level: its own title, ring rotations, kit pieces; `done` gets the result */
+  custom?: { title: string; rot?: THREE.Euler[]; level: AnyLevel; done?: (win: boolean, time: number) => void };
+}
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
@@ -73,7 +79,7 @@ export class Races {
   private ringNext = new THREE.MeshBasicMaterial({ color: 0x66e0ff, transparent: true, opacity: 0.35, toneMapped: false });
   private now = 0;
 
-  constructor(private ctx: WorldContext, private root: THREE.Object3D, private d: { web: WebSwing; plane: PlaneCtl; car: () => Vehicle | null; fleet: Fleet; busy: () => boolean }) {
+  constructor(private ctx: WorldContext, private root: THREE.Object3D, private d: { web: WebSwing; plane: PlaneCtl; car: () => Vehicle | null; fleet: Fleet; busy: () => boolean; layout: (pieces: Piece[] | null) => void }) {
     const P = d.plane;
     this.tracks = makeTracks(P.field.pad, Math.atan2(-P.field.doorN.x, -P.field.doorN.z));
     root.add(this.marks);
@@ -135,11 +141,12 @@ export class Races {
     }
     this.offs.push(ctx.net.onEvent('race.go', (dd, from) => {
       if (from === ctx.net.myId || this.run || d.busy()) return;
-      const e = dd as { id: string; in: number };
+      const e = dd as { id: string; in: number; lvl?: AnyLevel };
+      if (e.lvl && !this.tracks.some((q) => q.id === e.id)) { this.dropCustom(); if (e.lvl.kind === 'track') d.layout((e.lvl.data as TrackData).pieces); this.tracks.push(this.trackOf(e.lvl)); }
       const tr = this.tracks.find((q) => q.id === e.id);
       if (!tr) return;
       this.invite = { id: e.id, at: this.now + e.in, from };
-      ctx.hud.toast(t('rc.invite', { name: ctx.net.nameOf(from), race: t(tr.name), s: Math.round(e.in) }), true, 4500);
+      ctx.hud.toast(t('rc.invite', { name: ctx.net.nameOf(from), race: this.title(tr), s: Math.round(e.in) }), true, 4500);
     }));
     // invited guests start with the host after the shared intro (game/events.ts)
     for (const tr of this.tracks) this.offs.push(ctx.events.on('race.' + tr.id, (e) => { if (!this.run) this.begin(tr, false, e.in, true); }));
@@ -157,6 +164,48 @@ export class Races {
 
   /** A race is on (counting down or running): no taxi jobs then. */
   get running(): boolean { return !!this.run || !!this.invite; }
+
+  /** Race a workshop level now (the city already put me at its start). */
+  startCustom(lv: AnyLevel, done: (win: boolean, time: number) => void): void {
+    this.dropCustom();
+    if (lv.kind === 'track') this.d.layout((lv.data as TrackData).pieces);
+    const tr = this.trackOf(lv);
+    tr.custom!.done = done;
+    this.tracks.push(tr);
+    this.begin(tr, true);
+  }
+  /** Track for a workshop level: medals from the course length. */
+  private trackOf(lv: AnyLevel): Track {
+    const id = 'lvl:' + lv.id;
+    if (lv.kind === 'track') {
+      const D = lv.data as TrackData;
+      const start = V(D.start.x, 0, D.start.z);
+      // a checkpoint on a bridge deck hangs its gate up there
+      const pts = D.cps.map((c) => V(c.x, kitTop(c.x, c.z, 99, 999), c.z));
+      let len = 0;
+      [start, ...pts].forEach((p, i, a) => { if (i) len += p.distanceTo(a[i - 1]); });
+      const g = len / 23 + 2;
+      return { id, kind: 'car', name: 'rc.custom', pts, start, startH: D.start.r, medals: [g, g * 1.2, g * 1.5], custom: { title: lv.name, level: lv } };
+    }
+    const D = lv.data as RingData;
+    const pad = this.d.plane.field.pad;
+    const pts = D.rings.map((q) => clearRing(V(q.x, q.y, q.z), 5.5));
+    let len = 0;
+    [pad, ...pts].forEach((p, i, a) => { if (i) len += p.distanceTo(a[i - 1]); });
+    const g = len / 30 + 3;
+    return {
+      id, kind: 'plane', name: 'rc.custom', pts, start: pad.clone(), startH: 0, medals: [g, g * 1.2, g * 1.5],
+      custom: { title: lv.name, level: lv, rot: D.rings.map((q) => new THREE.Euler(q.pitch, q.yaw, 0, 'YXZ')) },
+    };
+  }
+  private dropCustom(): void {
+    const i = this.tracks.findIndex((q) => q.custom);
+    if (i < 0) return;
+    this.tracks.splice(i, 1);
+    this.d.layout(null);
+  }
+  /** Track title for the HUD (workshop levels carry their own name). */
+  private title(tr: Track): string { return tr.custom ? tr.custom.title : t(tr.name); }
 
   best(id: string): number {
     return Save.get<Record<string, number>>('rec.race', {})[id] ?? 0;
@@ -183,7 +232,7 @@ export class Races {
   /** Start pressed at the line: with other players online, invite them first (they get teleported here). */
   private async start(tr: Track): Promise<void> {
     const net = this.ctx.net;
-    if (!net.online || net.roster.length < 2) { this.begin(tr, true); return; }
+    if (!net.online || net.roster.length < 2 || tr.custom) { this.begin(tr, true, tr.custom && net.roster.length > 1 ? 6 : 3); return; }
     const e = await this.ctx.events.gather({ kind: 'race.' + tr.id, title: t(tr.name), world: 'city', spot: { x: tr.start.x, z: tr.start.z, y: tr.start.y, yaw: tr.startH } });
     if (!e || this.run) return;
     this.begin(tr, true, e.in, e.players.length > 1);
@@ -194,7 +243,8 @@ export class Races {
     const c = count ?? 3;
     this.run = { tr, i: 0, t: 0, count: c, rivals: new Map(), mp: others };
     this.invite = null;
-    void host;
+    // workshop levels still announce themselves (guests need the level); built-in tracks go through ctx.events
+    if (host && others && tr.custom) this.ctx.net.event('race.go', { id: tr.id, in: c, lvl: tr.custom?.level });
     this.ctx.sfx('blip');
     if (tr.kind === 'web') { this.bone.visible = this.beacon.visible = false; this.ctx.hud.toast(t('rc.webGo'), true, 4000); }
     this.buildRings();
@@ -210,7 +260,8 @@ export class Races {
       const m = new THREE.Mesh(new THREE.TorusGeometry(rad, run.tr.kind === 'plane' ? 0.32 : 0.2, 8, 40), this.ringNext);
       m.position.copy(p);
       const prev = pts[i - 1] ?? run.tr.start, next = pts[i + 1] ?? p.clone().multiplyScalar(2).sub(prev);
-      m.lookAt(next.clone().sub(prev).add(p));
+      const rot = run.tr.custom?.rot?.[i];
+      if (rot) m.rotation.copy(rot); else m.lookAt(next.clone().sub(prev).add(p));
       this.root.add(m);
       this.rings.push(m);
     });
@@ -227,7 +278,7 @@ export class Races {
     const run = this.run!;
     const p = run.tr.pts[run.i];
     const prev = run.tr.pts[run.i - 1] ?? run.tr.start;
-    this.gate.position.set(p.x, 0, p.z);
+    this.gate.position.set(p.x, p.y, p.z);
     this.gate.rotation.y = Math.atan2(p.x - prev.x, p.z - prev.z);
     this.gate.visible = true;
   }
@@ -251,6 +302,15 @@ export class Races {
   private finish(): void {
     const r = this.run!;
     const tm = r.t, id = r.tr.id;
+    if (r.tr.custom) {
+      const medal = r.tr.medals.findIndex((m) => tm <= m);
+      const lv = r.tr.custom.level;
+      const old = Levels.best(lv.id);
+      const best = Levels.setBest(lv.id, tm);
+      const place = 1 + [...r.rivals.values()].filter((q) => q.fin && q.fin < tm).length;
+      this.end(true, t('rc.fin', { t: fmt(tm) }) + (medal >= 0 ? ' ' + ['🥇', '🥈', '🥉'][medal] : '') + (best && old ? ' · ' + t('g.newBest') : '') + (r.mp ? ' · ' + t('rc.place', { n: place }) : ''));
+      return;
+    }
     const recs = Save.get<Record<string, number>>('rec.race', {});
     const old = recs[id] ?? 0;
     const medal = r.tr.medals.findIndex((m) => tm <= m);
@@ -273,6 +333,7 @@ export class Races {
     if (!win) this.ctx.sfx('bad');
     this.ctx.hud.status('');
     this.run = null;
+    r.tr.custom?.done?.(win, r.t);
     this.gate.visible = false;
     for (const m of this.rings) this.root.remove(m);
     this.rings = [];
@@ -292,7 +353,7 @@ export class Races {
       const left = this.invite.at - this.now;
       const tr = this.tracks.find((q) => q.id === this.invite!.id)!;
       if (this.ready(tr)) { this.begin(tr, false, left); return; }
-      if (left < -0.5) this.invite = null;
+      if (left < -0.5) { this.invite = null; this.dropCustom(); }
     }
     const r = this.run;
     if (!r) return;
@@ -333,8 +394,8 @@ export class Races {
     if (m) m.scale.setScalar(1 + 0.08 * Math.sin(time * 6));
     let place = '';
     if (r.mp) place = ' · ' + t('rc.place', { n: 1 + [...r.rivals.values()].filter((q) => q.cp > r.i || (q.fin && q.fin > 0)).length });
-    const b = this.best(r.tr.id);
-    hud.status(`🏁 ${t(r.tr.name)} · ${r.i}/${r.tr.pts.length} · ${fmt(r.t)}${b ? ' · ' + t('rc.rec', { t: fmt(b) }) : ''}${place}`);
+    const b = r.tr.custom ? Levels.best(r.tr.custom.level.id) : this.best(r.tr.id);
+    hud.status(`🏁 ${this.title(r.tr)} · ${r.i}/${r.tr.pts.length} · ${fmt(r.t)}${b ? ' · ' + t('rc.rec', { t: fmt(b) }) : ''}${place}`);
   }
 
   dispose(): void {

@@ -9,7 +9,7 @@ import { box, canvasTex, cyl, mat, rng } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
 import { buildChurch } from './church';
 import { facadeMaterial, STYLES } from './facades';
-import { CELL, bld, cityGround, cityHitY } from './gen';
+import { CELL, bld, cityGround, cityHitY, zone } from './gen';
 import { shopSpots } from './shops';
 
 const R = 4; // cells streamed around the player in each direction
@@ -291,7 +291,10 @@ export function buildCity() {
         }
         if (x0 - L0 > 4.5) for (let k = 0; k < 3; k++) tree((L0 + x0) / 2, M0 + 3 + k * 6.5, hs(cx, cz, 20 + k), k);
         if (L1 - x1 > 4.5) for (let k = 0; k < 3; k++) tree((x1 + L1) / 2, M0 + 3 + k * 6.5, hs(cx, cz, 30 + k), k);
-      } else {
+      } else if (zone(cx, cz) === 'lake') {
+        // lake (water, sand, footbridge: kit.ts): a ring of trees around it
+        for (let k = 0; k < 7; k++) { const a = (k / 7) * Math.PI * 2 + hs(cx, cz, 80); tree(ox + 15 + Math.cos(a) * 9.6, oz + 15 + Math.sin(a) * 9.6, hs(cx, cz, 81 + k), k); }
+      } else if (zone(cx, cz) === 'park') {
         // park: four lawns, pond with fountain or a flower bed, trees, benches
         const pcx = ox + 15, pcz = oz + 15, r0 = hs(cx, cz, 40);
         lawnR(ox + 5.9, oz + 5.9, ox + 13.9, oz + 13.9); lawnR(ox + 16.1, oz + 5.9, ox + 24.1, oz + 13.9);

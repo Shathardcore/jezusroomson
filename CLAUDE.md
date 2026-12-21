@@ -23,6 +23,8 @@ The code is split so a task touches 1–3 files. Start from this map, not from a
 | Key bindings | `src/engine/Keys.ts` |
 | Netcode | `src/net/NetSession.ts`, wire format `src/net/protocol.ts` |
 | Login / player account | `src/net/Account.ts` (Supabase Auth), panel `src/ui/account.ts` |
+| City terrain zones, ramps/bridges/banners kit | `src/worlds/city/kit.ts` (colliders in `gen.ts`) |
+| Workshop level editors, premade levels, laser lab | `src/worlds/workshop/` (`editor.ts`, `levels.ts`, `lab.ts`) |
 | Contracts between core and content | `src/game/types.ts` |
 
 Porting status of the classic game and where each old module lives: `docs/PORTING.md`.
