@@ -16,7 +16,13 @@ import { t } from '@/i18n';
 import type { World, WorldFactory } from '@/game/types';
 
 const N = 26, CS = 5, WH = 3.1, WT = 0.24;
-const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+/** Seeded random for the maze: everyone inside at the same time walks the same one (seed in shared `br.seed`). */
+let R: () => number = Math.random;
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const rnd = (a: number, b: number) => a + R() * (b - a);
 const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 /** Eye texture (top pole = front): fibrous green-hazel iris, limbal ring, veiny wet sclera. */
@@ -116,8 +122,8 @@ function bfs(M: Maze, sx: number, sz: number) {
 }
 function gen() {
   const v = new Uint8Array((N + 1) * N), h = new Uint8Array(N * (N + 1));
-  for (let z = 0; z < N; z++) for (let x = 0; x <= N; x++) v[z * (N + 1) + x] = x === 0 || x === N ? 1 : Math.random() < 0.32 ? 1 : 0;
-  for (let z = 0; z <= N; z++) for (let x = 0; x < N; x++) h[z * N + x] = z === 0 || z === N ? 1 : Math.random() < 0.32 ? 1 : 0;
+  for (let z = 0; z < N; z++) for (let x = 0; x <= N; x++) v[z * (N + 1) + x] = x === 0 || x === N ? 1 : R() < 0.32 ? 1 : 0;
+  for (let z = 0; z <= N; z++) for (let x = 0; x < N; x++) h[z * N + x] = z === 0 || z === N ? 1 : R() < 0.32 ? 1 : 0;
   const M: Maze = { v, h };
   const sx = N >> 1, sz = N >> 1;
   // connectivity: open a wall from every unreachable cell towards a reachable neighbour
@@ -251,6 +257,12 @@ const signTex = (text: string) => canvasTex(256, 96, (x, w, h) => {
 });
 
 const factory: WorldFactory = (ctx) => {
+  // join the maze of whoever is already inside; the first one in rolls a new one
+  const net = ctx.net;
+  const inside = net.online && net.playersIn('backrooms').some((id) => id !== net.myId);
+  let seed = ctx.shared.get<number>('br.seed', 0);
+  if (!inside || !seed) { seed = ((Math.random() * 2 ** 31) | 0) || 1; ctx.shared.set('br.seed', seed); }
+  R = seeded(seed);
   const G = gen();
   const { M } = G;
   const root = new THREE.Group();
@@ -346,10 +358,11 @@ const factory: WorldFactory = (ctx) => {
   // drawings on walls (denser near the door) and arrows along the path
   const kidMats = [0, 1, 2, 3].map((i) => new THREE.MeshBasicMaterial({ map: kidTex(i) }));
   const arrowMat = new THREE.MeshBasicMaterial({ map: signTex('→'), transparent: true, depthWrite: false });
+  R = seeded(seed ^ 0x5bd1e995); // placement must not depend on how many textures were drawn before
   for (let i = 0; i < 70; i++) {
-    const cx = (Math.random() * N) | 0, cz = (Math.random() * N) | 0;
+    const cx = (R() * N) | 0, cz = (R() * N) | 0;
     const near = Math.hypot(cx - G.door.x, cz - G.door.z);
-    if (Math.random() > 1.4 - near / 14) continue;
+    if (R() > 1.4 - near / 14) continue;
     const s = DIRS.find(([ax, az]) => wallOf(M, cx, cz, ax, az));
     if (!s) continue;
     const P = onWall(cx, cz, s[0], s[1], WT / 2 + 0.13);
@@ -359,7 +372,7 @@ const factory: WorldFactory = (ctx) => {
     root.add(m);
   }
   for (let i = 1; i < G.path.length - 1; i++) {
-    if (i % 2 && Math.random() < 0.6) continue;
+    if (i % 2 && R() < 0.6) continue;
     const [cx, cz] = G.path[i], [nx, nz] = G.path[i + 1];
     const dir = [nx - cx, nz - cz];
     // pick a wall of this cell that is beside the walking direction
