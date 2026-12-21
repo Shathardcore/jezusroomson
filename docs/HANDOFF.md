@@ -170,10 +170,17 @@ Blocks in dependency order (⇒ = needs the block before it). The user playtests
   Y/N = new rebindable binds `yes`/`no`, buttons clickable) → `pi.go` → both avatars play `Avatar.pair(kind)` (or dance) and both players step to
   a fixed gap facing each other, frozen for the length. Ride: mount `sh:<carrierId>`, `NetSession.prePlace` seats remote riders, poses `ride`/`carry`,
   Space gets off, a push or the carrier mounting a car drops you. Push: `pi.push`, no answer needed. `Hud.offer` is meant for B3 invites too.
-- **B3 Events + invites** (`game/events.ts`, HUD invite card, roster): any MP activity declares an event
-  `{id, world, start point, intro}`; the starter invites one online player or everyone; accepting teleports to the start
-  (goTo world + spot); host fixes `at` = start time after the shared intro so everyone starts in the same frame.
-  Adopted by races, arena, 21/tea, versus mini-games.
+- **B3 Events + invites** — DONE 2026-12-21: `game/events.ts` → `ctx.events`.
+  - `gather(spec)` (host, awaits): solo → resolves at once; with others online → panel «Позвать / Позвать всех онлайн / Старт / Отмена»
+    with live status per player (приглашён / в пути / готов / отказался, and which world they are in). Start → `ev.go {players, in}` →
+    everyone in it gets the letterbox title card for `in − 3` s (player frozen), then the activity runs its own 3-2-1. Guests start through
+    `events.on(kind, fn)` (a start that comes while their world is loading is kept and delivered with the remaining time).
+  - Guests: `Hud.offer` card (Y/N), accept → goTo/teleport to `spot` (spread on a 1.4 m circle) → world's `events.arrive(kind, i)` prepares
+    them (city races: a sedan beside the line / the plane on the pad) → `ev.rdy`.
+  - `open(title)`: non-blocking invite for versus mini-games that already have a 20 s seed window (mine, korridor, megalodon call it
+    next to their `*.open` event): accepting brings you to where the host stood and presses «use» on the same machine.
+  - City races use it (`Races.start`); the old `race.go` broadcast is no longer sent. `events.done()` when an activity ends.
+  - Not wired yet: arena (has its own lobby), 21/tea (seats), snakes (behind the PC snake gate), co-op jobs (B7).
 - **B4 Rhythm MP** ⇒ B3: live versus on the same song (same start via the event `at`), rival lanes mini-view + live score, MP balance (handicap by mode).
 - **B5 City terrain + props kit** (parallel thread): parks, off-road dirt (groundFn hills), ramps, bridges/overpass,
   road barriers, breakable banners, + more terrain kinds; a reusable kit (`worlds/city/kit.ts`) placed around the city so it is not only blocks.

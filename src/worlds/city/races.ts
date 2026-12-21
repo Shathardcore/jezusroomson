@@ -130,7 +130,7 @@ export class Races {
         at: tr.kind === 'web' ? this.bone.position : tr.start.clone().setY(1),
         label: () => `${t(tr.kind === 'web' ? 'rc.bone' : 'rc.start', { name: t(tr.name) })}${this.best(tr.id) ? ' · ' + t('rc.rec', { t: fmt(this.best(tr.id)) }) : ''}`,
         enabled: () => !this.run && !d.busy() && this.ready(tr),
-        use: () => this.begin(tr, true),
+        use: () => void this.start(tr),
       });
     }
     this.offs.push(ctx.net.onEvent('race.go', (dd, from) => {
@@ -141,6 +141,8 @@ export class Races {
       this.invite = { id: e.id, at: this.now + e.in, from };
       ctx.hud.toast(t('rc.invite', { name: ctx.net.nameOf(from), race: t(tr.name), s: Math.round(e.in) }), true, 4500);
     }));
+    // invited guests start with the host after the shared intro (game/events.ts)
+    for (const tr of this.tracks) this.offs.push(ctx.events.on('race.' + tr.id, (e) => { if (!this.run) this.begin(tr, false, e.in, true); }));
     this.offs.push(ctx.net.onEvent('race.cp', (dd, from) => {
       if (!this.run || from === ctx.net.myId) return;
       const e = dd as { id: string; cp: number; fin?: number };
@@ -178,12 +180,21 @@ export class Races {
     return false;
   }
 
-  private begin(tr: Track, host: boolean, count?: number): void {
-    const others = this.ctx.net.playersIn('city').length > 1;
-    const c = count ?? (host && others ? 6 : 3);
+  /** Start pressed at the line: with other players online, invite them first (they get teleported here). */
+  private async start(tr: Track): Promise<void> {
+    const net = this.ctx.net;
+    if (!net.online || net.roster.length < 2) { this.begin(tr, true); return; }
+    const e = await this.ctx.events.gather({ kind: 'race.' + tr.id, title: t(tr.name), world: 'city', spot: { x: tr.start.x, z: tr.start.z, y: tr.start.y, yaw: tr.startH } });
+    if (!e || this.run) return;
+    this.begin(tr, true, e.in, e.players.length > 1);
+  }
+
+  private begin(tr: Track, host: boolean, count?: number, mp?: boolean): void {
+    const others = mp ?? this.ctx.net.playersIn('city').length > 1;
+    const c = count ?? 3;
     this.run = { tr, i: 0, t: 0, count: c, rivals: new Map(), mp: others };
     this.invite = null;
-    if (host && others) this.ctx.net.event('race.go', { id: tr.id, in: c });
+    void host;
     this.ctx.sfx('blip');
     if (tr.kind === 'web') { this.bone.visible = this.beacon.visible = false; this.ctx.hud.toast(t('rc.webGo'), true, 4000); }
     this.buildRings();
@@ -255,6 +266,7 @@ export class Races {
     this.end(true, msg);
   }
   private end(win: boolean, msg: string): void {
+    this.ctx.events.done();
     const r = this.run;
     if (!r) return;
     this.ctx.hud.toast(msg, win, 6000);

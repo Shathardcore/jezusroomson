@@ -135,6 +135,22 @@ const factory: WorldFactory = (ctx) => {
   const plane = new PlaneCtl(ctx, C.root, fx);
   plane.bindWeb(web);
   const races = new Races(ctx, C.root, { web, plane, car: () => drive?.v ?? null, fleet, busy: (): boolean => missions.active });
+  const offs: (() => void)[] = [];
+  // invited racers arrive ready to go: a car beside the line, the plane on the pad, or at the bone
+  for (const tr of races.tracks) offs.push(ctx.events.arrive('race.' + tr.id, (i) => {
+    if (tr.kind === 'car') {
+      if (drive) leaveWheel();
+      const s = Math.sin(tr.startH), c = Math.cos(tr.startH);
+      const side = ((i % 3) - 1) * 3.2, back = 6 + Math.floor(i / 3) * 6.5;
+      const car = fleet.add('sedan', [0x2a6ab0, 0xb03a3a, 0x3aa060, 0xc0a030, 0x8a3ab0, 0x30a0a0][i % 6], tr.start.x + c * side + s * back, tr.start.z - s * side + c * back, tr.startH, 'parked');
+      car.keep = true;
+      takeWheel(car);
+    } else if (tr.kind === 'plane') {
+      const F = plane.field;
+      player.pos.set(F.pad.x, F.b.h, F.pad.z);
+      plane.board();
+    }
+  }));
   const shops = new Shops(ctx, C.root, (id) => openStore(ctx, id, {
     deliver: (k) => deliver(k),
     equip: (w) => guns.select(w),
@@ -825,6 +841,7 @@ const factory: WorldFactory = (ctx) => {
       Audio.hiss('wind', 0, 500);
     },
     dispose() {
+      offs.forEach((f) => f());
       if (disposed === false && guns.dead) player.frozen = false;
       disposed = true;
       guns.dispose();

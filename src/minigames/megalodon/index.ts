@@ -156,7 +156,7 @@ export function megalodon(ctx: WorldContext): Minigame {
     if (!ctx.net.online) return;
     const r = ctx.shared.get<{ seed: number; at: number } | null>(RACE, null);
     if (r && Date.now() - r.at < 20000) { seed = r.seed; raceStart = r.at; }
-    else { raceStart = Date.now(); ctx.shared.set(RACE, { seed, at: raceStart }); ctx.net.event('meg.open', { name: ctx.net.nameOf(ctx.net.myId) }); }
+    else { raceStart = Date.now(); ctx.shared.set(RACE, { seed, at: raceStart }); ctx.net.event('meg.open', { name: ctx.net.nameOf(ctx.net.myId) }); ctx.events.open(t('pr.r.meg')); }
   };
   const sendStatus = (force = false) => {
     if (!ctx.net.online || !sim) return;

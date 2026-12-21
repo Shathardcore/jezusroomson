@@ -14,6 +14,7 @@ import type { Player } from './Player';
 import type { Avatar } from './Avatar';
 import type { ItemId } from './items';
 import type { MusicMood } from '@/engine/Music';
+import type { EventsApi } from './events';
 
 export interface Interactable {
   id: string;
@@ -78,6 +79,8 @@ export interface NetApi {
   /** Fire an event for everybody in the same session (including self). */
   event(name: string, data?: unknown): void;
   onEvent(name: string, fn: (data: unknown, from: string) => void): () => void;
+  /** Everyone in the session (any world), me included. */
+  readonly roster: { id: string; name: string }[];
   /** Display name of a player (self included). */
   nameOf(id: string): string;
   /** Ids of players currently in the given world (including self). */
@@ -137,6 +140,8 @@ export interface WorldContext {
   pet: { get(): string; set(kind: string): void; cheer(): void };
   /** Tokens (◈) and shop ownership. Server-side for signed-in players, local for guests. */
   wallet: WalletApi;
+  /** Multiplayer events: invite players, teleport them to the start, start together after a shared intro. */
+  events: EventsApi;
   /** Show a modal UI panel (shops, lobbies): frees the mouse, pauses offline. `build` gets a close callback. */
   openPanel(build: (close: () => void) => HTMLElement, onClose?: () => void): void;
 }

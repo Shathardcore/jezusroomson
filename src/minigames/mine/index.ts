@@ -114,7 +114,7 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void): Miniga
     if (!ctx.net.online) return;
     const r = ctx.shared.get<{ seed: number; at: number } | null>(RACE, null);
     if (r && Date.now() - r.at < 20000) { seed = r.seed; raceStart = r.at; versus = true; }
-    else { raceStart = Date.now(); ctx.shared.set(RACE, { seed, at: raceStart }); ctx.net.event('mine.open', { name: ctx.net.nameOf(ctx.net.myId) }); versus = ctx.net.playersIn('nether').length > 1; }
+    else { raceStart = Date.now(); ctx.shared.set(RACE, { seed, at: raceStart }); ctx.net.event('mine.open', { name: ctx.net.nameOf(ctx.net.myId) }); ctx.events.open(t('pr.r.mine')); versus = ctx.net.playersIn('nether').length > 1; }
   };
   const sendStatus = () => {
     if (!ctx.net.online || !sim) return;

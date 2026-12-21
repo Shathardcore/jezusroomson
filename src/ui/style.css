@@ -761,3 +761,20 @@ body:has(.ng-badge:not([hidden])) #net { top: 52px; }
 .toast.offer .of-keys button:hover { background: rgba(255,255,255,.16); }
 .toast.offer .of-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: #ffd25a; transform-origin: left; animation: ofbar linear forwards; }
 @keyframes ofbar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+/* event invites + shared intro */
+.ev-panel { min-width: min(420px, 90vw); }
+.ev-list { display: grid; gap: 6px; margin: 12px 0; max-height: 40vh; overflow: auto; }
+.ev-row { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; background: rgba(255,255,255,.05); }
+.ev-row small { color: var(--muted); }
+.ev-st { font-size: 13px; color: var(--muted); }
+.ev-st.rdy { color: #7aff9a; } .ev-st.way { color: #ffd25a; } .ev-st.no { color: #ff7a8a; }
+.ev-intro { position: absolute; inset: 0; pointer-events: none; display: grid; place-items: center; animation: tin .5s ease; }
+.ev-intro.out { opacity: 0; transition: opacity .4s; }
+.ev-bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; }
+.ev-bar.top { top: 0; animation: evTop .6s cubic-bezier(.2,.8,.2,1); } .ev-bar.bot { bottom: 0; animation: evBot .6s cubic-bezier(.2,.8,.2,1); }
+@keyframes evTop { from { transform: translateY(-100%); } } @keyframes evBot { from { transform: translateY(100%); } }
+.ev-card { text-align: center; text-shadow: 0 0 18px rgba(255,80,220,.7); }
+.ev-card small { letter-spacing: .3em; text-transform: uppercase; color: #ffd25a; }
+.ev-card h1 { margin: 6px 0; font-size: clamp(30px, 6vw, 64px); color: #fff; text-shadow: 0 0 8px #ff4fd8, 0 0 28px #b44dff; }
+.ev-card p { margin: 0; font-size: 16px; color: #e8dcff; }

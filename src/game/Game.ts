@@ -25,6 +25,7 @@ import { fmtTok } from './economy';
 import { Wallet } from './wallet';
 import { Pets, type PetOwner } from './pet';
 import { Social } from './social';
+import { Events } from './events';
 
 export class Game {
   readonly player: Player;
@@ -59,6 +60,7 @@ export class Game {
       openWardrobe: () => this.onWardrobe(),
       openPanel: (b, c) => this.onPanel(b, c),
       wallet: Wallet,
+      events: null as unknown as Events,
       pet: {
         get: () => this.myPet,
         set: (k) => { this.myPet = k; Save.set('pet', k); net.setPet(k); },
@@ -95,6 +97,7 @@ export class Game {
       lastBal = Wallet.bal;
       this.hud.coins(fmtTok(Wallet.bal), this.coinsPinned(), d < 0 ? d : 0);
     });
+    this.ctx.events = new Events(net, hud, this.player, () => this.world?.id ?? null, (w, sp) => this.goTo(w, sp), (b, c) => this.onPanel(b, c), () => { this.focus = this.findFocus(); this.focus?.use(); });
     this.social = new Social(net, this.player, hud, input, () => this.world?.id ?? null);
     net.prePlace = (m, root) => this.social.place(m, root);
     input.on('action', (a) => this.onAction(a));
