@@ -379,5 +379,8 @@ export function buildCity() {
     return night;
   };
 
-  return { root, col, stream, portal, portalPlane, hemi, sun, setNight, tick, breakables, broken, lampM, church };
+  /** Double-sided crowns on foot (inside = leaves around you); one-sided from a car, so its camera sees through a crown. */
+  const leafMats = [leafA, leafB, cone1, cone2, bush].map((m) => m.material as THREE.Material);
+  const setLeafSide = (double: boolean) => { for (const m of leafMats) m.side = double ? THREE.DoubleSide : THREE.FrontSide; };
+  return { root, col, stream, setLeafSide, portal, portalPlane, hemi, sun, setNight, tick, breakables, broken, lampM, church };
 }

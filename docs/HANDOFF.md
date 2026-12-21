@@ -223,6 +223,17 @@ Blocks in dependency order (⇒ = needs the block before it). The user playtests
   - Merged lots (`gen.ts` `closedH/closedV/onClosedRoad/armOpen`): ~6 % of road segments between two blocks (more between open zones) are paved over with a lawn bed, trees and benches (`layout.ts`). Never two missing arms at one crossing, never near the plaza, special houses (`reserveCells`) or race routes (`reserveRoute`). Traffic turns away from them, nothing spawns on them, booths/repair skip them, minimap draws them.
   - Lakes have a real bowl (`lakeH`, depth 1.15 m, bed mesh): wade in, cars slow down and throw water (`inLake`).
   - Debug handle for screenshots: `globalThis.jrCity = { fleet, C }`.
+- **City playtest 2** — DONE 2026-12-21 (user msg «Удар рукой нелепый…»). Awaiting the user's playtest.
+  - Ramps: zone kit colliders were at y 0 while their meshes sat on the hill terrain (`kit.ts` `baseOf`), so cars never left a ramp. Air gravity 17 (was 24) and a 1.2× kick on take-off.
+  - Punch (`game/fist.ts`, `Player.punch/impact`, `World.onPunch`): first-person fists jab, the body steps in, the view leans and jolts on a hit; city `onPunch` throws debris/dust and shoves nearby cars. Other players in reach flinch.
+  - Car camera no longer flies into leaves (`setLeafSide(false)` while driving). Bus rear side windows fit the body.
+  - Traffic (`traffic.ts` `driveAI`): someone in the lane → brake, honk after 0.7 s (`FleetHooks.honk`), after 3 s drive round through the other lane.
+  - Church: short pews in the side aisles, facing the altar, solid (`church.ts` `PEWS`). Emitter, cross, chalice and every lying mirror/prism are solid (`laser.ts` `solids()`, rebuilt each frame into `EXTRA_SOLIDS`; a piece dropped onto someone stays passable until they step off).
+  - Facades (`facades.ts` shader): whole bays across each face and whole storeys up each wall (bay width = face / round(face / 6)).
+  - Jumping onto cars: the on-foot car push-out ignored height and shoved you off the roof after the climb; now skipped above `ROOF[kind]` − 0.45.
+  - Arena: the exit door lies flat on the hut's side wall.
+  - Room: chair is solid (seat 0.54, backrest), closet has two doors that swing open while anyone stands in front.
+  - Secret bookcase (room): «Потянуть за книги» fires `room.pull`; 2+ distinct players within 4 s → `shared room.shelf` = the case slides 1.25 m aside and shows a crayon doorway; walking in → `drawn`. Dev panel (room): «Полка в одиночку».
 
 ## UI style (one look for every in-game message)
 - Icons: `src/ui/icons.ts` (installed first thing in `main.ts`) swaps every known emoji for a monochrome LINE glyph (24×24, 1.6 stroke, round joins; `fill="#fff"` = solid detail) that takes the colour of the text around it: DOM via CSS mask + `currentColor`, canvas `fillText` tinted with the current `fillStyle`. Keep writing emoji in content; a new one needs a line in `SVG` there (same line style), otherwise it shows as a system emoji. `iconEl(e)` makes an icon element.

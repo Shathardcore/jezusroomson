@@ -436,7 +436,12 @@ export function zonePieces(cx: number, cz: number): Piece[] {
   }
   return out;
 }
-setZoneParts((cx, cz) => zonePieces(cx, cz).flatMap(pieceParts));
+/** Zone pieces stand on the terrain (a ramp on a dirt hill): their colliders are lifted like their meshes (KitLayer.placed). */
+const baseOf = (p: Piece) => (p.t === 'overpass' || p.t === 'banner' ? 0 : Math.max(0, terrainH(p.x, p.z) - 0.15));
+setZoneParts((cx, cz) => zonePieces(cx, cz).flatMap((p) => {
+  const b = baseOf(p);
+  return pieceParts(p).map((q) => (b > 0 ? { ...q, y0: q.y0 > 0 ? q.y0 + b : 0, h0: q.h0 + b, h1: q.h1 + b } : q));
+}));
 
 // ---------------- zone ground meshes ----------------
 const dirtGeo: THREE.BufferGeometry[] = [];
@@ -564,7 +569,7 @@ export class KitLayer {
   private placed(p: Piece, trig: Trig[]): THREE.Group {
     const n = trig.length;
     const m = pieceMesh(p, trig);
-    if (p.t !== 'overpass' && p.t !== 'banner') m.position.y = Math.max(0, terrainH(p.x, p.z) - 0.15);
+    m.position.y = baseOf(p);
     for (let i = n; i < trig.length; i++) { trig[i].y1 += m.position.y; if (trig[i].y0 !== undefined) trig[i].y0! += m.position.y; }
     return m;
   }

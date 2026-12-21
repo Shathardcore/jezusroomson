@@ -503,6 +503,26 @@ export class ChurchPuzzle {
       if (y > 12) { this.heroState = 'hidden'; this.heroShow(false); }
     }
     if (this.heroState !== 'hidden') this.hero.update(dt);
+    this.solids();
+  }
+
+  /** Everything on the puzzle floor is solid: blocks, emitter, cross, chalice and the pieces lying on plates. */
+  private solids(): void {
+    const S = STAGES[this.stage];
+    EXTRA_SOLIDS.length = this.extra0;
+    const add = (x: number, z: number, hw: number, hd: number, top: number) => EXTRA_SOLIDS.push([x - hw, z - hd, x + hw, z + hd, top]);
+    for (const [i, j] of S.blk) add(gx(i), gz(j), 0.5, 0.5, 1.2);
+    add(12.5, gz(S.em), 0.36, 0.3, 1.2);
+    add(gx(3), 19.15, 0.8, 0.3, 2.9);
+    if (S.chal !== null) add(CHALX, gz(S.chal), 0.3, 0.3, 1.05);
+    const p = this.ctx.player.pos;
+    for (const m of this.pieces) {
+      if (m.held || m.i < 0) continue;
+      const x = gx(m.i), z = gz(m.j);
+      // a piece dropped onto someone (by another player) stays passable until they step off it
+      if (Math.abs(p.x - x) < 0.62 && Math.abs(p.z - z) < 0.62) continue;
+      add(x, z, 0.36, 0.36, 1.4);
+    }
   }
 
   dispose(): void {

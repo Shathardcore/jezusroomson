@@ -293,7 +293,13 @@ export class Game {
     const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
     this.net.event('pl.p', { x: +p.pos.x.toFixed(2), y: +p.pos.y.toFixed(2), z: +p.pos.z.toFixed(2), dx: +(-s).toFixed(3), dz: +(-c).toFixed(3), w: w.id } satisfies PunchMsg);
     const at = new THREE.Vector3(p.pos.x - s * 0.75, p.pos.y + 1.1, p.pos.z - c * 0.75);
-    w.onPunch?.(at, new THREE.Vector3(-s, 0, -c));
+    let hit = w.onPunch ? !!w.onPunch(at, new THREE.Vector3(-s, 0, -c)) : w.collision.blocked(at.x - s * 0.35, at.z - c * 0.35, p.pos.y);
+    // another player in reach (they shove themselves on their side; here the fist just lands)
+    for (const o of this.net.others(w.id)) {
+      const ex = o.root.position.x - p.pos.x, ez = o.root.position.z - p.pos.z, d = Math.hypot(ex, ez);
+      if (d < 1.15 && Math.abs(o.root.position.y - p.pos.y) < 1.2 && (d < 0.2 || (-ex * s - ez * c) / d > 0.55)) { hit = true; o.avatar.hurt?.(); }
+    }
+    if (hit) { p.impact(0.8); Audio.sfx('thud'); }
   }
   private onPunch(d: PunchMsg, from: string): void {
     if (!this.world || d.w !== this.world.id) return;

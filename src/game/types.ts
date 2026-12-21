@@ -59,7 +59,8 @@ export interface World {
   /** Where a pet of this owner rides while the owner is mounted (car pet seat), or null to wait hidden. */
   petSeat?(ownerId: string, out: THREE.Vector3): { pos: THREE.Vector3; yaw: number } | null;
   /** The local player threw a punch: fist at `at`, horizontal direction `dir` (break props, knock NPCs). */
-  onPunch?(at: THREE.Vector3, dir: THREE.Vector3): void;
+  /** My fist at `at` going along `dir`: return true if it hit something (the view jolts). */
+  onPunch?(at: THREE.Vector3, dir: THREE.Vector3): boolean | void;
   /** The local player played an emote (wave, dance…). */
   onEmote?(e: string): void;
   /** A co-op partner's story step was credited to me (flag name, or `item.<id>`): refresh visuals. */

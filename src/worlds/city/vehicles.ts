@@ -325,7 +325,7 @@ function template(kind: VKind): Template {
       k.slab('paint', lowerShape(-h, h, 0.38, wr, A, [[h, 0.6], [h + 0.04, 2.65], [h + 0.02, 2.85, h - 0.25, 2.88], [-h + 0.25, 2.88], [-h - 0.02, 2.85, -h, 2.65], [-h, 0.6]]), W, 0.16);
       k.quad('dglass', [[-1.08, 1.2, h + 0.045], [1.08, 1.2, h + 0.045], [1.08, 2.45, h + 0.045], [-1.08, 2.45, h + 0.045]]);
       for (const s of [-1, 1]) {
-        for (let i = 0; i < 6; i++) { const f = 2.9 - i * 1.32; k.pane('dglass', [[f, 1.55], [f, 2.5], [f - 1.2, 2.5], [f - 1.2, 1.55]], s * (W / 2 + 0.006)); }
+        for (let i = 0; i < 6; i++) { const f = 3.0 - i * 1.22; k.pane('dglass', [[f, 1.55], [f, 2.5], [f - 1.1, 2.5], [f - 1.1, 1.55]], s * (W / 2 + 0.006)); }
         k.box('white', 0.012, 0.16, L - 0.5, s * (W / 2 + 0.008), 1.25, 0);
         k.box('paint', 0.2, 0.3, 0.1, s * (W / 2 + 0.16), 2.2, h - 0.2, 0.04);
       }
@@ -608,15 +608,16 @@ export class Vehicle {
     const s = Math.sin(this.heading), c = Math.cos(this.heading), hl = this.def.len * 0.4;
     const g = gf(this.x, this.z, this.y);
     if (this.air) {
-      this.vy -= 24 * dt;
+      this.vy -= 17 * dt;
       this.y += this.vy * dt;
       if (this.y <= g) {
         this.landed = Math.max(0, -this.vy);
         this.y = g; this.vy = 0; this.air = false;
       }
     } else if (g < this.y - 0.3 && this.vy > -1) {
-      // the ground fell away under a moving car: airborne with the speed it had going up
+      // the ground fell away under a moving car: airborne with the speed it had going up (a ramp lip kicks a bit)
       this.air = true;
+      if (this.vy > 1) this.vy *= 1.2;
     } else {
       const nv = (g - this.y) / Math.max(dt, 1e-3);
       this.vy = THREE.MathUtils.clamp(nv, -12, 16);

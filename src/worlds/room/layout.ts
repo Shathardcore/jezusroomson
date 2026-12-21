@@ -219,6 +219,8 @@ export function buildRoom() {
   box(0.5, 0.08, 0.5, chairM, { ...P, x: -2.55, y: 0.5, z: 0.1 }, 0.04);
   box(0.08, 0.6, 0.5, chairM, { ...P, x: -2.28, y: 0.85, z: 0.1 }, 0.04);
   cyl(0.03, 0.03, 0.45, mat(0x888899, { metalness: 0.8, roughness: 0.3 }), { ...P, x: -2.55, y: 0.24, z: 0.1 });
+  col.add(-2.8, -0.15, -2.32, 0.35, 0.54); // seat (can be jumped onto)
+  col.add(-2.32, -0.15, -2.24, 0.35, 1.15); // backrest
 
   // PC tower with RGB strips
   box(0.9, 1.1, 0.55, mat(0x1b1729, { roughness: 0.4, metalness: 0.3 }), { ...P, x: -3.35, y: 0.55, z: -2.2 }, 0.03);
@@ -373,7 +375,44 @@ export function buildRoom() {
       i++;
     }
   });
-  col.add(BCX - 0.95, BCZ - 0.25, BCX + 0.95, BCZ + 0.25);
+  const bcCol = col.add(BCX - 0.95, BCZ - 0.25, BCX + 0.95, BCZ + 0.25);
+  // the secret passage behind the bookcase: a crayon-drawn doorway on the wall (revealed when the shelf slides)
+  const PASS = { x: BCX + 0.3, z: 2.93, w: 1.0, h: 2.0 };
+  const passTex = canvasTex(256, 512, (c, w, h) => {
+    const arch = () => { c.beginPath(); c.moveTo(12, h); c.lineTo(12, 128); c.arc(w / 2, 128, w / 2 - 12, Math.PI, 0); c.lineTo(w - 12, h); c.closePath(); };
+    c.save(); arch(); c.clip();
+    c.fillStyle = '#f4efe2'; c.fillRect(0, 0, w, h);
+    const r = rng(77);
+    c.lineCap = 'round';
+    // paper grain
+    for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(120,100,80,${r() * 0.06})`; c.fillRect(r() * w, r() * h, 2, 2); }
+    // a scribbled night sky through the doorway, drawn in wax crayon strokes
+    const fill = (col: string, y0: number, y1: number, n: number) => {
+      c.strokeStyle = col; c.lineWidth = 7;
+      for (let i = 0; i < n; i++) { const y = y0 + r() * (y1 - y0); c.globalAlpha = 0.55 + r() * 0.35; c.beginPath(); c.moveTo(18 + r() * 10, y); c.lineTo(w - 18 - r() * 10, y + (r() - 0.5) * 18); c.stroke(); }
+      c.globalAlpha = 1;
+    };
+    fill('#3a4ab8', 30, 330, 90); fill('#6a3ab8', 200, 400, 50); fill('#4ab86a', 380, h - 20, 60);
+    // sun, little house and a path, like a kid's drawing
+    c.fillStyle = '#ffd23a'; c.beginPath(); c.arc(70, 90, 30, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#ffd23a'; c.lineWidth = 5;
+    for (let k = 0; k < 9; k++) { const a = (k / 9) * Math.PI * 2; c.beginPath(); c.moveTo(70 + Math.cos(a) * 38, 90 + Math.sin(a) * 38); c.lineTo(70 + Math.cos(a) * 54, 90 + Math.sin(a) * 54); c.stroke(); }
+    c.strokeStyle = '#e8503a'; c.lineWidth = 6; c.strokeRect(150, 300, 70, 60);
+    c.beginPath(); c.moveTo(142, 302); c.lineTo(185, 258); c.lineTo(228, 302); c.stroke();
+    c.strokeStyle = '#c89a5a'; c.lineWidth = 12; c.beginPath(); c.moveTo(128, h - 10); c.quadraticCurveTo(110, 440, 180, 370); c.stroke();
+    c.restore();
+    // thick black outline of the doorway (arched top)
+    c.strokeStyle = '#1a1420'; c.lineWidth = 14;
+    c.beginPath(); c.moveTo(12, h - 4); c.lineTo(12, 128); c.arc(w / 2, 128, w / 2 - 12, Math.PI, 0); c.lineTo(w - 12, h - 4); c.stroke();
+  });
+  const passMat = new THREE.MeshStandardMaterial({ map: passTex, emissive: 0xffffff, emissiveMap: passTex, emissiveIntensity: 0.55, roughness: 0.9, alphaTest: 0.5 });
+  const pass = new THREE.Mesh(new THREE.PlaneGeometry(PASS.w, PASS.h), passMat);
+  pass.position.set(PASS.x, PASS.h / 2, PASS.z);
+  pass.rotation.y = Math.PI;
+  root.add(pass);
+  const passLight = new THREE.PointLight(0xffe6a0, 0, 3.2, 2);
+  passLight.position.set(PASS.x, 1.2, 2.5);
+  root.add(passLight);
 
   // ---------- closet ----------
   const cwd = mat(0x6a4630, { roughness: 0.55 });
@@ -386,6 +425,17 @@ export function buildRoom() {
   const hangers = new THREE.Group();
   root.add(hangers);
   col.add(-0.65, 2.32, 1.05, 2.95);
+  // two hinged doors (they swing open when someone walks up to the closet)
+  const doorW = mat(0x7a5238, { roughness: 0.5 });
+  const closetDoors = [-1, 1].map((sd) => {
+    const piv = new THREE.Group();
+    piv.position.set(0.2 + sd * 0.82, 0, 2.31);
+    root.add(piv);
+    box(0.8, 2.3, 0.04, doorW, { parent: piv, x: -sd * 0.4, y: 1.22 }, 0.01);
+    for (const [y, hh] of [[1.75, 0.8], [0.62, 0.8]]) box(0.6, hh, 0.02, mat(0x6a452e, { roughness: 0.6 }), { parent: piv, x: -sd * 0.4, y, z: -0.03, shadow: false }, 0.01);
+    cyl(0.015, 0.015, 0.22, mat(0xd9c27a, { metalness: 0.9, roughness: 0.25 }), { parent: piv, x: -sd * 0.72, y: 1.2, z: -0.06 });
+    return { piv, sd };
+  });
 
   // ---------- bed (new) ----------
   // Along the south wall between the closet and the plant: headboard against the closet side,
@@ -466,7 +516,7 @@ export function buildRoom() {
   return {
     decor, glass, shatter, brokenFrame, updateShards,
     root, col, screen: { canvas: screenCanvas, tex: screenTex, mesh: screen }, screenGlow, strips, rgbLight, shadeM, lampLight, eq, sub, cone,
-    bedBox: { x0: BX - 0.99, z0: BZ - 0.48, x1: BX + 0.98, z1: BZ + 0.45 }, pads, units, portal, portalTex, portalLight, doorPivot, doorCol, bible: bible as THREE.Vector3 | null, hangers, mattress, blanket, ceilLamp, fill, moon,
+    bedBox: { x0: BX - 0.99, z0: BZ - 0.48, x1: BX + 0.98, z1: BZ + 0.45 }, pads, units, portal, portalTex, portalLight, doorPivot, doorCol, bible: bible as THREE.Vector3 | null, hangers, closetDoors, bookcase: { g: bcG, col: bcCol, x0: BCX }, pass: { mesh: pass, light: passLight, ...PASS }, mattress, blanket, ceilLamp, fill, moon,
   };
 }
 export type RoomParts = ReturnType<typeof buildRoom>;

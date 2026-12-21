@@ -93,8 +93,9 @@ export function buildArena() {
   box(0.8, 0.5, 0.05, glow(0x5be3a8, 1.4), { parent: root, x: KIOSK.x, y: 1.1, z: KIOSK.z + 0.31, rx: -0.3, shadow: false });
   rb(C.addC(KIOSK.x, KIOSK.z, 0.9, 0.6), { vh: 1.25 });
   // exit door on the side of the blue hut (back to the city)
-  box(0.1, 2.3, 1.4, doorM, { parent: root, x: EXIT.x + 0.02, y: 1.15, z: EXIT.z });
-  box(0.06, 0.12, 1.6, glow(0xffd24a, 2), { parent: root, x: EXIT.x, y: 2.5, z: EXIT.z, shadow: false });
+  // (the hut's side wall is at z = -4: the door lies flat on it, facing -Z)
+  box(1.4, 2.3, 0.1, doorM, { parent: root, x: EXIT.x, y: 1.15, z: -4.03 });
+  box(1.6, 0.12, 0.06, glow(0xffd24a, 2), { parent: root, x: EXIT.x, y: 2.5, z: -4.06, shadow: false });
 
   // ---- raised decks (north and south) with stairs on both ends: 10×5 at 1.5 m
   const deckM = mat(0x5a5262, { roughness: 0.7, metalness: 0.3 });

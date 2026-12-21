@@ -70,6 +70,28 @@ const factory: WorldFactory = (ctx) => {
   applyDoor(shared.get('room.door', false));
   let doorA = 0;
 
+  // ---- secret bookcase: two or more players pull the books at the same time → it slides aside and
+  // shows a crayon-drawn doorway into the drawn world. Pulls are one-off events; every client counts
+  // the distinct pullers it heard within PULL_WIN seconds and the first to see 2 opens it for all.
+  const PULL_WIN = 4;
+  const pulls = new Map<string, number>();
+  let clock = 0, shelfX = 0, shelfJig = 0, soloShelf = false, entering = false, closetA = 0;
+  const shelfOpen = () => shared.get('room.shelf', false);
+  if (shelfOpen()) shelfX = -1.25;
+  const pullers = () => {
+    const here = new Set([...net.playersIn('room'), net.myId]);
+    return [...pulls].filter(([id, tm]) => clock - tm < PULL_WIN && here.has(id)).length;
+  };
+  offs.push(
+    net.onEvent('room.pull', (_d, from) => {
+      pulls.set(from, clock);
+      shelfJig = 1;
+      ctx.sfx('click');
+      if (!shelfOpen() && (pullers() >= 2 || soloShelf)) shared.set('room.shelf', true);
+    }),
+    shared.watch('room.shelf', (v) => { if (v) { ctx.sfx('door'); ctx.hud.toast(t('rm.shelfOpen'), true, 4000); } }),
+  );
+
   // ---- mini-games ----
   // ---- rhythm game at the speaker: pads flash per lane, the sub pumps, notes fly out ----
   let rhBeat = -1, brPush = 0;
@@ -158,6 +180,15 @@ const factory: WorldFactory = (ctx) => {
       id: 'cat' + i, label: 'it.cat', at: c.at.clone().add(v3(0.2, 0.3, 0)), radius: i === 1 ? 2.2 : 1.6,
       enabled: () => !ctx.flag(`room.cat${i}`), use: () => findCat(i),
     })),
+    {
+      id: 'books', label: 'it.books', at: v3(-1.85, 0.95, 2.45), radius: 1.5,
+      enabled: () => !shelfOpen(),
+      use: () => {
+        net.event('room.pull');
+        // nobody else pulling right now: hint that it takes two
+        setTimeout(() => { if (!shelfOpen() && pullers() < 2) ctx.hud.toast(t('rm.pullAlone'), false, 3500); }, 250);
+      },
+    },
     {
       id: 'closet', label: 'it.closet', at: v3(0.2, 1.3, 2.5), radius: 1.6,
       use: () => {
@@ -271,6 +302,20 @@ const factory: WorldFactory = (ctx) => {
     R.doorPivot.rotation.y = doorA;
     // bouncy bed: landing on it launches you
     const p = ctx.player;
+    // closet doors swing open while someone stands in front of them
+    const nearCloset = (x: number, z: number) => Math.hypot(x - 0.2, z - 2.0) < 1.7;
+    const closetWant = nearCloset(p.pos.x, p.pos.z) || net.others('room').some((o) => nearCloset(o.root.position.x, o.root.position.z));
+    closetA += ((closetWant ? 1.75 : 0) - closetA) * Math.min(1, dt * 4);
+    for (const d of R.closetDoors) d.piv.rotation.y = -d.sd * closetA;
+    // secret bookcase
+    clock += dt;
+    shelfX += ((shelfOpen() ? -1.25 : 0) - shelfX) * Math.min(1, dt * 1.6);
+    shelfJig = Math.max(0, shelfJig - dt * 3);
+    const bc = R.bookcase;
+    bc.g.position.set(shelfX, 0, -Math.sin(shelfJig * 12) * 0.03 * shelfJig);
+    bc.col.x0 = bc.x0 - 0.95 + shelfX; bc.col.x1 = bc.x0 + 0.95 + shelfX;
+    R.pass.light.intensity = shelfOpen() ? 1.6 * Math.min(1, -shelfX / 1.25) : 0;
+    if (!entering && shelfX < -1.0 && Math.abs(p.pos.x - R.pass.x) < 0.5 && p.pos.z > 2.3) { entering = true; ctx.sfx('whoosh'); ctx.goTo('drawn'); }
     // classic secret: keep pushing into a room corner and you slip through the textures
     const mvIn = ctx.input.move;
     if ((mvIn.x || mvIn.y) && Math.abs(p.pos.x) > 3.3 && p.pos.x < 3.95 && Math.abs(p.pos.z) > 2.3) {
@@ -303,6 +348,7 @@ const factory: WorldFactory = (ctx) => {
     dev: {
       'Большая змейка ▶': () => void import('@/minigames/bigsnake').then((m) => ctx.startMinigame(m.bigSnake(ctx, R.screen))),
       'Змеиный край ▶': () => void import('@/minigames/snakeland').then((m) => ctx.startMinigame(m.snakeLand(ctx))),
+      'Полка в одиночку': () => { soloShelf = true; ctx.hud.toast('Полка: хватит одного игрока'); },
     },
     ceiling: 1.75,
     update,

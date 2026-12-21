@@ -7,6 +7,8 @@
 import * as THREE from 'three';
 
 export const WALLH = 15, TOWH = 34;
+/** Short pews in the side aisles, between the columns, facing the altar (+X). */
+const PEWS: [number, number][] = [11.5, 20.5].flatMap((z) => [13.0, 15.55, 18.15, 20.8].map((x) => [x, z] as [number, number]));
 /** Solid footprints [x0, z0, x1, z1, top] in world space. */
 export const CHURCH_SOLIDS: [number, number, number, number, number][] = (() => {
   const s: [number, number, number, number, number][] = [
@@ -16,6 +18,7 @@ export const CHURCH_SOLIDS: [number, number, number, number, number][] = (() => 
   for (const x of [13.55, 16.85, 20.15]) { s.push([x - 0.45, 8.4, x + 0.45, 10.4, 11]); s.push([x - 0.45, 21.6, x + 0.45, 23.6, 11]); }
   for (const x of [14.25, 16.85, 19.45]) { s.push([x - 0.38, 12.02, x + 0.38, 12.78, WALLH]); s.push([x - 0.38, 19.22, x + 0.38, 19.98, WALLH]); }
   s.push([21.55, 14.7, 22.45, 17.3, 1.1]); // altar
+  for (const [x, z] of PEWS) s.push([x - 0.27, z - 0.46, x + 0.27, z + 0.46, 1.0]);
   return s;
 })();
 export const inChurch = (x: number, z: number) => x > 8.8 && x < 22.6 && z > 11 && z < 21;
@@ -245,12 +248,12 @@ export function buildChurch() {
     const f = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 5), flameM); f.position.set(x, y + 0.36, z); f.scale.y = 1.8; G.add(f); flames.push(f);
   };
   const pewM = new THREE.MeshStandardMaterial({ color: 0x4a2c1c, roughness: 0.75 });
-  for (const z of [11.65, 20.35]) for (const x of [13.3, 15.5, 18.1, 20.6]) {
+  for (const [x, z] of PEWS) {
     const g = new THREE.Group(); g.position.set(x, 0, z);
-    for (const b of [[1.4, 0.08, 0.42, 0, 0.45, 0], [1.4, 0.5, 0.06, 0, 0.75, 0.2], [0.06, 0.45, 0.42, -0.68, 0.22, 0], [0.06, 0.45, 0.42, 0.68, 0.22, 0]]) {
+    for (const b of [[0.9, 0.08, 0.42, 0, 0.45, 0], [0.9, 0.5, 0.06, 0, 0.75, 0.2], [0.06, 0.45, 0.42, -0.43, 0.22, 0], [0.06, 0.45, 0.42, 0.43, 0.22, 0]]) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(b[0], b[1], b[2]), pewM); m.position.set(b[3], b[4], b[5]); m.castShadow = true; g.add(m);
     }
-    g.rotation.y = Math.PI / 2; G.add(g);
+    g.rotation.y = -Math.PI / 2; G.add(g);
   }
   sb(0.9, 1.1, 2.6, 22, 0.55, 16, new THREE.MeshStandardMaterial({ color: 0x4a1020, roughness: 0.8 }), true);
   for (const z of [15.1, 16, 16.9]) candle(22, 1.1, z);

@@ -6,6 +6,7 @@ import { Audio } from '@/engine/Audio';
 import type { Engine } from '@/engine/Engine';
 import type { Input } from '@/engine/Input';
 import { Save } from '@/engine/Save';
+import { Fists } from './fist';
 import { Avatar } from './Avatar';
 import type { World } from './types';
 
@@ -44,12 +45,17 @@ export class Player {
   /** Knocked back (punch, push): little control for a moment. */
   private stagger = 0;
   private punchCd = 0;
+  /** first-person fists + punch camera (lean in, jolt on a hit) */
+  readonly fists = new Fists();
+  private punchLean = 0;
+  private jolt = 0;
   private punchRight = true;
 
   constructor(private engine: Engine, private input: Input) {
     this.avatar = new Avatar(Save.get('outfit', 'default'), undefined, Save.get('look', ''));
     this.avatar.showName(false);
     engine.scene.add(this.avatar.root);
+    engine.scene.add(this.fists.root);
     this.avatar.root.visible = this.thirdPerson;
   }
 
@@ -113,8 +119,18 @@ export class Player {
     this.punchCd = 0.4;
     this.punchRight = !this.punchRight;
     this.avatar.punch(this.punchRight);
+    this.fists.jab(this.punchRight);
+    this.punchLean = 1;
+    // a small step into the punch
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+    if (this.onGround) this.push(-s * 2.4, 0, -c * 2.4);
     Audio.sfx('whoosh');
     return true;
+  }
+  /** The punch landed: the fist stops for a beat and the view jolts (strength 0..1). */
+  impact(k = 0.6): void {
+    this.fists.hit();
+    this.jolt = Math.max(this.jolt, k);
   }
   /** Knock the player back (velocity in m/s); a moment of lost control. */
   shove(vx: number, vz: number, up = 2.2): void {
@@ -298,6 +314,7 @@ export class Player {
     a.state.lean = this.lean;
     a.update(dt);
     this.updateCamera(dt, hs);
+    this.fists.update(dt, this.engine.camera, !this.thirdPerson && !this.mount && this.ecam < 0.1);
   }
 
   private updateCamera(dt: number, hs: number): void {
@@ -319,8 +336,12 @@ export class Player {
       cam.rotation.set(this.pitch, this.yaw, 0);
     } else {
       const b = Math.sin(this.bob) * 0.035 * Math.min(1, hs / WALK);
-      cam.position.set(eye.x, eye.y + b, eye.z);
-      cam.rotation.set(this.pitch - this.flip, this.yaw, Math.sin(this.bob * 0.5) * 0.004);
+      // punch: lean in with the jab, a sharp jolt when it lands
+      this.punchLean = Math.max(0, this.punchLean - dt * 3.2);
+      this.jolt = Math.max(0, this.jolt - dt * 5);
+      const lean = Math.sin(this.punchLean * Math.PI) * 0.06, j = this.jolt * this.jolt;
+      cam.position.set(eye.x - Math.sin(this.yaw) * lean, eye.y + b - lean * 0.3, eye.z - Math.cos(this.yaw) * lean);
+      cam.rotation.set(this.pitch - this.flip - lean * 0.25 + j * 0.05 * Math.sin(performance.now() * 0.09), this.yaw + j * 0.03 * Math.sin(performance.now() * 0.13), Math.sin(this.bob * 0.5) * 0.004 + (this.punchRight ? -1 : 1) * lean * 0.4);
       if (this.ecam > 0) this.blendEmoteCam(eye);
     }
   }

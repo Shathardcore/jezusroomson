@@ -73,6 +73,13 @@ const factory: WorldFactory = (ctx) => {
     shake: (k) => { shakeK = Math.max(shakeK, k); },
     netHit: (c, ix, iz, a, f) => netCars.hit(c, ix, iz, a, f),
     netDamage: (c, a, f) => netCars.damage(c, a, f),
+    honk: (x, z) => {
+      if (horning) return;
+      const far = Math.min(1, Math.hypot(x - player.pos.x, z - player.pos.z) / 60);
+      if (far >= 1) return;
+      Audio.horn(true, far);
+      setTimeout(() => { if (!horning) Audio.horn(false); }, 260 + Math.random() * 300);
+    },
   });
   const netCars = new NetCars(ctx, fleet, { thrown: (c) => throwDriver(c) });
   const destruct = new Destruct(ctx, C.root, fx, C);
@@ -230,7 +237,17 @@ const factory: WorldFactory = (ctx) => {
   const onPunch = (at: THREE.Vector3, dir: THREE.Vector3) => {
     const o = punchDir.copy(at).addScaledVector(dir, -0.6);
     const hit = propsRay(o, dir, 1.4);
-    if (hit) { hit.hit(18); ctx.sfx('thud'); }
+    if (hit) {
+      hit.hit(18);
+      fx.debris(at.x, at.y, at.z, 5, 0x8a8478, 3);
+      fx.spark(at.x, at.y, at.z, 6, 3);
+      // a car rocks away from the fist
+      for (const c of fleet.cars) if (c !== drive && Math.hypot(c.v.x - at.x, c.v.z - at.z) < c.v.def.len / 2 + 1) { c.v.vx += dir.x * 2.2 / c.v.mass; c.v.vz += dir.z * 2.2 / c.v.mass; c.v.stun = Math.max(c.v.stun, 0.4); }
+      return true;
+    }
+    // a wall: dust and a dull knock
+    if (cityHitY(at.x + dir.x * 0.4, at.z + dir.z * 0.4, 0.05, at.y - 0.5, 0, 1)) { fx.puff(at.x, at.y, at.z, 0.1, 0.35); fx.debris(at.x, at.y, at.z, 3, 0x9a9488, 2); return true; }
+    return false;
   };
 
   /** Nearest breakable thing along a ray: props, dogs, cars (guns and fists). */
@@ -411,8 +428,9 @@ const factory: WorldFactory = (ctx) => {
       if (!C.col.blocked(nx, nz, p.y)) { p.x = nx; p.z = nz; } else knockV.set(0, 0, 0);
       knockV.multiplyScalar(Math.exp(-dt * (player.onGround ? 6 : 0.8)));
     }
-    if (p.y > 2.6) return;
-    const solid = (x: number, z: number, h: number, len: number, wid: number, vx: number, vz: number) => {
+    if (p.y > 3.2) return;
+    const solid = (x: number, z: number, h: number, len: number, wid: number, vx: number, vz: number, top: number) => {
+      if (p.y > top - 0.45) return; // standing on its roof (or jumping over it)
       const s = Math.sin(h), c = Math.cos(h);
       const dx = p.x - x, dz = p.z - z;
       const lx = dx * c - dz * s, lz = dx * s + dz * c;
@@ -423,8 +441,8 @@ const factory: WorldFactory = (ctx) => {
       if (ox < oz) { const k = Math.sign(lx) * ox; p.x += c * k; p.z -= s * k; }
       else { const k = Math.sign(lz) * oz; p.x += s * k; p.z += c * k; }
     };
-    for (const c of fleet.cars) if (Math.abs(c.v.x - p.x) < 6 && Math.abs(c.v.z - p.z) < 6) solid(c.v.x, c.v.z, c.v.heading, c.v.def.len, c.v.def.wid, c.v.vx, c.v.vz);
-    for (const q of proxies) if (Math.abs(q.x - p.x) < 6 && Math.abs(q.z - p.z) < 6) solid(q.x, q.z, q.h, VDEFS[q.kind].len, VDEFS[q.kind].wid, q.vx, q.vz);
+    for (const c of fleet.cars) if (Math.abs(c.v.x - p.x) < 6 && Math.abs(c.v.z - p.z) < 6) solid(c.v.x, c.v.z, c.v.heading, c.v.def.len, c.v.def.wid, c.v.vx, c.v.vz, c.v.wrecked ? 1.1 : ROOF[c.v.kind]);
+    for (const q of proxies) if (Math.abs(q.x - p.x) < 6 && Math.abs(q.z - p.z) < 6) solid(q.x, q.z, q.h, VDEFS[q.kind].len, VDEFS[q.kind].wid, q.vx, q.vz, ROOF[q.kind]);
   };
 
   // ---- other players' cars, passengers, web lines ----
@@ -851,7 +869,10 @@ const factory: WorldFactory = (ctx) => {
       hud.compass(-Math.atan2(Math.sin(ang), Math.cos(ang)), `${target.label} · ${Math.round(Math.hypot(target.x - px, target.z - pz))} m`);
     } else hud.compass(null);
     drawMap(dt, px, pz, target);
-    leafVeil.update(dt, engine.camera.position, C.breakables);
+    // the foliage veil is for walking into a bush; a car's chase camera just looks through crowns
+    const inCar = !!(drive || ride || plane.active);
+    C.setLeafSide(!inCar);
+    leafVeil.update(dt, engine.camera.position, inCar ? [] : C.breakables);
     // wading into a lake on foot
     if (!drive && !ride && player.pos.y < -0.25 && inLake(player.pos.x, player.pos.z)) {
       if (!wading) { wading = true; ctx.sfx('water'); for (let i = 0; i < 10; i++) fx.spray(player.pos.x, 0.1, player.pos.z); }

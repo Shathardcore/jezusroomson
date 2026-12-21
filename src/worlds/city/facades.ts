@@ -113,13 +113,18 @@ export function facadeMaterial(style: number): THREE.MeshStandardMaterial {
         vec3 lp = position * sc;
         float wy = lp.y + sc.y * .5;
         float wx = abs(normal.x) > .5 ? lp.z * sign(normal.x) + sc.z * .5 : -lp.x * sign(normal.z) + sc.x * .5;
-        wx += floor(fract(ip.x * .137 + ip.z * .071) * 4.) * 3.;
-        vB = vec3(wx, wy, normal.y);`);
+        // whole bays across every face and whole storeys up every wall, so no window is cut at a corner or the roof
+        float fw = abs(normal.x) > .5 ? sc.z : sc.x;
+        float bw = fw / max(1., floor(fw / 6. + .5));
+        wx += floor(fract(ip.x * .137 + ip.z * .071) * 2.) * bw * .5;
+        float up = max(0., sc.y - 3.5);
+        float sh = up > 0. ? up / max(1., floor(up / 3.5 + .5)) : 3.5;
+        vB = vec3(wx / bw, wy < 3.5 ? wy / 3.5 : 1. + (wy - 3.5) / sh, normal.y);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vB; uniform vec3 roofC;')
       .replace('#include <map_fragment>', `
         float roof = step(.5, vB.z);
-        vec2 bu = vB.y < 3.5 ? vec2(fract(vB.x / 6.), clamp(vB.y / 3.5, 0., 1.) / 3.) : vec2(fract(vB.x / 6.), 1. / 3. + fract((vB.y - 3.5) / 7.) * 2. / 3.);
+        vec2 bu = vB.y < 1. ? vec2(fract(vB.x), clamp(vB.y, 0., 1.) / 3.) : vec2(fract(vB.x), 1. / 3. + fract((vB.y - 1.) * .5) * 2. / 3.);
         diffuseColor.rgb *= mix(texture2D(map, bu).rgb, roofC, roof);`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= texture2D(emissiveMap, bu).rgb * (1. - roof);');
   };

@@ -40,6 +40,8 @@ export interface Car {
   pendT?: number;
   /** player id of the owner of a bought car ('' = city car) */
   owner?: string;
+  /** AI: seconds held up by someone in the way, honk cooldown, sideways offset from the lane while driving round them */
+  wait?: number; honkT?: number; off?: number; offT?: number;
   /** mirror: latest snapshot (position, heading, velocity, receive time in s) */
   net?: { x: number; z: number; h: number; vx: number; vz: number; at: number; brake: boolean };
 }
@@ -56,6 +58,8 @@ export interface FleetHooks {
   shake(k: number): void;
   /** Mirror only: my car shoved a synced car (impulse m/s, damage) — the master applies it. */
   netHit?(c: Car, ix: number, iz: number, dmg: number, front: boolean): void;
+  /** An AI driver honks at (x, z). */
+  honk?(x: number, z: number): void;
   /** Mirror only: damage to a synced car (bullets, blasts). */
   netDamage?(c: Car, amount: number, front: boolean | null): void;
 }
@@ -207,9 +211,19 @@ export class Fleet {
       const fwd = dx * fx + dz * fz;
       return fwd > 0 && fwd < range && Math.abs(dx * -fz + dz * fx) < wide;
     };
-    for (const o of obstacles) if (ahead(o.x, o.z, reach)) target = 0;
-    for (const o of this.cars) if (o !== c && ahead(o.v.x, o.v.z, reach + o.v.def.len * 0.5)) target = Math.min(target, o.role === 'ai' ? Math.max(0, o.cur - 2) : 0);
-    for (const o of proxies) if (ahead(o.x, o.z, reach + 2)) target = 0;
+    // people (players on foot, my car, friends' cars) in the way: brake, honk, then drive round them
+    let person = false;
+    for (const o of obstacles) if (ahead(o.x, o.z, reach)) { target = 0; person = true; }
+    for (const o of this.cars) if (o !== c && ahead(o.v.x, o.v.z, reach + o.v.def.len * 0.5)) {
+      target = Math.min(target, o.role === 'ai' ? Math.max(0, o.cur - 2) : 0);
+      if (o === this.mine) person = true;
+    }
+    for (const o of proxies) if (ahead(o.x, o.z, reach + 2)) { target = 0; person = true; }
+    c.wait = person ? (c.wait ?? 0) + dt : Math.max(0, (c.wait ?? 0) - dt * 2);
+    c.honkT = (c.honkT ?? 0) - dt;
+    if (person && c.wait > 0.7 && c.honkT <= 0) { c.honkT = 1.6 + Math.random() * 1.5; this.hooks.honk?.(v.x, v.z); }
+    if (c.wait > 3 && !(c.offT && c.offT > 0)) c.offT = 5; // give up waiting: pull out into the other lane
+    if (c.offT && c.offT > 0) { c.offT -= dt; if (target === 0 && (c.off ?? 0) < -3.5) target = c.cruise * 0.6; }
     c.cur += (target - c.cur) * Math.min(1, dt * (target < c.cur ? 4 : 1.1));
     const step = c.cur * dt;
     const alongX = Math.abs(fx) > 0.5;
@@ -218,6 +232,15 @@ export class Fleet {
     const crossed = Math.floor(pos / CELL) !== Math.floor(next / CELL);
     v.x += fx * step;
     v.z += fz * step;
+    // sideways: towards the other lane while overtaking someone, then back
+    const want = c.offT && c.offT > 0 ? -2 * LANE : 0, off0 = c.off ?? 0;
+    const off1 = off0 + THREE.MathUtils.clamp(want - off0, -dt * 2.6, dt * 2.6);
+    if (off1 !== off0) {
+      const rx0 = Math.cos(c.laneH), rz0 = -Math.sin(c.laneH);
+      v.x += rx0 * (off1 - off0); v.z += rz0 * (off1 - off0);
+      c.off = off1;
+      if (Math.abs(off1 - off0) > 1e-4) target = Math.max(target, 0);
+    }
     v.vx = fx * c.cur; v.vz = fz * c.cur;
     // at a crossing: maybe turn; a road that became part of a merged lot is never taken
     let turn = 0;
@@ -228,6 +251,7 @@ export class Fleet {
       if (!open(0) || (turns.length && Math.random() < (v.kind === 'bus' ? 0.25 : 0.45))) turn = turns.length ? turns[(Math.random() * turns.length) | 0] : 2;
     }
     if (turn) {
+      c.off = 0; c.offT = 0;
       c.laneH += (turn * Math.PI) / 2;
       const rx = Math.cos(c.laneH), rz = -Math.sin(c.laneH);
       if (!alongX !== (turn === 2)) v.z = Math.round(v.z / CELL) * CELL + rz * LANE;
