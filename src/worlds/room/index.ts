@@ -115,15 +115,21 @@ const factory: WorldFactory = (ctx) => {
     if (catsFound() === 2) ctx.items.give('stone');
     else ctx.hud.toast(t('q.cat', { n: catsFound() }));
   };
-  const windowBroken = () => ctx.flag('room.window');
+  // the window is shared: once anyone breaks it, everyone in the room can fly out
+  const windowBroken = () => ctx.flag('room.window') || shared.get('room.window', false);
   const breakWindow = () => {
     ctx.flag('room.window', true);
     ctx.items.take('stone');
     R.glass.visible = false;
     ctx.sfx('glass');
     R.shatter();
+    shared.set('room.window', true);
   };
   if (windowBroken()) { R.glass.visible = false; R.brokenFrame(); }
+  offs.push(shared.watch('room.window', (v) => {
+    if (!v || !R.glass.visible) return;
+    R.glass.visible = false; ctx.sfx('glass'); R.shatter();
+  }));
   const meow = { t: 8 };
   const I: Interactable[] = [
     { id: 'snake', label: 'it.snake', at: v3(-3.65, 1.35, 0.1), radius: 1.7, use: () => ctx.startMinigame(snake(ctx, R.screen, (n) => n >= 20 && unlock('ach.snake20'), {
@@ -300,6 +306,11 @@ const factory: WorldFactory = (ctx) => {
     },
     ceiling: 1.75,
     update,
+    onCredit(f) {
+      const m = /^room\.cat(\d)$/.exec(f);
+      if (m && cats[+m[1]]) cats[+m[1]].o.visible = false;
+      if (f === 'room.window') ctx.items.take('stone');
+    },
     ambient(dt: number, time: number) {
       R.decor.update(dt, time);
       vista.update(time);

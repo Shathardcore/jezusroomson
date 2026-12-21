@@ -62,6 +62,8 @@ export interface World {
   onPunch?(at: THREE.Vector3, dir: THREE.Vector3): void;
   /** The local player played an emote (wave, dance…). */
   onEmote?(e: string): void;
+  /** A co-op partner's story step was credited to me (flag name, or `item.<id>`): refresh visuals. */
+  onCredit?(what: string): void;
   dispose?(): void;
 }
 

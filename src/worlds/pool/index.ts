@@ -226,12 +226,14 @@ const factory: WorldFactory = (ctx) => {
   const cam = ctx.engine.camera;
   const camPos = new THREE.Vector3(-4.35, 2.45, 5.75), camLook = new THREE.Vector3(-4.35, 1.38, 4.27);
   const startEnding = () => {
+    if (ending >= 0) return;
     ending = 0;
     ctx.sfx('water');
     ctx.player.frozen = true;
     ctx.hud.prompt(null);
   };
 
+  const offEnd = ctx.net.onEvent('pool.end', startEnding);
   const world: World = {
     id: 'pool',
     root,
@@ -250,6 +252,7 @@ const factory: WorldFactory = (ctx) => {
       },
     ],
     get customControl() { return ending >= 0; },
+    dispose() { offEnd(); },
     update(dt, time) {
       water.tick(time);
       tape.update(time);
@@ -264,7 +267,8 @@ const factory: WorldFactory = (ctx) => {
       if (ending < 0) {
         dog.animate(time);
         const p = ctx.player.pos;
-        if (inPool(p.x, p.z) && p.y < 0.1) startEnding();
+        // one jumps in → the whole group wakes up together (the dog wakes everyone)
+        if (inPool(p.x, p.z) && p.y < 0.1) ctx.net.event('pool.end');
         return;
       }
       ending += dt;

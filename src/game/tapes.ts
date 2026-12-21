@@ -16,13 +16,18 @@ const got = (): Partial<Record<TapeId, 1>> => Save.get('tapes', {});
 export const hasTape = (k: TapeId) => !!got()[k];
 export const tapesN = () => TAPE_IDS.filter((k) => got()[k]).length;
 
-export function giveTape(ctx: WorldContext, k: TapeId): boolean {
-  if (hasTape(k)) return false;
+let share: (k: TapeId) => void = () => {};
+/** Game hooks this to credit cassettes to co-op partners. */
+export const setTapeShare = (f: (k: TapeId) => void) => { share = f; };
+
+export function giveTape(ctx: WorldContext, k: TapeId, fromFriend = false): boolean {
+  if (hasTape(k) || !(TAPE_IDS as readonly string[]).includes(k)) return false;
   Save.set('tapes', { ...got(), [k]: 1 });
+  if (!fromFriend) share(k);
   const n = tapesN();
   ctx.sfx('pickup');
   ctx.sfx('win');
-  ctx.hud.toast(t('tape.got', { n, m: TAPE_IDS.length }), true, 4200);
+  if (!fromFriend) ctx.hud.toast(t('tape.got', { n, m: TAPE_IDS.length }), true, 4200);
   if (n >= 1) ctx.flag('ach.tape1', true);
   if (n >= TAPE_IDS.length) ctx.flag('ach.tapes', true);
   return true;
@@ -75,6 +80,7 @@ export function tapeSpot(ctx: WorldContext, k: TapeId, parent: THREE.Object3D, a
     group: g,
     update(time: number) {
       if (!g.visible) return;
+      if (hasTape(k)) { g.visible = false; return; } // a co-op partner picked it up
       g.rotation.y = time * 1.6;
       g.position.y = at.y + Math.sin(time * 2.2) * 0.06 * sc;
       const p = opts.from ? opts.from() : tmp.set(ctx.player.pos.x, ctx.player.pos.y + 0.9, ctx.player.pos.z);

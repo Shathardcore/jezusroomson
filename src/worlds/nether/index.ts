@@ -288,6 +288,54 @@ const factory: WorldFactory = (ctx) => {
   col.add(1.1, -3.6, 1.9, -2.8);
   col.addC(ANVIL.x, ANVIL.z, 1.25, 0.78, 0.85);
   for (const [lx, lz] of POSTS) col.addC(lx, lz, 0.3, 0.3);
+  // «no swimming» sign on the shore nearest to the portal: the lava leads to the gambler's table
+  {
+    let best: [number, number] | null = null, bd = 1e9;
+    for (let ix = -12; ix <= 12; ix++) for (let iz = -12; iz <= 12; iz++) {
+      const h = holeH(ix, iz);
+      if (h !== 0 || inHole(ix, iz)) continue;
+      if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => nh(ix + a, iz + b) < 0)) continue;
+      const d = Math.hypot(ix, iz + 1);
+      if (d > 3.5 && d < bd) { bd = d; best = [ix, iz]; }
+    }
+    if (best) {
+      const [sx, sz] = best;
+      const sign = new THREE.Group();
+      sign.position.set(sx, 0, sz);
+      sign.rotation.y = Math.atan2(-sx, -1 - sz); // face the portal island
+      const wood = mat(0x3a2418, { roughness: 0.95 });
+      box(0.1, 1.5, 0.1, wood, { parent: sign, y: 0.75 });
+      const board = canvasTex(256, 160, (x, w, h) => {
+        x.fillStyle = '#d9c39a'; x.fillRect(0, 0, w, h);
+        x.fillStyle = 'rgba(60,20,10,.25)';
+        for (let i = 0; i < 40; i++) x.fillRect(0, (i * 37) % h, w, 1 + (i % 3)); // grain
+        x.strokeStyle = '#2a120a'; x.lineWidth = 8; x.strokeRect(4, 4, w - 8, h - 8);
+        // crossed-out swimmer pictogram
+        x.save(); x.translate(64, 72);
+        x.strokeStyle = '#1a0a06'; x.lineWidth = 7; x.lineCap = 'round';
+        x.beginPath(); x.arc(-14, -16, 9, 0, Math.PI * 2); x.stroke();
+        x.beginPath(); x.moveTo(-26, 4); x.lineTo(6, -6); x.lineTo(24, 6); x.stroke();
+        x.beginPath(); for (let k = -40; k <= 40; k += 4) x.lineTo(k, 22 + Math.sin(k * 0.25) * 4); x.stroke();
+        x.strokeStyle = '#c4161c'; x.lineWidth = 9;
+        x.beginPath(); x.arc(0, 0, 42, 0, Math.PI * 2); x.stroke();
+        x.beginPath(); x.moveTo(-30, -30); x.lineTo(30, 30); x.stroke();
+        x.restore();
+        x.fillStyle = '#1a0a06'; x.textAlign = 'center'; x.textBaseline = 'middle';
+        const [a, b] = t('ne.noSwim').split('\n');
+        x.font = 'bold 30px sans-serif';
+        const fit = (s: string, y: number) => { const k = Math.min(1, 112 / x.measureText(s).width); x.save(); x.translate(186, y); x.scale(k, 1); x.fillText(s, 0, 0); x.restore(); };
+        fit(a, b ? 60 : 80); if (b) fit(b, 100);
+      });
+      const bm = new THREE.MeshStandardMaterial({ map: board, roughness: 0.9 });
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.62, 0.05), [wood, wood, wood, wood, bm, wood]);
+      plate.position.set(0, 1.25, 0.07);
+      plate.rotation.z = 0.06;
+      plate.castShadow = true;
+      sign.add(plate);
+      root.add(sign);
+      col.addC(sx, sz, 0.16, 0.16);
+    }
+  }
 
   const v = new THREE.Vector3();
   const nearestFireball = () => {

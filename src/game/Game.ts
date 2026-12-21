@@ -17,7 +17,9 @@ import type { Hud } from '@/ui/Hud';
 import { PLANNED, WORLDS } from '@/worlds';
 import type { Emote } from './Avatar';
 import { Player } from './Player';
-import { ITEMS, Items } from './items';
+import { ITEMS, Items, type ItemId } from './items';
+import { Credit } from './credit';
+import { giveTape, setTapeShare, type TapeId } from './tapes';
 import type { Interactable, Minigame, World, WorldContext } from './types';
 import { applyCycle } from './cycle';
 import { Keeper, setKeeper } from './keeper';
@@ -33,6 +35,7 @@ export class Game {
   readonly ctx: WorldContext;
   readonly pets: Pets;
   readonly social: Social;
+  readonly credit: Credit;
   private myPet = Save.get('pet', '');
   world: World | null = null;
   private minigame: Minigame | null = null;
@@ -70,6 +73,7 @@ export class Game {
         has: (id) => Items.has(id),
         give: (id) => {
           if (!Items.give(id)) return false;
+          this.credit.share('i', id);
           Audio.sfx('pickup');
           hud.toast(`${ITEMS[id].icon} ${ITEMS[id].name}`, true);
           return true;
@@ -78,7 +82,10 @@ export class Game {
       },
       flag: (name, v) => {
         const f = Save.get<Record<string, boolean>>('flags', {});
-        if (v !== undefined && f[name] !== v) Save.set('flags', { ...f, [name]: v });
+        if (v !== undefined && f[name] !== v) {
+          Save.set('flags', { ...f, [name]: v });
+          if (v) this.credit.share('f', name);
+        }
         return v ?? !!f[name];
       },
     };
@@ -98,6 +105,18 @@ export class Game {
       this.hud.coins(fmtTok(Wallet.bal), this.coinsPinned(), d < 0 ? d : 0);
     });
     this.ctx.events = new Events(net, hud, this.player, () => this.world?.id ?? null, (w, sp) => this.goTo(w, sp), (b, c) => this.onPanel(b, c), () => { this.focus = this.findFocus(); this.focus?.use(); });
+    this.credit = new Credit(net, () => this.world?.id ?? null);
+    this.credit.apply = {
+      f: (n) => { if (this.ctx.flag(n)) return false; this.ctx.flag(n, true); this.world?.onCredit?.(n); return true; },
+      i: (n) => { if (!(n in ITEMS) || !Items.give(n as ItemId)) return false; this.world?.onCredit?.('item.' + n); return true; },
+      t: (n) => giveTape(this.ctx, n as TapeId, true),
+    };
+    this.credit.onGot = (k, id, from) => {
+      Audio.sfx('pickup');
+      const what = k === 'i' ? `${ITEMS[id as ItemId].icon} ${ITEMS[id as ItemId].name}` : k === 't' ? t('cr.tape') : t('cr.step');
+      hud.toast(t('cr.got', { what, name: net.nameOf(from) }), true, 4000);
+    };
+    setTapeShare((k) => this.credit.share('t', k));
     this.social = new Social(net, this.player, hud, input, () => this.world?.id ?? null);
     net.prePlace = (m, root) => this.social.place(m, root);
     input.on('action', (a) => this.onAction(a));
