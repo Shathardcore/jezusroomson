@@ -661,6 +661,7 @@ export class CityMissions {
               this.ctx.sfx('coin');
               hud.toast(t('ci.delivered'), true, 3500);
               void this.ctx.wallet.earn('city.taxi');
+              Save.set('rec.taxi', Save.get('rec.taxi', 0) + 1);
               this.ctx.wallet.track('taxi');
               if (!this.ctx.flag('city.catsDone')) this.ctx.flag('city.catsDone', true);
               this.endAll();

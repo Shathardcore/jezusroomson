@@ -89,7 +89,7 @@ Needs a real playtest: megalodon, korridor, mine and Snake Land balance (tuned w
      - Cat faces the camera; the weapon is held by its tail (claws / yarn ball / laser pen), shots and beams start at the tail tip (`TAILX`), tip glows on each shot. Kittens mirror their tails outwards.
      - Coin crate: plank box with iron bands; knocks, wobble and glowing seams while hit; on break splinters + gold fountain + shockwave ring + light pop + camera kick + floating «+4».
      - Sound: `korridor/sfx.ts` mixer (per-sound gain + min gap + voice cap, ducks during drops); armor tink, lightning crackle, crate knock/crunch are small synths. Music drop: high-pass sweep through the build, the last beat is silent, then sub drop + crash + wide saw chords + louder bus; screen flash and kick-synced red edge.
-     - Shop cards dim (greyed, red price) when you can't afford them; «Свиток руны» explains itself. All emoji in the game UI → drawn icons (`korridor/art.ts`). `progress.ts` menu icons are still emoji (deferred records rework).
+     - Shop cards dim (greyed, red price) when you can't afford them; «Свиток руны» explains itself. All emoji in the game UI → drawn icons (`korridor/art.ts`). `progress.ts` menu icons go through `ui/icons.ts` too.
      - Needs the user's playtest: tier 3 and endless feel, volume balance, drop.
 2. ~~**Classic story leftovers**~~ done 2026-12-20:
    - **Rhythm game** (`minigames/rhythm/`): room speaker, 25 original songs (`songs.ts`, verbatim), lanes D F J K, modes normal/×1.3/×1.7, auto-restart, versus via shared `rh.race`. Record `rec.rh`. Songs 0–8 open with 1+ cassette, the rest by points (sum of bests + cassettes×25000). Rank A/S → `ach.simon10`.
@@ -153,10 +153,15 @@ Needs a real playtest: megalodon, korridor, mine and Snake Land balance (tuned w
    - Not done / needs the user: real two-person playtest (bots tuned with headless sims only), EN/UK strings, a daily-tasks panel in the menu (data is in `Wallet.daily()`), records/leaderboards for the arena (local `rec.arWins`, `rec.arKills` only).
 
 ## Deferred until the main game is done (user, 2026-12-20)
-- Records: sort them, add a record for every activity, and clicking a record opens that activity's leaderboard.
-- Achievements: drop the trivial ones, keep only interesting ones; show them as a showcase of badges with names instead of a vertical list.
+- ~~Records / achievements rework~~ DONE 2026-12-20 (see «Records, leaderboards, achievements» below).
 - Keeper («симс») mode: parked. The Nether crystal only goes into the inventory (item `crystal`); the mode stays reachable from the dev panel. Decide later what the crystal does.
 - «Чаепитие» / «Двадцать одно» clarity pass DONE (rules card on first visit + «?» button, cards left in the deck, bust / bitter odds, round banner, heart shake, card flip; shared helpers in minigames/twentyone/help.ts). Awaiting playtest.
+
+## Records, leaderboards, achievements
+- `game/progress.ts`: `RECORDS` grouped by place (`GROUPS`, story order), every activity listed (unplayed = «—», `secret` ones «???» until played). Added: dragon-flight rings time, Кототакси rides (`rec.taxi`, counted in `city/missions.ts`), arena best kills. Clicking a record opens its leaderboard (`Menu.board`).
+- Leaderboards: board specs in `game/boards.ts` (same ids as records; `hi` / `lo` = time, stored in tenths of a second / `count` = grows at most `step` per minute). Server: `supabase/boards.sql` (tables `jr_boards`, `jr_lb`; `jr_post` for signed-in players, `jr_board` top 20 + my place for anyone; names come from the account nick, never the e-mail) + seed `supabase/boards_seed.sql` (`npm run boards:sql`). Client `net/Boards.ts`: local `Save` stays the source; while signed in it posts changed records on sign-in, every minute and when the Records screen opens, so mini-games need no extra code. Trust: same as the economy (client-reported, range + rate checks only).
+- Achievements: curated to 24 that take skill or exploring (dropped story steps: window, portal, first cassette, dog, city cleared, snake 20; 21/tea need 10 wins; any gold → gold in all four races; new: 25 taxi rides). `AchDef.test()` = unlocked by saved progress. Old flags still unlock their outfits. Shown as a badge showcase (earned first, tap/hover for the condition).
+- New record = line in `RECORDS` + line in `BOARDS` + `npm run boards:sql` + paste the seed in the SQL editor.
 
 ## UI style (one look for every in-game message)
 - Icons: `src/ui/icons.ts` (installed first thing in `main.ts`) swaps every known emoji for a monochrome LINE glyph (24×24, 1.6 stroke, round joins; `fill="#fff"` = solid detail) that takes the colour of the text around it: DOM via CSS mask + `currentColor`, canvas `fillText` tinted with the current `fillStyle`. Keep writing emoji in content; a new one needs a line in `SVG` there (same line style), otherwise it shows as a system emoji. `iconEl(e)` makes an icon element.

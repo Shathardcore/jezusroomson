@@ -12,6 +12,7 @@ import { onLang, t } from '@/i18n';
 import { Game } from '@/game/Game';
 import { Avatar, DEFAULT_LOOK, lookToStr } from '@/game/Avatar';
 import { Account } from '@/net/Account';
+import { Boards } from '@/net/Boards';
 import { NetSession } from '@/net/NetSession';
 import type { Transport } from '@/net/protocol';
 import { Hud } from '@/ui/Hud';
@@ -154,6 +155,7 @@ function boot() {
   // optional account: restores a stored session or finishes a Steam / Google / email-link redirect
   void Account.init().then(() => {
     if ((Account.recovery || Account.redirectError || Account.justConfirmed) && !game.running) menu.account();
+    Boards.init();
   });
   (window as unknown as { jr: unknown }).jr = { engine, game, net, Avatar, menu };
   // tester panel: ?dev in the URL (remembered until ?dev=0)

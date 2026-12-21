@@ -19,7 +19,7 @@ The code is split so a task touches 1–3 files. Start from this map, not from a
 | Music | `src/engine/Music.ts`; pick a mood with `World.music` / `Minigame.music` |
 | Graphics quality / post FX | `src/engine/Engine.ts` |
 | Menus | `src/ui/Menu.ts`; HUD in `src/ui/Hud.ts`; CSS in `src/ui/style.css` |
-| Records / achievements shown in the menu | `src/game/progress.ts` (one line per entry) |
+| Records / achievements shown in the menu | `src/game/progress.ts` (one line per entry); online boards `src/game/boards.ts` + `supabase/boards.sql` |
 | Key bindings | `src/engine/Keys.ts` |
 | Netcode | `src/net/NetSession.ts`, wire format `src/net/protocol.ts` |
 | Login / player account | `src/net/Account.ts` (Supabase Auth), panel `src/ui/account.ts` |
