@@ -152,6 +152,28 @@ Needs a real playtest: megalodon, korridor, mine and Snake Land balance (tuned w
     - Remaining trust gap: a majority colluding; a shooter's hits are still shooter-side (bounded per weapon, no line-of-sight check).
    - Not done / needs the user: real two-person playtest (bots tuned with headless sims only), EN/UK strings, a daily-tasks panel in the menu (data is in `Wallet.daily()`), records/leaderboards for the arena (local `rec.arWins`, `rec.arKills` only).
 
+## New content plan (2026-12-21, thread «Спланировать и сделать новый контент»)
+User asks (one message): event invites, rhythm MP, guest disclaimer, editors + workshop, minimap markers,
+player interactions, better flip, tactile world (no clipping, climb onto things, punches), co-op rethink of quests.
+Blocks in dependency order (⇒ = needs the block before it). The user playtests instead of long headless checks.
+- **B0 Guest disclaimer** — DONE: `Menu.guestGate()` before a guest starts a new story (Play with no story / New game). Texts `guest.*`.
+- **B1 Tactile body** (`engine/Collision.ts`, `game/Player.ts`, `game/Avatar.ts`): props get real colliders with tops
+  (jump onto benches/cars/boxes, mantle up ledges ≤ 1.3 m, lean on walls), punches (LMB with empty hands; breaks city props,
+  knocks NPCs/dogs, pushes players via net event), flip rebuilt (tuck pose, rotation around the body centre, landing squash).
+- **B2 Player interactions** ⇒ B1: walk up to a player + E → small radial: high five, hug, handshake, carry on shoulders,
+  push/punch, dance together. Two-person poses synced by one net event (`pi.*`), the other side accepts by pressing E too.
+- **B3 Events + invites** (`game/events.ts`, HUD invite card, roster): any MP activity declares an event
+  `{id, world, start point, intro}`; the starter invites one online player or everyone; accepting teleports to the start
+  (goTo world + spot); host fixes `at` = start time after the shared intro so everyone starts in the same frame.
+  Adopted by races, arena, 21/tea, versus mini-games.
+- **B4 Rhythm MP** ⇒ B3: live versus on the same song (same start via the event `at`), rival lanes mini-view + live score, MP balance (handicap by mode).
+- **B5 City terrain + props kit** (parallel thread): parks, off-road dirt (groundFn hills), ramps, bridges/overpass,
+  road barriers, breakable banners, + more terrain kinds; a reusable kit (`worlds/city/kit.ts`) placed around the city so it is not only blocks.
+- **B6 Workshop + editors** ⇒ B5 (same parallel thread): building in the city with miniatures → editors for car tracks
+  (kit pieces), plane rings (position, height, rotation), laser puzzles (+ new elements); 2 premade levels each; levels saved locally + shared via Supabase.
+- **B7 Co-op quests rethink** ⇒ B3: design doc first (current triggers → co-op versions that fit the concept, like Кототакси booths), user approves, then implement.
+- **B8 Minimap markers** ⇒ B5, B6: everything in the city on the minimap (shops, booths, races, workshop, arena, repair, church, airfield).
+
 ## Deferred until the main game is done (user, 2026-12-20)
 - ~~Records / achievements rework~~ DONE 2026-12-20 (see «Records, leaderboards, achievements» below).
 - Keeper («симс») mode: parked. The Nether crystal only goes into the inventory (item `crystal`); the mode stays reachable from the dev panel. Decide later what the crystal does.

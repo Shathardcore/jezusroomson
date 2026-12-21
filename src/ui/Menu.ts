@@ -86,7 +86,7 @@ export class Menu {
   main(): void {
     const invite = new URLSearchParams(location.search).get('room');
     const col = h('div', { class: 'col' },
-      btn('menu.play', () => this.on.play(), 'primary'),
+      btn('menu.play', () => (hasStory() ? this.on.play() : this.guestGate(() => this.on.play())), 'primary'),
       ...(hasStory() ? [this.newGameBtn()] : []),
       // Temporarily hidden (prank). Secret: ?mp in URL, or click the logo 5 times.
       ...(invite || mpShown() ? [btn('menu.multiplayer', () => this.lobby(invite ?? ''))] : []),
@@ -112,14 +112,35 @@ export class Menu {
     b.onclick = () => {
       Audio.unlock(); Audio.sfx('ui');
       if (!armed) { armed = true; b.textContent = t('menu.newGameSure'); return; }
+      this.guestGate(() => this.resetStory());
+    };
+    return b;
+  }
+
+  /** A guest starting a new story is told that progress stays in this browser only, with a way to sign in first. */
+  private guestGate(go: () => void): void {
+    if (Account.user) { go(); return; }
+    const card = h('div', { class: 'panel guest-card' },
+      h('h2', {}, t('guest.title')),
+      h('p', {}, t('guest.body')),
+      h('p', { class: 'hint' }, t('guest.hint')),
+      h('div', { class: 'col' },
+        btn('guest.signin', () => this.account(() => this.main()), 'primary'),
+        btn('guest.play', go),
+      ),
+    );
+    this.show(card, true);
+  }
+
+  private resetStory(): void {
+    {
       const f = { ...Save.get<Record<string, boolean>>('flags', {}) };
       for (const k of STORY_FLAGS) delete f[k];
       Save.set('flags', f);
       Save.set('inv', []);
       Save.set('world', 'room');
       location.reload();
-    };
-    return b;
+    }
   }
 
   /** «Аккаунт» / «👤 name» button; the label follows sign-in state. */

@@ -738,3 +738,4 @@ body.touch .gh-ammo { bottom: 200px; }
 /* NG+ cycle badge: a quiet chip top-left (the status chip owns the top centre) */
 .ng-badge { position: fixed; left: 16px; top: 14px; z-index: 26; padding: 6px 10px 6px 14px; border-radius: 10px; background: var(--hud); border: 1px solid rgba(255,90,140,.3); box-shadow: var(--hud-shadow); backdrop-filter: blur(12px); font: 700 11px 'Bricolage Grotesque', system-ui, sans-serif; letter-spacing: .34em; color: #ffc2d6; pointer-events: none; }
 body:has(.ng-badge:not([hidden])) #net { top: 52px; }
+.guest-card { max-width: 440px; } .guest-card p { line-height: 1.45; }
