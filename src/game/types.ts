@@ -139,6 +139,14 @@ export interface WorldContext {
   openPanel(build: (close: () => void) => HTMLElement, onClose?: () => void): void;
 }
 
+/** How a refereed match ended for me (wallet.report). */
+export interface MatchResult {
+  settled: boolean;
+  /** win = pot paid to the majority's winners; refund = no majority; void/expired = refunded */
+  outcome: 'win' | 'refund' | 'void' | 'expired' | null;
+  stake: number; paid: number; src: string | null; reward: number;
+}
+
 export interface WalletApi {
   readonly bal: number;
   /** Signed in and the server answered: wagers allowed. */
@@ -148,9 +156,12 @@ export interface WalletApi {
   /** Claim tokens (source ids in game/economy.ts). Toasts by itself. */
   earn(src: string, score?: number): Promise<{ got: number; best: boolean; why?: string }>;
   buy(id: string): Promise<{ ok: boolean; why?: string }>;
-  open(match: string, stake: number, mode: string): Promise<boolean>;
-  stake(match: string): Promise<boolean>;
-  settle(match: string, winners: string[]): Promise<boolean>;
+  /** Register a refereed match (mode id from MP_MODES, roster = account ids). */
+  open(match: string, stake: number, mode: string, roster: string[]): Promise<{ ok: boolean; why?: string }>;
+  /** Join a registered match and pay its stake (retries while the match is not registered yet). */
+  stake(match: string): Promise<{ ok: boolean; why?: string }>;
+  /** Report the result as I saw it (account ids); the server decides by majority and pays. */
+  report(match: string, winners: string[], top: string[]): Promise<MatchResult | null>;
   /** Progress on a daily task kind. */
   track(id: string, k?: number): void;
   on(fn: () => void): () => void;

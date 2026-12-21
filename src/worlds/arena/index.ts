@@ -5,7 +5,8 @@
  *    outside, no respawns, the last one standing wins;
  *  - cap  «Захват точки» 2×2 / 3×3: hold the centre circle alone to fill your team's bar to 100.
  * Bots fill empty places (optional in ffa/zone, always in cap). Every mode can be played for a stake:
- * each signed-in player puts it into the pot, the winners share it (server functions jr_open/jr_stake/jr_settle).
+ * each signed-in player puts it into the pot, the winners share it. The server decides who won by the
+ * majority of the players' own reports (referee.ts, supabase/wagers.sql); the host can't pay itself.
  *
  * Network: the arena host is the player with the smallest id in this world (not the session host,
  * who may be elsewhere). It owns the match (`ar.m`), the score (`ar.s`), pickups (`ar.pk`) and simulates
@@ -20,12 +21,13 @@ import { WEAPONS, WEAPON_IDS, buildGun } from '@/game/weapons';
 import { t, type Key } from '@/i18n';
 import { shopSpots } from '../city/shops';
 import { Bot, makeBotDefs, type BotDef, type BotHost, type Fighter } from './bots';
+import { Referee } from './referee';
 import { BASES, EXIT, HX, HZ, KIOSK, PICK_SPOTS, SPAWNS, buildArena } from './layout';
 
 type Mode = 'ffa' | 'zone' | 'cap';
 type Phase = 'lobby' | 'count' | 'run' | 'end';
 interface Match {
-  id: string; mode: Mode; phase: Phase; size: number; stake: number; bots: BotDef[]; players: string[];
+  id: string; mode: Mode; phase: Phase; size: number; stake: number; bots: BotDef[]; players: string[]; host?: string;
   team: Record<string, 'a' | 'b'>; zone: [number, number]; dur: number;
   res?: { win: string[]; rank: string[]; pot: number };
 }
@@ -67,17 +69,48 @@ const factory: WorldFactory = (ctx) => {
   let lastMatch = M.id;
   let zoneAcc = 0;
   let stakedIn = false;
+  /** this client's own count of the match (what it reports to the server) */
+  let ref: Referee | null = null;
+  const reported = new Set<string>();
   const offs: (() => void)[] = [];
 
   const meIn = () => M.players.includes(net.myId);
   const arenaHost = () => [...net.playersIn('arena')].sort()[0] ?? net.myId;
   const amHost = () => arenaHost() === net.myId;
+  /** the player who runs the match: its starter, or whoever took over when it left */
+  const isHost = (id: string) => id === arenaHost() || (!!M.host && id === M.host);
   const nameOf = (id: string) => bots.get(id)?.def.name ?? (id === 'zone' ? t('ar.zone') : net.nameOf(id));
   const teamOf = (id: string) => M.team[id];
   const foes = (a: string, b: string) => a !== b && (M.mode !== 'cap' || !teamOf(a) || teamOf(a) !== teamOf(b));
   const running = () => M.phase === 'run';
   /** zone mode: the first seconds nobody can shoot, everyone loots */
   const truce = () => M.mode === 'zone' && running() && elapsed < TRUCE;
+
+  // ------------------------------------------------------------------ refereeing (wagers + mp rewards)
+  const posOf = (id: string): THREE.Vector3 | null => {
+    if (id === net.myId) return guns.dead || spect ? null : player.pos;
+    const b = bots.get(id);
+    if (b) return b.pos;
+    return net.others('arena').find((r) => r.id === id)?.root.position ?? null;
+  };
+  const newReferee = (m: Match) => new Referee({
+    mode: m.mode, players: m.players, bots: m.bots.map((b) => b.id), isHost, team: m.team, zone: m.zone,
+    foes, pos: posOf, zoneR, truce,
+    bot: (id) => { const b = bots.get(id); return b ? { w: b.w, alive: b.alive } : undefined; },
+  });
+  /** Register the match on the server (the first signed-in player does it) and pay my stake. */
+  const join = async (m: Match) => {
+    const roster = [...new Set(m.players.map((id) => net.uidOf(id)).filter(Boolean))];
+    if (roster.length < 2) { if (m.stake > 0) hud.toast(t('ar.stakeAlone'), false, 4500); return; }
+    if (m.players.find((id) => net.uidOf(id)) === net.myId) {
+      const r = await wallet.open(m.id, m.stake, 'ar.' + m.mode, roster);
+      if (!r.ok) { console.warn('[arena] open', r.why); if (m.stake > 0) hud.toast(t('ar.stakeOff'), false, 4500); return; }
+    }
+    const r = await wallet.stake(m.id);
+    if (M.id !== m.id) return;
+    if (r.ok) { stakedIn = true; if (m.stake > 0) net.event('ar.in', {}); }
+    else if (m.stake > 0) hud.toast(t(r.why === 'funds' ? 'ar.stakeFail' : 'ar.stakeOff'), false, 4500);
+  };
 
   // ------------------------------------------------------------------ guns
   const gunTargets: GunTarget[] = [];
@@ -278,6 +311,7 @@ const factory: WorldFactory = (ctx) => {
     lastPhase = m.phase; lastMatch = m.id;
     if (m.phase === 'count') {
       stakedIn = false;
+      ref = newReferee(m);
       res.hidden = true;
       deathCam = null;
       guns.heal(); guns.refill();
@@ -288,10 +322,8 @@ const factory: WorldFactory = (ctx) => {
         player.frozen = true;
         myGuns = M.mode === 'zone' ? ['pistol'] : WEAPON_IDS.filter((w) => w !== 'launcher');
         guns.select(null);
-        if (M.stake > 0) {
-          if (!wallet.canStake) hud.toast(t('ar.noStake'), false, 4500);
-          else void wallet.stake(M.id).then((ok) => { if (ok) { stakedIn = true; net.event('ar.in', {}); } else hud.toast(t('ar.stakeFail'), false, 4000); });
-        }
+        if (wallet.canStake && net.uidOf(net.myId)) void join(M);
+        else if (M.stake > 0) hud.toast(t('ar.noStake'), false, 4500);
       } else { spect = true; hideMe(); hud.toast(t('ar.watch'), false, 4000); }
       ctx.sfx('ui');
     } else if (m.phase === 'run') {
@@ -334,10 +366,28 @@ const factory: WorldFactory = (ctx) => {
     player.frozen = true;
     if (!meIn()) return;
     // rewards: tokens by placement (people) or a small bot-match reward
+    // signed in + registered: the server pays the pot and the mp.* reward after the players' majority agrees
     const humans = M.players.length;
     const pos = r.rank.filter((id) => !bots.has(id)).indexOf(net.myId);
-    const src = humans >= 2 ? (won ? 'mp.win' : pos >= 0 && pos < Math.ceil(humans / 2) ? 'mp.top' : 'mp.play') : won ? 'bot.win' : 'bot.play';
-    void wallet.earn(src);
+    if (stakedIn && !reported.has(M.id)) {
+      reported.add(M.id);
+      const v = ref ? ref.verdict(M.res) : { win: r.win, rank: r.rank, mine: false };
+      if (v.mine) console.info('[arena] my count differs from the host result; reporting mine', v, M.res);
+      const people = v.rank.filter((id) => M.players.includes(id));
+      const uids = (ids: string[]) => ids.filter((id) => M.players.includes(id)).map((id) => net.uidOf(id)).filter(Boolean);
+      const match = M.id, stake = M.stake;
+      if (stake > 0) note.textContent = t('ar.potWait');
+      void wallet.report(match, uids(v.win), uids(people.slice(0, Math.ceil(people.length / 2)))).then((m) => {
+        if (stake <= 0 || M.id !== match) return;
+        note.textContent = !m ? t('ar.potLater')
+          : m.outcome !== 'win' ? t('ar.potRefund')
+          : m.paid > 0 ? t('ar.potWon', { n: fmtTok(m.paid) }) : t('ar.potLost', { n: fmtTok(stake) });
+      });
+    } else if (!stakedIn) {
+      // guests (local wallet) as before; signed-in players outside a registered match get the bot rewards
+      const src = humans >= 2 && !wallet.signedIn ? (won ? 'mp.win' : pos >= 0 && pos < Math.ceil(humans / 2) ? 'mp.top' : 'mp.play') : won ? 'bot.win' : 'bot.play';
+      void wallet.earn(src);
+    }
     wallet.track('arena');
     const myK = S.k[net.myId]?.[0] ?? 0;
     if (myK > Save.get('rec.arKills', 0)) Save.set('rec.arKills', myK);
@@ -346,7 +396,7 @@ const factory: WorldFactory = (ctx) => {
       ctx.flag('ach.ar.' + M.mode, true);
       ctx.sfx('win');
     }
-    if (M.stake > 0) note.textContent = stakedIn ? (won && r.pot ? t('ar.potWon', { n: fmtTok(r.pot) }) : won ? t('ar.potBack') : t('ar.potLost', { n: fmtTok(M.stake) })) : t('ar.noStakeShort');
+    if (M.stake > 0 && !stakedIn) note.textContent = t('ar.noStakeShort');
   };
 
   // ------------------------------------------------------------------ events
@@ -361,6 +411,7 @@ const factory: WorldFactory = (ctx) => {
     const prev = PK;
     PK = (v as Pick[]) ?? [];
     PK.forEach((p, i) => {
+      if (p[4] && p[3] === 'med' && prev[i]?.[4] !== p[4] && running()) ref?.med(p[4]);
       if (p[4] === net.myId && prev[i]?.[4] !== net.myId) {
         if (p[3] === 'med') { guns.heal(false, 50); ctx.sfx('eat'); }
         else { if (!myGuns.includes(p[3])) myGuns = [...myGuns, p[3]]; guns.ammo[p[3]] = WEAPONS[p[3]].mag; guns.select(p[3]); hud.toast(t('ar.got', { name: t(('wp.' + p[3]) as Key) }), false, 1800); }
@@ -370,10 +421,14 @@ const factory: WorldFactory = (ctx) => {
     else PK.forEach((p, i) => { pickViews[i].visible = !p[4]; });
   }));
   // bots' damage to me
-  offs.push(net.onEvent('ar.bh', (d) => {
+  offs.push(net.onEvent('ar.bh', (d, from) => {
     const h = (d as { h?: [string, number, string, WeaponId][] })?.h;
-    if (!Array.isArray(h)) return;
-    for (const [id, dmg, by, w] of h) if (id === net.myId && running() && meIn() && foes(net.myId, by) && typeof dmg === 'number') guns.hurt(Math.min(dmg, 200), by, w);
+    if (!Array.isArray(h) || !isHost(from)) return;
+    if (running()) ref?.botHits(from, h);
+    for (const [id, dmg, by, w] of h) if (id === net.myId && running() && meIn() && foes(net.myId, by) && typeof dmg === 'number') {
+      const ok = guns.guard.take(by, id, w, dmg);
+      if (ok > 0) guns.hurt(ok, by, w);
+    }
   }));
   // bot snapshots (non-hosts)
   offs.push(net.onEvent('ar.b', (d, from) => {
@@ -382,9 +437,10 @@ const factory: WorldFactory = (ctx) => {
     if (Array.isArray(b)) for (const a of b) bots.get(String(a[0]))?.applySnap(a);
   }));
   // kill feed for everybody; the host also counts
-  offs.push(net.onEvent('gun.ko', (d) => {
+  offs.push(net.onEvent('gun.ko', (d, from) => {
     const e = d as { v: string; by: string; w: WeaponId };
     if (!e?.v || M.phase !== 'run') return;
+    ref?.ko(e.v, e.by, e.w, from);
     hud.toast(e.by === 'zone' ? t('ar.koZone', { a: nameOf(e.v) }) : e.v === e.by ? t('gp.koSelf', { a: nameOf(e.v) }) : t('gp.ko', { a: nameOf(e.by), b: nameOf(e.v) }));
     if (e.by === net.myId && e.v !== net.myId) ctx.sfx('kill');
     if (!amHost()) return;
@@ -394,6 +450,8 @@ const factory: WorldFactory = (ctx) => {
     S = { ...S, k, dead: M.mode === 'zone' && !S.dead.includes(e.v) ? [...S.dead, e.v] : S.dead };
     ctx.shared.set('ar.s', S);
   }));
+  // every client's referee counts every hit on people
+  offs.push(net.onEvent('gun.hit', (d, from) => { if (running() && M.players.includes(from)) ref?.hits(from, Gunplay.hitsOf(d)); }));
   // players' hits on bots (host applies)
   offs.push(net.onEvent('gun.hit', (d, from) => {
     if (!amHost() || !running()) return;
@@ -440,9 +498,8 @@ const factory: WorldFactory = (ctx) => {
     const seed = Math.floor(Math.random() * 1000);
     const defs = makeBotDefs(nb, seed, mode === 'cap' ? teamsForBots : undefined, mode === 'zone' ? 'pistol' : undefined);
     defs.forEach((d) => { if (d.team) team[d.id] = d.team; });
-    let stake = STAKES.includes(o.stake) ? o.stake : 0;
+    const stake = STAKES.includes(o.stake) ? o.stake : 0;
     const id = `ar-${Date.now().toString(36)}-${seed}`;
-    if (stake > 0 && !(await wallet.open(id, stake, mode))) { stake = 0; net.event('ar.msg', { k: 'ar.hostNoStake' }); }
     const zone: [number, number] = [Math.round((Math.random() - 0.5) * 16), Math.round((Math.random() - 0.5) * 10)];
     S = { left: DUR[mode], k: {}, ts: { a: 0, b: 0 }, own: '', dead: [], pot: [] };
     ctx.shared.set('ar.s', S);
@@ -456,7 +513,7 @@ const factory: WorldFactory = (ctx) => {
     ctx.shared.set('ar.pk', PK);
     pickTimers.clear();
     phaseT = 0;
-    ctx.shared.set('ar.m', { id, mode, phase: 'count', size, stake, bots: defs, players: humans, team, zone, dur: DUR[mode] } satisfies Match);
+    ctx.shared.set('ar.m', { id, mode, phase: 'count', size, stake, bots: defs, players: humans, host: net.myId, team, zone, dur: DUR[mode] } satisfies Match);
     // place bots
     M = ctx.shared.get<Match>('ar.m', M);
     syncBots();
@@ -475,9 +532,7 @@ const factory: WorldFactory = (ctx) => {
     let pot = 0;
     if (M.stake > 0) {
       const inPot = win.filter((id) => S.pot.includes(id) && !bots.has(id));
-      pot = inPot.length ? Math.floor((M.stake * S.pot.length) / inPot.length) : 0;
-      const uids = inPot.map((id) => net.uidOf(id)).filter(Boolean);
-      void wallet.settle(M.id, uids);
+      pot = inPot.length ? Math.floor((M.stake * S.pot.length) / inPot.length) : 0; // shown only: the server pays
     }
     phaseT = 0;
     ctx.shared.set('ar.m', { ...M, phase: 'end', res: { win, rank, pot } } satisfies Match);
@@ -514,7 +569,7 @@ const factory: WorldFactory = (ctx) => {
     if (M.mode === 'cap' && (capT -= dt) <= 0) {
       capT = 0.5;
       const on = new Set<string>();
-      for (const f of humans) if (Math.hypot(f.pos.x, f.pos.z) < CAP_R && f.pos.y < 1 && f.team) on.add(f.team);
+      for (const f of humans) if (Math.hypot(f.pos.x, f.pos.z) < CAP_R && f.pos.y < 1 && f.pos.y > -1 && f.team) on.add(f.team);
       for (const b of bots.values()) if (b.alive && Math.hypot(b.pos.x, b.pos.z) < CAP_R && b.team) on.add(b.team);
       const own = on.size === 1 ? [...on][0] : on.size ? 'x' : '';
       const ts = { ...S.ts };
@@ -644,11 +699,18 @@ const factory: WorldFactory = (ctx) => {
       'Матч: захват 2×2': () => net.event('ar.go', { mode: 'cap', size: 2, stake: 0, bots: true }),
       'Матч: захват 3×3': () => net.event('ar.go', { mode: 'cap', size: 3, stake: 0, bots: true }),
       'Закончить матч': () => { if (amHost() && running()) finish(); },
+      'Судья: мой счёт vs хост': () => {
+        if (!ref) return;
+        const host = M.res ?? { win: [], rank: ranking() };
+        const own = ref.own();
+        console.info('[arena] referee', JSON.stringify({ own, host, agrees: ref.agrees(host.win), forced: ref.forced, ts: [ref.ts, S.ts], kills: Object.fromEntries([...M.players, ...M.bots.map((b) => b.id)].map((id) => [id, [ref!.kills(id), S.k[id]?.[0] ?? 0]])) }));
+        hud.toast(`${t('ar.refCheck')}: ${ref.agrees(host.win) ? '✓' : '✗'}`, false, 3000);
+      },
     },
     update(dt, time) {
       lastUpd = performance.now();
       const host = amHost();
-      if (running()) { const was = truce(); elapsed += dt; if (was && !truce() && meIn() && !guns.dead && !guns.cur) { guns.select(myGuns[myGuns.length - 1]); ctx.sfx('horn'); } }
+      if (running()) { ref?.step(dt); const was = truce(); elapsed += dt; if (was && !truce() && meIn() && !guns.dead && !guns.cur) { guns.select(myGuns[myGuns.length - 1]); ctx.sfx('horn'); } }
       if (host) hostTick(dt);
       for (const b of bots.values()) b.view(dt, host);
       guns.update(dt);

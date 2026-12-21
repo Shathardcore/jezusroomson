@@ -144,6 +144,30 @@ export class GunFx {
 }
 
 // ---------------------------------------------------------------- HUD
+/**
+ * Bounds what one shooter can do to one target: a token bucket per (shooter, target) that refills at the
+ * weapon's best damage per second (every pellet a headshot, plus splash) and holds a third of a second of
+ * fire, one shot at least (hits are batched every 0.15 s and may arrive bunched). Hits beyond it are cut.
+ * Used by victims (Gunplay) and by every arena referee, so a modified client can't one-shot people.
+ */
+export class HitGuard {
+  private b = new Map<string, [number, number]>();
+  static shot(w: WDef): number { return (w.dmg * w.pellets * w.head + (w.proj?.splash ?? 0)) * 1.1; }
+  /** Returns the damage allowed (0..dmg). `now` in seconds. */
+  take(from: string, to: string, wid: string, dmg: number, now = performance.now() / 1000): number {
+    const w = WEAPONS[wid as WeaponId];
+    if (!w || !(dmg > 0)) return 0;
+    const shot = HitGuard.shot(w), cap = Math.max(1, w.rate * 0.35) * shot, rate = shot * w.rate;
+    const k = from + '>' + to;
+    const e = this.b.get(k) ?? [cap, now];
+    const have = Math.min(cap, e[0] + (now - e[1]) * rate);
+    const got = Math.min(dmg, have);
+    this.b.set(k, [have - got, now]);
+    return got;
+  }
+  clear(): void { this.b.clear(); }
+}
+
 function hudEl(): { root: HTMLElement; ammo: HTMLElement; name: HTMLElement; hp: HTMLElement; hpBar: HTMLElement; mark: HTMLElement; hurt: HTMLElement; scope: HTMLElement } {
   const root = document.createElement('div');
   root.className = 'gun-hud';
@@ -177,6 +201,8 @@ export class Gunplay {
   private bloomV = 0;
   private trigPrev = false;
   private sinceHurt = 99;
+  /** bounds incoming damage per shooter (anti-cheat) */
+  readonly guard = new HitGuard();
   private scoped = false;
   private fovBack: number | null = null;
   private kickV = 0;
@@ -229,7 +255,8 @@ export class Gunplay {
     for (const [id, dmg, wid] of Gunplay.hitsOf(d)) {
       if (id !== this.ctx.net.myId || from === this.ctx.net.myId) continue;
       if (!this.accept(from)) continue;
-      this.hurt(Math.min(dmg, 250), from, wid);
+      const ok = this.guard.take(from, id, wid, dmg);
+      if (ok > 0) this.hurt(ok, from, wid);
     }
   }
   /** City consent: only players with a gun out can be hurt. Arena overrides. */

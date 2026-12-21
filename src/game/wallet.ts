@@ -4,16 +4,18 @@
  * - Guests: a local wallet in `Save` ('wallet'), applying the same rules as the server (economy.ts).
  *   Local tokens are only for local fun: no wagers, no tables.
  * - Signed in: the balance lives on the server (Supabase, tables jr_*, functions jr_state / jr_earn /
- *   jr_buy / jr_open / jr_stake / jr_settle in supabase/economy.sql). The browser only asks; the server
- *   checks daily caps, gaps between claims, plausible scores, prices and ownership.
+ *   jr_buy in supabase/economy.sql, jr_open / jr_stake / jr_report / jr_result in wagers.sql). The browser
+ *   only asks; the server checks daily caps, gaps between claims, plausible scores, prices and ownership,
+ *   and decides multiplayer results by the players' majority (it also pays mp.* rewards itself).
  *
  * Content reaches this through `ctx.wallet` (WalletApi in types.ts).
  */
 import { Save } from '@/engine/Save';
 import { Account } from '@/net/Account';
+import type { MatchResult } from './types';
 import { FAM_CAP, FREE_ITEMS, PRICE, SOURCE, dailyFor, utcDay, type Fam } from './economy';
 
-export interface EarnResult { got: number; best: boolean; why?: 'cap' | 'fast' | 'bad' | 'off' }
+export interface EarnResult { got: number; best: boolean; why?: 'cap' | 'fast' | 'bad' | 'off' | 'srv' }
 export interface BuyResult { ok: boolean; why?: 'owned' | 'needs' | 'funds' | 'bad' | 'off' }
 
 interface Local {
@@ -162,26 +164,53 @@ class WalletImpl {
     return { ok: true };
   }
 
-  // ---- wagers (server only) ----
-  /** Host: create the match pot. Everyone (host too) then calls stake(). */
-  async open(match: string, stake: number, mode: string): Promise<boolean> {
-    if (!this.canStake) return false;
-    try { await this.rpc('jr_open', { p_match: match, p_stake: stake, p_mode: mode }); return true; } catch (e) { console.warn('[wallet] open', e); return false; }
+  // ---- refereed matches + wagers (server only, supabase/wagers.sql) ----
+  /** Register a match: mode (MP_MODES id), stake, roster of account ids (me included). */
+  async open(match: string, stake: number, mode: string, roster: string[]): Promise<{ ok: boolean; why?: string }> {
+    if (!this.canStake) return { ok: false, why: 'off' };
+    try { return await this.rpc<{ ok: boolean; why?: string }>('jr_open', { p_match: match, p_stake: stake, p_mode: mode, p_roster: roster }); }
+    catch (e) { console.warn('[wallet] open', e); return { ok: false, why: 'off' }; }
   }
-  /** Put my stake into the pot (fails without enough tokens). */
-  async stake(match: string): Promise<boolean> {
-    if (!this.canStake) return false;
+  /** Join the match and pay its stake. The opener may register a moment later, so 'none' is retried. */
+  async stake(match: string): Promise<{ ok: boolean; why?: string }> {
+    if (!this.canStake) return { ok: false, why: 'off' };
+    for (let i = 0; i < 8; i++) {
+      try {
+        const r = await this.rpc<{ ok: boolean; bal: number; why?: string }>('jr_stake', { p_match: match });
+        this.bal = r.bal;
+        this.emit();
+        if (r.ok || r.why !== 'none') return { ok: r.ok, why: r.why };
+      } catch (e) { console.warn('[wallet] stake', e); return { ok: false, why: 'off' }; }
+      await new Promise((f) => setTimeout(f, 1500));
+    }
+    return { ok: false, why: 'none' };
+  }
+  /**
+   * Report the result as my referee saw it. The server settles when more than half of the staked players
+   * agree; then it pays the pot and the mp.* reward itself. Polls a few times for the outcome.
+   */
+  async report(match: string, winners: string[], top: string[]): Promise<MatchResult | null> {
+    if (!this.canStake) return null;
     try {
-      const r = await this.rpc<{ ok: boolean; bal: number }>('jr_stake', { p_match: match });
-      this.bal = r.bal;
-      this.emit();
-      return r.ok;
-    } catch (e) { console.warn('[wallet] stake', e); return false; }
-  }
-  /** Host: pay the pot to the winners (account ids). Losers' stakes stay in the pot. */
-  async settle(match: string, winners: string[]): Promise<boolean> {
-    if (!this.canStake) return false;
-    try { await this.rpc('jr_settle', { p_match: match, p_winners: winners }); await this.refresh(); return true; } catch (e) { console.warn('[wallet] settle', e); return false; }
+      let r = { ok: false, why: '' } as { ok: boolean; why?: string };
+      // 'early' = faster than the shortest plausible match: wait a little (clocks differ) and try again
+      for (let i = 0; i < 4; i++) {
+        r = await this.rpc<{ ok: boolean; why?: string }>('jr_report', { p_match: match, p_win: winners, p_top: top });
+        if (r.ok || r.why !== 'early') break;
+        await new Promise((f) => setTimeout(f, 4000));
+      }
+      if (!r.ok) { console.warn('[wallet] report', r.why); return null; }
+      for (const wait of [600, 2500, 5000, 9000]) {
+        await new Promise((f) => setTimeout(f, wait));
+        const m = await this.rpc<MatchResult & { bal: number }>('jr_result', { p_match: match });
+        if (!m.settled) continue;
+        this.bal = m.bal;
+        if (m.reward > 0 && m.src) this.onEarn(m.reward, m.src, false);
+        this.emit();
+        return m;
+      }
+    } catch (e) { console.warn('[wallet] report', e); }
+    return null;
   }
 
   // ---- daily tasks ----

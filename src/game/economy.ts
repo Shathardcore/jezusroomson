@@ -89,6 +89,20 @@ export const FREE_ITEMS = ['w.pistol', 'rim.steel'];
 export const STAKES = [0, 25, 50, 100, 250];
 export const MAX_STAKE = 1000;
 
+/**
+ * Multiplayer modes the server referees (supabase/wagers.sql, table jr_modes). Results are reported by
+ * every staked player and decided by majority on the server, which also pays the `mp.*` rewards
+ * (clients can't claim them). `min` = the shortest plausible match in seconds (reports before it are
+ * rejected), `max` = the longest (after it + 2 min the server settles with the reports it has),
+ * `n` = most players.
+ */
+export interface MpMode { min: number; max: number; n: number }
+export const MP_MODES: Record<string, MpMode> = {
+  'ar.ffa': { min: 45, max: 260, n: 8 },
+  'ar.zone': { min: 18, max: 180, n: 8 },
+  'ar.cap': { min: 52, max: 320, n: 6 },
+};
+
 /** Daily tasks: three per UTC day, picked from this pool by the date. `n` = how many times. */
 export interface DailyDef { id: string; icon: string; n: number }
 export const DAILY_POOL: DailyDef[] = [

@@ -143,3 +143,7 @@ insert into jr_prices (item, price, needs, consumable) values
   ('cl.top.apron', 600, null, false),
   ('cl.acc.chain', 700, null, false),
   ('cl.glow', 1200, null, false);
+delete from jr_modes;
+insert into jr_modes (mode, min_s, max_s, max_n) values ('ar.ffa', 45, 260, 8), ('ar.zone', 18, 180, 8), ('ar.cap', 52, 320, 6);
+delete from jr_stake_levels;
+insert into jr_stake_levels (amount) values (0), (25), (50), (100), (250);
