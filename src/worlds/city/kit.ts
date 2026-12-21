@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { canvasTex, mat, rng, woodPlanks } from '@/engine/build';
-import { CELL, HILLS, hillsOf, kitAdd, kitRemove, LAKE_R, lakeH, setZoneParts, terrainH, zone, type KPart } from './gen';
+import { CELL, dirtLocalH, hillsOf, rampAxis, kitAdd, kitRemove, LAKE_R, lakeH, setZoneParts, terrainH, zone, type KPart } from './gen';
 import type { CityFx } from './fx';
 import type { Vehicle } from './vehicles';
 
@@ -39,7 +39,7 @@ export const FOOT: Record<PieceType, { w: number; l: number; col: string }> = {
 export const TRACK_KIT: PieceType[] = ['ramp', 'kicker', 'bridge', 'barrier', 'billboard', 'banner', 'tires', 'boost', 'cones'];
 /** Billboard panel: bottom / top above its base. Only a car in the air reaches it; it breaks only at BB_SPEED or more. */
 export const BB = { y0: 3.6, y1: 7.0, hw: 3.8 };
-export const BB_SPEED = 19;
+export const BB_SPEED = 17;
 
 // ---------------- colliders ----------------
 type L = [number, number, number, number, number, number, number, number?]; // local x, z, hw, hd, y0, h0, h1, deck slope
@@ -401,11 +401,13 @@ export function zonePieces(cx: number, cz: number): Piece[] {
   const at = (t: PieceType, x: number, zz: number, r = 0, s?: string) => out.push({ t, x: ox + x, z: oz + zz, r, s });
   if (z === 'dirt') {
     const v = hillsOf(cx, cz);
-    // barriers around the yard with an opening in the middle of every side
+    const [ax, az] = v === 3 ? [0, 0] : rampAxis(cx, cz);
+    // barriers around the yard with an opening in the middle of every side; the run-up side stays fully open
     for (const k of [7.6, 22.4]) for (const side of [-1, 1]) {
       const along = 15 + side * 5.4;
-      if (!(v === 3 && ((cx === -4 && k === 22.4) || (cx === -3 && k === 7.6)))) at('barrier', k, along, 0);
-      at('barrier', along, k, Math.PI / 2);
+      const entryX = ax !== 0 && k === (ax > 0 ? 7.6 : 22.4), entryZ = az !== 0 && k === (az > 0 ? 7.6 : 22.4);
+      if (!(v === 3 && ((cx === -4 && k === 22.4) || (cx === -3 && k === 7.6))) && !entryX) at('barrier', k, along, 0);
+      if (!entryZ) at('barrier', along, k, Math.PI / 2);
     }
     if (v === 3) {
       if (cx === -4) at('overpass', 25.5 + 4.5, 15, Math.PI / 2);
@@ -415,16 +417,18 @@ export function zonePieces(cx: number, cz: number): Piece[] {
       at('tires', tx, 15 + 3.4); at('tires', tx, 15 - 3.4);
       at('kicker', cx === -4 ? 12 : 18, 22.5, cx === -4 ? Math.PI / 2 : -Math.PI / 2);
     } else {
-      const r = hz(cx, cz, 3) * Math.PI * 2;
-      const hills = HILLS[v];
-      // a ramp in front of the biggest hill, a kicker in the open, rocks and tyres here and there
-      const big = hills.reduce((a, b) => (b[3] > a[3] ? b : a));
-      const dir = Math.atan2(big[0] - 15, big[1] - 15);
-      at('ramp', 15 - Math.sin(dir) * 2, 15 - Math.cos(dir) * 2, dir + Math.PI);
+      // the ramp: come in from the road (≈ 17 m of flat run-up through the open side), jump at the far side
+      const ry = Math.atan2(ax, az);
+      const P = (d: number): [number, number] => [15 + ax * d, 15 + az * d];
+      at('ramp', ...P(1), ry);
       // the billboard the ramp aims at: low cars pass under it, a slow jump bounces off, a fast one smashes it
-      at('billboard', 15 - Math.sin(dir) * 10, 15 - Math.cos(dir) * 10, dir + Math.PI, ADS[Math.floor(hz(cx, cz, 5) * ADS.length)]);
+      at('billboard', ...P(9), ry, ADS[Math.floor(hz(cx, cz, 5) * ADS.length)]);
+      // kicker, rocks and tyres off to the sides, clear of the run-up lane
+      const off = (a: number) => Math.abs(Math.cos(a) * az - Math.sin(a) * ax) > 0.75;
+      let r = hz(cx, cz, 3) * Math.PI * 2;
+      if (!off(r)) r += Math.PI / 2;
       at('kicker', 15 + Math.cos(r) * 6, 15 + Math.sin(r) * 6, r);
-      for (let k = 0; k < 3; k++) { const a = r + 2 + k * 1.9; at(k ? 'rock' : 'tires', 15 + Math.cos(a) * 7.5, 15 + Math.sin(a) * 7.5, a); }
+      for (let k = 0, a = r + 2; k < 3; a += 0.7) { if (!off(a)) continue; at(k ? 'rock' : 'tires', 15 + Math.cos(a) * 7.5, 15 + Math.sin(a) * 7.5, a); k++; }
     }
   } else if (z === 'skate') {
     at('quarter', 15, 8.2, Math.PI); at('quarter', 15, 21.8, 0);
@@ -444,9 +448,11 @@ setZoneParts((cx, cz) => zonePieces(cx, cz).flatMap((p) => {
 }));
 
 // ---------------- zone ground meshes ----------------
-const dirtGeo: THREE.BufferGeometry[] = [];
-function dirtGround(v: number): THREE.BufferGeometry {
-  if (dirtGeo[v]) return dirtGeo[v];
+const dirtGeo = new Map<string, THREE.BufferGeometry>();
+function dirtGround(v: number, ax = 0, az = 0): THREE.BufferGeometry {
+  const key = `${v}:${ax},${az}`;
+  const cached = dirtGeo.get(key);
+  if (cached) return cached;
   const n = 40, S = 19.2;
   const g = new THREE.PlaneGeometry(S, S, n, n).rotateX(-Math.PI / 2).translate(15, 0, 15);
   const a = g.attributes.position;
@@ -456,7 +462,7 @@ function dirtGround(v: number): THREE.BufferGeometry {
   const C = new THREE.Color();
   for (let i = 0; i < a.count; i++) {
     const u = a.getX(i), w = a.getZ(i);
-    const h = dirtH(v, u, w);
+    const h = dirtLocalH(v, ax, az, u, w);
     a.setY(i, h + 0.02);
     const k = r();
     C.setHSL(0.07 + k * 0.02, 0.42 + k * 0.1, 0.27 + h * 0.03 + k * 0.05, THREE.SRGBColorSpace);
@@ -466,15 +472,8 @@ function dirtGround(v: number): THREE.BufferGeometry {
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   const ni = g.toNonIndexed();
   ni.computeVertexNormals();
-  return (dirtGeo[v] = ni);
-}
-function dirtH(v: number, u: number, w: number): number {
-  if (u < 5.6 || u > 24.4 || w < 5.6 || w > 24.4) return 0;
-  const e0 = Math.min(u - 5.6, 24.4 - u, w - 5.6, 24.4 - w) / 3;
-  const e = e0 >= 1 ? 1 : e0 * e0 * (3 - 2 * e0);
-  let h = 0;
-  for (const [hx, hzz, rr, a] of HILLS[v]) h += a * Math.exp(-((u - hx) ** 2 + (w - hzz) ** 2) / (rr * rr));
-  return e * (h + 0.12 * Math.sin(u * 1.3) * Math.sin(w * 1.1) + 0.12);
+  dirtGeo.set(key, ni);
+  return ni;
 }
 const dirtM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
 let skateM: THREE.MeshStandardMaterial | null = null;
@@ -505,7 +504,11 @@ const sandM = mat(0xcab88a, { roughness: 1 });
 
 function zoneGround(cx: number, cz: number, g: THREE.Group): void {
   const z = zone(cx, cz);
-  if (z === 'dirt') mesh(g, dirtGround(hillsOf(cx, cz)), dirtM, 0, 0, 0, false).receiveShadow = true;
+  if (z === 'dirt') {
+    const hv = hillsOf(cx, cz);
+    const [ax, az] = hv === 3 ? [0, 0] : rampAxis(cx, cz);
+    mesh(g, dirtGround(hv, ax, az), dirtM, 0, 0, 0, false).receiveShadow = true;
+  }
   else if (z === 'skate') {
     const s = mesh(g, G('slab', () => new THREE.PlaneGeometry(18.8, 18.8).rotateX(-Math.PI / 2)), skateMat(), 15, 0.025, 15, false);
     s.receiveShadow = true;

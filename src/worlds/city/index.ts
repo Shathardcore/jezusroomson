@@ -86,7 +86,7 @@ const factory: WorldFactory = (ctx) => {
   // the old red car waits at the arrival plaza
   const red = fleet.add('sedan', 0xb03030, 3, 1.1, -Math.PI / 2, 'parked');
   red.keep = true;
-  (globalThis as { jrCity?: unknown }).jrCity = { fleet, C }; // debug handle (tester screenshots)
+  (globalThis as { jrCity?: unknown }).jrCity = { fleet, C, carHit, cityGround }; // debug handle (tester screenshots)
   // one shared headlight pair follows whatever I drive (light count stays constant: no shader recompiles)
   const headL = new THREE.SpotLight(0xfff2d0, 0, 45, 0.5, 0.5, 1.6);
   headL.position.set(0, 0.8, -2.1);

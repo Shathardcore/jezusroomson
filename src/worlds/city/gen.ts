@@ -124,6 +124,21 @@ export const HILLS: [number, number, number, number][][] = [
   [[10, 8.5, 3, 2.2], [20, 9, 3.2, 1.7], [11, 22, 3.4, 2.4], [20, 21.5, 2.8, 1.5]],
 ];
 export const hillsOf = (cx: number, cz: number): number => (cx === -4 || cx === -3) && cz === 0 ? 3 : Math.floor(zh(cx, cz, 92) * 3);
+/**
+ * Direction a dirt yard's ramp jumps (unit [x, z]): the car comes in from the road on the opposite side,
+ * straight through the open middle of the yard. Prefers a side whose road still exists (not merged into a lot).
+ */
+export function rampAxis(cx: number, cz: number): [number, number] {
+  const D: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  const k0 = Math.floor(zh(cx, cz, 93) * 4);
+  for (let i = 0; i < 4; i++) {
+    const [ax, az] = D[(k0 + i) % 4];
+    // entry road point: centre of the side the car comes from
+    const ex = cx * CELL + 15 - ax * 15, ez = cz * CELL + 15 - az * 15;
+    if (!onClosedRoad(ex, ez)) return [ax, az];
+  }
+  return D[k0];
+}
 /** Ground height of the off-road cells (0 elsewhere). Smooth hills, flat 3 m border so kerbs meet the street. */
 export function terrainH(x: number, z: number): number {
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
@@ -132,10 +147,23 @@ export function terrainH(x: number, z: number): number {
   const zn = zone(cx, cz);
   if (zn === 'lake') return lakeH(u, v);
   if (zn !== 'dirt') return 0;
+  const hv = hillsOf(cx, cz);
+  const [ax, az] = hv === 3 ? [0, 0] : rampAxis(cx, cz);
+  return dirtLocalH(hv, ax, az, u, v);
+}
+/** Dirt yard height at cell-local (u, v) for hill variant hv; (ax, az) = ramp axis whose run-up lane is flattened ([0, 0] = none). */
+export function dirtLocalH(hv: number, ax: number, az: number, u: number, v: number): number {
+  if (u < 5.6 || u > 24.4 || v < 5.6 || v > 24.4) return 0;
   const e0 = Math.min(u - 5.6, 24.4 - u, v - 5.6, 24.4 - v) / 3;
   const e = e0 >= 1 ? 1 : e0 * e0 * (3 - 2 * e0);
   let h = 0;
-  for (const [hx, hz, r, a] of HILLS[hillsOf(cx, cz)]) h += a * Math.exp(-((u - hx) ** 2 + (v - hz) ** 2) / (r * r));
+  for (const [hx, hz, r, a] of HILLS[hv]) h += a * Math.exp(-((u - hx) ** 2 + (v - hz) ** 2) / (r * r));
+  if (ax || az) {
+    // the ramp's run-up lane through the middle of the yard is flat (no hill to climb before the jump)
+    const side = Math.abs((u - 15) * az - (v - 15) * ax);
+    const k = side < 3.5 ? 0 : side > 6.5 ? 1 : (side - 3.5) / 3;
+    h *= k * k * (3 - 2 * k);
+  }
   return e * (h + 0.12 * Math.sin(u * 1.3) * Math.sin(v * 1.1) + 0.12);
 }
 

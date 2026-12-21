@@ -224,7 +224,7 @@ Blocks in dependency order (⇒ = needs the block before it). The user playtests
   - Lakes have a real bowl (`lakeH`, depth 1.15 m, bed mesh): wade in, cars slow down and throw water (`inLake`).
   - Debug handle for screenshots: `globalThis.jrCity = { fleet, C }`.
 - **City playtest 2** — DONE 2026-12-21 (user msg «Удар рукой нелепый…»). Awaiting the user's playtest.
-  - Ramps: zone kit colliders were at y 0 while their meshes sat on the hill terrain (`kit.ts` `baseOf`), so cars never left a ramp. Air gravity 17 (was 24) and a 1.2× kick on take-off.
+  - Ramps: zone kit colliders were at y 0 while their meshes sat on the hill terrain (`kit.ts` `baseOf`), so cars never left a ramp. Air gravity 17 (was 24) and a 1.2× kick on take-off. Dirt yards were re-laid for a run-up (user: «невозможно разогнаться»): `gen.ts` `rampAxis` picks a side with a live road, that side has no barriers, `dirtLocalH` flattens a 7 m lane through the middle, the ramp sits past the centre and the billboard 4.5 m past its lip (`BB_SPEED` 17). Checked: sedan entering at 14 m/s leaves the lip at 19 m/s and passes the panel at 3.8 m.
   - Punch (`game/fist.ts`, `Player.punch/impact`, `World.onPunch`): first-person fists jab, the body steps in, the view leans and jolts on a hit; city `onPunch` throws debris/dust and shoves nearby cars. Other players in reach flinch.
   - Car camera no longer flies into leaves (`setLeafSide(false)` while driving). Bus rear side windows fit the body.
   - Traffic (`traffic.ts` `driveAI`): someone in the lane → brake, honk after 0.7 s (`FleetHooks.honk`), after 3 s drive round through the other lane.
