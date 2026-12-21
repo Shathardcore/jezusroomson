@@ -5,9 +5,15 @@
  * as an arrow with the distance, so the centre and friends can always be found. M zooms out.
  */
 import { t } from '@/i18n';
-import { bld, CELL } from './gen';
+import { bld, CELL, zone, type Zone } from './gen';
 
-export interface MapDot { x: number; z: number; label: string; color: string; kind: 'player' | 'target' | 'home' }
+export interface MapDot {
+  x: number; z: number; label: string; color: string;
+  kind: 'player' | 'target' | 'home' | 'poi';
+  /** poi: emoji drawn as a line icon (ui/icons.ts tints canvas text); minor ones hide when zoomed out */
+  icon?: string; minor?: boolean;
+}
+const ZONE_FILL: Record<Zone, string> = { park: 'rgba(70,150,80,.6)', lake: 'rgba(60,120,200,.65)', dirt: 'rgba(150,110,70,.6)', skate: 'rgba(120,110,150,.6)' };
 
 const SIZE = 172;
 const NEAR = 95; // metres from the centre of the map to its rim
@@ -76,7 +82,11 @@ export class Minimap {
     const cx0 = Math.floor((px - r) / CELL), cx1 = Math.floor((px + r) / CELL);
     const cz0 = Math.floor((pz - r) / CELL), cz1 = Math.floor((pz + r) / CELL);
     g.fillStyle = 'rgba(70,74,92,.55)';
-    for (let i = cx0; i <= cx1; i++) for (let j = cz0; j <= cz1; j++) g.fillRect(i * CELL + 5, j * CELL + 5, CELL - 10, CELL - 10);
+    for (let i = cx0; i <= cx1; i++) for (let j = cz0; j <= cz1; j++) {
+      const zn = zone(i, j);
+      g.fillStyle = zn ? ZONE_FILL[zn] : 'rgba(70,74,92,.55)';
+      g.fillRect(i * CELL + 5, j * CELL + 5, CELL - 10, CELL - 10);
+    }
     g.fillStyle = 'rgba(150,140,190,.75)';
     for (let i = cx0; i <= cx1; i++) for (let j = cz0; j <= cz1; j++) {
       const b = bld(i, j);
@@ -95,8 +105,21 @@ export class Minimap {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText(t('mm.north'), nx, ny);
+    // places: icons, only while on the map (no rim arrows, they would bury the friends)
+    g.font = '12px system-ui, sans-serif';
+    for (const d of dots) {
+      if (d.kind !== 'poi' || (d.minor && this.want === FAR)) continue;
+      const [x, y] = map(d.x, d.z);
+      if (Math.hypot(x - R, y - R) > R - 8) continue;
+      g.fillStyle = 'rgba(14,12,24,.85)';
+      g.beginPath(); g.arc(x, y, 7.5, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = d.color; g.lineWidth = 1.2; g.stroke();
+      g.fillStyle = d.color;
+      g.fillText(d.icon ?? '•', x, y + 0.5);
+    }
     // dots: inside → marker, outside → arrow on the rim with the distance
     for (const d of dots) {
+      if (d.kind === 'poi') continue;
       const [x, y] = map(d.x, d.z);
       const dist = Math.hypot(d.x - px, d.z - pz);
       const inside = Math.hypot(x - R, y - R) < R - 10;

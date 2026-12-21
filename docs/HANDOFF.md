@@ -194,7 +194,11 @@ Blocks in dependency order (⇒ = needs the block before it). The user playtests
   - Sharing: `supabase/levels.sql` (`jr_levels`, `jr_level_put` signed-in only, 30 per player, 12 KB, `jr_levels(kind)` newest 40, `jr_level_play`). Client `Levels.online/share` in `levels.ts`.
   - Needs the user: playtest (jump feel, overpass, editors), no records/leaderboards for custom levels (local best only).
 - **B7 Co-op quests rethink** ⇒ B3: design doc first (current triggers → co-op versions that fit the concept, like Кототакси booths), user approves, then implement.
-- **B8 Minimap markers** ⇒ B5, B6: everything in the city on the minimap (shops, booths, races, workshop, arena, repair, church, airfield).
+- **B8 Minimap markers** — DONE 2026-12-21: `MapDot` kind `poi` (emoji → line icon via ui/icons.ts, `minor` ones hidden when zoomed out with M).
+  City `buildPois()`: shops, arena door, workshop, race starts (car/plane/web), church, Кототакси booths; repair gantries per nearby cell.
+  Map cells are tinted by terrain zone (park / lake / dirt / skate). Also fixed: street banners showed mirrored text from behind and cut long slogans.
+- **B7 Co-op quests**: proposal doc https://claude.ai/artifact/VSEGcad8Za23bXoeLpPqr4 (8 story steps: solo still works, together faster, shared reward
+  for everyone near; trigger swaps: lava → cauldron lift, any pool jump → cannonball splash, room corner → wallpaper crack). Waiting for the user.
 
 ## Deferred until the main game is done (user, 2026-12-20)
 - ~~Records / achievements rework~~ DONE 2026-12-20 (see «Records, leaderboards, achievements» below).

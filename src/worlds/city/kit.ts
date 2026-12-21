@@ -145,6 +145,8 @@ function bannerMat(text: string): THREE.MeshStandardMaterial {
       c.fillStyle = g; c.fillRect(0, 0, w, h);
       c.fillStyle = '#ffd24a'; c.fillRect(0, 0, w, 7); c.fillRect(0, h - 7, w, 7);
       c.font = `900 ${h * 0.5}px system-ui, sans-serif`;
+      const tw = c.measureText(text).width; // long slogans shrink to fit between the poles
+      if (tw > w * 0.9) c.font = `900 ${Math.floor((h * 0.5 * w * 0.9) / tw)}px system-ui, sans-serif`;
       c.textAlign = 'center'; c.textBaseline = 'middle';
       c.shadowColor = '#ff4ad0'; c.shadowBlur = 18;
       c.fillStyle = '#ffe8ff';
@@ -152,7 +154,7 @@ function bannerMat(text: string): THREE.MeshStandardMaterial {
     });
     bannerTex.set(text, t);
   }
-  return mat(0xffffff, { map: t, side: THREE.DoubleSide, roughness: 0.9, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.35 }, false);
+  return mat(0xffffff, { map: t, side: THREE.FrontSide, roughness: 0.9, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.35 }, false);
 }
 function bx(g: THREE.Object3D, m: THREE.Material, x: number, y: number, z: number, w: number, h: number, d: number, ry = 0, shadow = true): THREE.Mesh {
   const o = new THREE.Mesh(BG, m);
@@ -231,6 +233,10 @@ export function pieceMesh(p: Piece, trig?: Trig[]): THREE.Group {
       }
       const cloth = new THREE.Mesh(G('cloth', () => new THREE.PlaneGeometry(10.2, 2.1, 12, 2)), bannerMat(p.s ?? 'JEZUSROOMSON'));
       cloth.position.y = 3.05;
+      // two one-sided faces: a double-sided cloth showed the text mirrored from behind
+      const back = new THREE.Mesh(cloth.geometry, cloth.material);
+      back.rotation.y = Math.PI;
+      cloth.add(back);
       g.add(cloth);
       T('banner', cloth, 5.2, 0.6, 4.2, 0xff4ad0);
       break;

@@ -13,13 +13,13 @@ import type { Interactable, World, WorldFactory } from '@/game/types';
 import { t } from '@/i18n';
 import { Destruct } from './destruct';
 import { CityFx } from './fx';
-import { carHit, cityGround, cityHit } from './gen';
+import { carHit, cityGround, cityHit, CELL } from './gen';
 import { KitLayer } from './kit';
 import { PLAY, Levels, type AnyLevel } from '../workshop/levels';
 import { ChurchPuzzle } from './laser';
 import { buildCity } from './layout';
-import { CityMissions } from './missions';
-import { CarFx } from './carfx';
+import { CityMissions, boothCells } from './missions';
+import { CarFx, repairAt } from './carfx';
 import { PlaneCtl } from './plane';
 import { Races } from './races';
 import { Shops } from './shops';
@@ -687,8 +687,25 @@ const factory: WorldFactory = (ctx) => {
   const dots: MapDot[] = [];
   const camDir = new THREE.Vector3();
   const tint = (id: string) => { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 80% 62%)`; };
+  // everything a player can go to, for the minimap (static, built once; repair gantries come per cell)
+  const pois: MapDot[] = [];
+  const buildPois = () => {
+    const P = (x: number, z: number, icon: string, color: string, label: string, minor = false) => pois.push({ x, z, icon, color, label, kind: 'poi', minor });
+    for (const sp of shops.spots) P(sp.door.x, sp.door.z, sp.icon, sp.color, t(sp.name));
+    for (const it of world.interactables) {
+      if (it.id === 'arena.go') P(it.at.x, it.at.z, '🎯', '#ff7a5a', t('ar.cityGo'));
+      else if (it.id === 'workshop') P(it.at.x, it.at.z, '⚒', '#7ad0ff', 'workshop');
+    }
+    for (const tr of races.tracks) P(tr.start.x, tr.start.z, tr.kind === 'plane' ? '🛩' : tr.kind === 'web' ? '🕸' : '🏁', '#f1ecf8', t(tr.name));
+    P(17.7, 16, '✝', '#ffd24a', 'church');
+    for (const [cx, cz] of boothCells()) { const x = cx * CELL + 18, z = cz * CELL + 5.45; if (!cityHit(x, z, 0.6)) P(x, z, '🚕', '#ff5a5a', 'booth', true); }
+  };
   const drawMap = (dt: number, px: number, pz: number, target: { x: number; z: number; label: string } | null) => {
     dots.length = 0;
+    if (!pois.length) buildPois();
+    for (const p of pois) dots.push(p);
+    const pcx = Math.round(px / CELL), pcz = Math.round(pz / CELL);
+    for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) if (repairAt(pcx + i, pcz + j)) dots.push({ x: (pcx + i) * CELL + 12, z: (pcz + j) * CELL, icon: '🔩', color: '#5be3a8', label: 'repair', kind: 'poi', minor: true });
     dots.push({ x: 0, z: -4.5, label: t('mm.home'), color: '#5be3a8', kind: 'home' });
     for (const r of net.others('city')) dots.push({ x: r.root.position.x, z: r.root.position.z, label: net.nameOf(r.id), color: tint(r.id), kind: 'player' });
     if (target) dots.push({ x: target.x, z: target.z, label: target.label, color: '#ffd24a', kind: 'target' });
