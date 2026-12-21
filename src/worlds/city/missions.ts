@@ -22,7 +22,7 @@ import { Cycle } from '@/game/cycle';
 import { t } from '@/i18n';
 import { Avatar, type Outfit } from '@/game/Avatar';
 import type { Interactable, WorldContext } from '@/game/types';
-import { CELL, cityHit, closedH } from './gen';
+import { CELL, cityHit, closedH, groundH } from './gen';
 import type { Vehicle } from './vehicles';
 
 type Phase = 'idle' | 'pick' | 'ride' | 'ambush' | 'beaten';
@@ -123,7 +123,7 @@ export class CityMissions {
       const x = cx * CELL + 18, z = cz * CELL + 5.45;
       if (cityHit(x, z, 0.6)) continue;
       const g = new THREE.Group();
-      g.position.set(x, 0, z);
+      g.position.set(x, groundH(x, z), z);
       for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(0.08, 2.3, 0.08, frameM, { parent: g, x: sx * 0.46, y: 1.15, z: sz * 0.42 });
       box(1.0, 0.16, 0.92, frameM, { parent: g, y: 2.36 }, 0.04);
       box(1.0, 0.06, 0.92, darkM, { parent: g, y: 0.03 });
@@ -197,7 +197,7 @@ export class CityMissions {
 
   private nearBooth(): Booth | null {
     const p = this.ctx.player.pos;
-    for (const b of this.booths) if (Math.hypot(b.x - p.x, b.z - p.z) < 1.9 && p.y < 1) { this.focus.set(b.x, 1.4, b.z); return b; }
+    for (const b of this.booths) if (Math.hypot(b.x - p.x, b.z - p.z) < 1.9 && p.y < groundH(b.x, b.z) + 1) { this.focus.set(b.x, groundH(b.x, b.z) + 1.4, b.z); return b; }
     return null;
   }
 
@@ -211,7 +211,7 @@ export class CityMissions {
       // not in an intersection, not near the plaza/church
       const ix = Math.abs(x - Math.round(x / CELL) * CELL), iz = Math.abs(z - Math.round(z / CELL) * CELL);
       if ((ix < 7 && iz < 7) || cityHit(x, z, 1) || Math.hypot(x - 15, z) < 25) continue;
-      return out.set(x, 0, z);
+      return out.set(x, groundH(x, z), z);
     }
     return out.set(cx + dmin, 0, Math.round(cz / CELL) * CELL + 5.6);
   }
@@ -299,7 +299,7 @@ export class CityMissions {
       const x = cx + (Math.random() - 0.5) * 8, z = cz + (Math.random() - 0.5) * 8;
       if (cityHit(x, z, 0.5)) continue;
       const a = new Avatar(npcOutfit(DOG_COLORS[i % 4], 'dog', i));
-      a.root.position.set(x, 0, z);
+      a.root.position.set(x, groundH(x, z), z);
       this.root.add(a.root);
       this.dogs.push({ a, dead: -1, hd: 0, atk: 0, off: Math.random() * Math.PI * 2, spd: 6 + Math.random() * 1.6 + lv * 0.5 });
     }
@@ -410,7 +410,7 @@ export class CityMissions {
         if (cityHit(nx, nz, 0.4)) {
           if (!cityHit(nx, P.z, 0.4)) nz = P.z; else if (!cityHit(P.x, nz, 0.4)) nx = P.x; else { nx = P.x; nz = P.z; }
         }
-        P.set(nx, 0, nz);
+        P.set(nx, groundH(nx, nz), nz);
         a.root.rotation.y = d.hd + Math.PI;
         a.state.speed = v / 2.6;
       }
@@ -501,7 +501,7 @@ export class CityMissions {
       let q = g.dogs[i];
       if (!q) {
         const a = new Avatar(npcOutfit(DOG_COLORS[i % 4], 'dog', i));
-        a.root.position.set(d[i * 2], 0, d[i * 2 + 1]);
+        a.root.position.set(d[i * 2], groundH(d[i * 2], d[i * 2 + 1]), d[i * 2 + 1]);
         this.root.add(a.root);
         q = { a, x: d[i * 2], z: d[i * 2 + 1], tx: d[i * 2], tz: d[i * 2 + 1] };
         g.dogs.push(q);
@@ -531,7 +531,7 @@ export class CityMissions {
       const cat = g.cat;
       if (cat) {
         if (g.ph === 'pick') {
-          cat.root.position.set(g.x, 0, g.z);
+          cat.root.position.set(g.x, groundH(g.x, g.z), g.z);
           const o = this.ctx.net.others('city').find((q) => q.id === id)?.root.position ?? p;
           cat.root.rotation.y = Math.atan2(o.x - g.x, o.z - g.z) + Math.PI;
           if (Math.hypot(o.x - g.x, o.z - g.z) < 30 && !cat.state.emote) cat.act('wave', 2);
@@ -547,14 +547,14 @@ export class CityMissions {
       for (const q of g.dogs) {
         const dx = q.tx - q.x, dz = q.tz - q.z;
         q.x += dx * k; q.z += dz * k;
-        q.a.root.position.set(q.x, 0, q.z);
+        q.a.root.position.set(q.x, groundH(q.x, q.z), q.z);
         if (Math.hypot(dx, dz) > 0.05) q.a.root.rotation.y = Math.atan2(dx, dz);
         q.a.state.speed = Math.min(2, Math.hypot(dx, dz) * 4);
         q.a.update(dt);
       }
       if (riding === id && g.ph !== 'pick') {
         target = { x: g.dx, z: g.dz, label: t(PLACES[g.n] ?? PLACES[0]) };
-        this.ghostDest.position.set(g.dx, 0, g.dz);
+        this.ghostDest.position.set(g.dx, groundH(g.dx, g.dz), g.dz);
         dark = g.ph === 'ambush' || g.ph === 'beaten';
       }
     }

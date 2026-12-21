@@ -4,8 +4,9 @@
  * glass shards from shop windows, chunky debris. Particles fade by shrinking.
  */
 import * as THREE from 'three';
+import { groundH } from './gen';
 
-interface P { life: number; max: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; grow: number; spin: number; a: number; drag: number; g: number; floor: boolean }
+interface P { life: number; max: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; grow: number; spin: number; a: number; drag: number; g: number; floor: boolean; fy: number }
 
 class Pool {
   readonly im: THREE.InstancedMesh;
@@ -22,13 +23,13 @@ class Pool {
     for (let i = 0; i < n; i++) {
       this.im.setMatrixAt(i, zero);
       this.im.setColorAt(i, this.C.setHex(0xffffff));
-      this.ps.push({ life: 0, max: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s: 1, grow: 0, spin: 0, a: 0, drag: 0, g: 0, floor: true });
+      this.ps.push({ life: 0, max: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s: 1, grow: 0, spin: 0, a: 0, drag: 0, g: 0, floor: true, fy: 0 });
     }
   }
   add(x: number, y: number, z: number, vx: number, vy: number, vz: number, o: { life: number; s: number; color: number; grow?: number; drag?: number; g?: number; spin?: number; floor?: boolean }): void {
     const i = this.k++ % this.n;
     const p = this.ps[i];
-    Object.assign(p, { life: o.life, max: o.life, x, y, z, vx, vy, vz, s: o.s, grow: o.grow ?? 0, drag: o.drag ?? 0, g: o.g ?? 0, spin: o.spin ?? 0, a: Math.random() * 6, floor: o.floor ?? true });
+    Object.assign(p, { life: o.life, max: o.life, x, y, z, vx, vy, vz, s: o.s, grow: o.grow ?? 0, drag: o.drag ?? 0, g: o.g ?? 0, spin: o.spin ?? 0, a: Math.random() * 6, floor: o.floor ?? true, fy: (o.floor ?? true) ? groundH(x, z) + 0.03 : 0 });
     this.im.setColorAt(i, this.C.setHex(o.color));
     this.im.instanceColor!.needsUpdate = true;
     this.any = true;
@@ -46,7 +47,7 @@ class Pool {
       const k = Math.exp(-p.drag * dt);
       p.vx *= k; p.vz *= k; p.vy = p.vy * k - p.g * dt;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-      if (p.floor && p.y < 0.03) { p.y = 0.03; p.vy *= -0.3; p.vx *= 0.6; p.vz *= 0.6; p.spin *= 0.5; }
+      if (p.floor && p.y < p.fy) { p.y = p.fy; p.vy *= -0.3; p.vx *= 0.6; p.vz *= 0.6; p.spin *= 0.5; }
       p.a += p.spin * dt;
       const u = p.life / p.max;
       const sc = (p.s + p.grow * (1 - u)) * Math.min(1, u * 3);

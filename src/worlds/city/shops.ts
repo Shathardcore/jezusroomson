@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { box, mat } from '@/engine/build';
 import type { Interactable, WorldContext } from '@/game/types';
 import { t, type Key } from '@/i18n';
-import { CELL, bld, reserveCells, type Bld } from './gen';
+import { CELL, bld, groundH, reserveCells, type Bld } from './gen';
 import { airfield } from './plane';
 
 export type ShopId = 'weapons' | 'cars' | 'pets' | 'clothes';
@@ -57,7 +57,7 @@ function doorOf(b: Bld): { door: THREE.Vector3; n: THREE.Vector3 } {
   ];
   faces.sort((p, q) => p[0] - q[0]);
   const f = faces[0];
-  return { door: new THREE.Vector3(f[1], 0, f[2]), n: new THREE.Vector3(f[3], 0, f[4]) };
+  return { door: new THREE.Vector3(f[1], groundH(f[1] + f[3] * 0.8, f[2] + f[4] * 0.8), f[2]), n: new THREE.Vector3(f[3], 0, f[4]) };
 }
 /** Deterministic: one house per shop round the city (see SPOTS), door on the face nearest a road. */
 export function shopSpots(): ShopSpot[] {
@@ -109,7 +109,7 @@ export class Shops {
       box(1.2, 0.3, 0.05, new THREE.MeshBasicMaterial({ color: 0xffd24a, toneMapped: false }), { parent: g, y: 1.9, z: 0.16, shadow: false });
       box(3.2, 0.12, 1.4, mat(0x3a3440, { roughness: 0.6 }), { parent: g, y: 3.0, z: 0.7 });
       this.interactables.push({
-        id: 'shop.' + s.id, radius: 2.4, at: s.door.clone().addScaledVector(s.n, 0.2).setY(1.3),
+        id: 'shop.' + s.id, radius: 2.4, at: s.door.clone().addScaledVector(s.n, 0.2).setY(s.door.y + 1.3),
         label: () => `${s.icon} ${t('sh.enter', { name: t(s.name) })}`,
         use: () => { ctx.sfx('door'); open(s.id); },
       });
@@ -123,7 +123,7 @@ export class Shops {
         box(1.2, 2.3, 0.12, mat(0x1e2a26, { roughness: 0.5, metalness: 0.4 }), { parent: g, x: ax, y: 1.15, z: 0.06 });
         box(0.9, 0.08, 0.04, new THREE.MeshBasicMaterial({ color: 0x5be3a8, toneMapped: false }), { parent: g, x: ax, y: 2.45, z: 0.14, shadow: false });
         const tg = new THREE.Vector3(s.n.z, 0, -s.n.x);
-        const at = s.door.clone().addScaledVector(tg, ax).addScaledVector(s.n, 0.2).setY(1.3);
+        const at = s.door.clone().addScaledVector(tg, ax).addScaledVector(s.n, 0.2).setY(s.door.y + 1.3);
         this.interactables.push({ id: 'arena.go', radius: 2, at, label: () => `🎯 ${t('ar.cityGo')}`, use: () => { ctx.sfx('door'); ctx.goTo('arena'); } });
       }
     }
@@ -145,7 +145,7 @@ export class Shops {
     for (const s of [-1, 1]) box(0.08, 3.6, 0.06, new THREE.MeshBasicMaterial({ color: 0xb46bff, toneMapped: false }), { parent: g, x: s * 2.2, y: 1.8, z: 0.16, shadow: false });
     box(4.6, 0.08, 0.06, new THREE.MeshBasicMaterial({ color: 0xb46bff, toneMapped: false }), { parent: g, y: 3.55, z: 0.16, shadow: false });
     this.interactables.push({
-      id: 'workshop', radius: 3, at: w.door.clone().addScaledVector(w.n, 0.2).setY(1.4),
+      id: 'workshop', radius: 3, at: w.door.clone().addScaledVector(w.n, 0.2).setY(w.door.y + 1.4),
       label: () => t('ws.enter'),
       use: () => { ctx.sfx('door'); ctx.goTo('workshop'); },
     });

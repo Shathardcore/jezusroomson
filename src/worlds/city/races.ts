@@ -10,7 +10,7 @@ import { box, cyl, label, mat } from '@/engine/build';
 import { Save } from '@/engine/Save';
 import type { Interactable, WorldContext } from '@/game/types';
 import { t, type Key } from '@/i18n';
-import { bld, CELL, clearRoof, kitTop, reserveRoute, solidsAround } from './gen';
+import { bld, CELL, clearRoof, groundH, kitTop, reserveRoute, solidsAround } from './gen';
 import type { PlaneCtl } from './plane';
 import type { Fleet } from './traffic';
 import type { Vehicle } from './vehicles';
@@ -42,7 +42,7 @@ function boneRoof(): THREE.Vector3 {
     const b = bld(cx, cz);
     if (!b || b.h < 15 || b.h > 34) continue;
     const d = Math.hypot(b.x0 + b.w / 2 - 3, b.z0 + b.d / 2 - 30);
-    if (d < bs) { bs = d; best = { x: b.x0 + b.w / 2, z: b.z0 + b.d / 2, h: b.h }; }
+    if (d < bs) { bs = d; best = { x: b.x0 + b.w / 2, z: b.z0 + b.d / 2, h: b.y + b.h }; }
   }
   return best ? V(best.x, best.h, best.z) : V(45, 20, 45);
 }
@@ -58,12 +58,15 @@ function clearRing(p: THREE.Vector3, r: number): THREE.Vector3 {
 
 export function makeTracks(pad: THREE.Vector3, padYaw: number): Track[] {
   const bone = boneRoof();
+  /** street level under a point (car checkpoints) / the same height above the local ground (rings) */
+  const onGround = (p: THREE.Vector3) => { p.y = groundH(p.x, p.z); return p; };
+  const lift = (p: THREE.Vector3) => { p.y += groundH(p.x, p.z); return p; };
   const air = [V(0, 24, -30), V(0, 14, -90), V(60, 32, -90), V(90, 44, -30), V(60, 14, 30), V(17, 30, 16), V(-30, 16, 30), V(-60, 34, -30), V(-30, 14, -60), V(pad.x, pad.y + 14, pad.z)];
   return [
-    { id: 'kv', kind: 'car', name: 'rc.kv', start: KV[KV.length - 1].clone(), startH: Math.PI, medals: [24, 29, 36], pts: KV.map((p) => p.clone()) },
-    { id: 'big', kind: 'car', name: 'rc.big', start: BIG[BIG.length - 1].clone(), startH: 0, medals: [50, 58, 70], pts: BIG.map((p) => p.clone()) },
-    { id: 'air', kind: 'plane', name: 'rc.air', start: pad.clone(), startH: padYaw, medals: [42, 50, 62], pts: air.map((p) => clearRing(p, 5.5)) },
-    { id: 'web', kind: 'web', name: 'rc.web', start: bone, startH: 0, medals: [80, 95, 110], pts: [V(0, 14, 45), V(0, 18, 75), V(0, 15, 105), V(15, 17, 120), V(38, 16, 120), V(60, 15, 112), V(60, 18, 85), V(60, 14, 60), V(42, 16, 60), V(30, 15, 40)].map((p) => clearRing(p, 3)) },
+    { id: 'kv', kind: 'car', name: 'rc.kv', start: onGround(KV[KV.length - 1].clone()), startH: Math.PI, medals: [24, 29, 36], pts: KV.map((p) => onGround(p.clone())) },
+    { id: 'big', kind: 'car', name: 'rc.big', start: onGround(BIG[BIG.length - 1].clone()), startH: 0, medals: [50, 58, 70], pts: BIG.map((p) => onGround(p.clone())) },
+    { id: 'air', kind: 'plane', name: 'rc.air', start: pad.clone(), startH: padYaw, medals: [42, 50, 62], pts: air.map((p, i) => clearRing(i === air.length - 1 ? p : lift(p), 5.5)) },
+    { id: 'web', kind: 'web', name: 'rc.web', start: bone, startH: 0, medals: [80, 95, 110], pts: [V(0, 14, 45), V(0, 18, 75), V(0, 15, 105), V(15, 17, 120), V(38, 16, 120), V(60, 15, 112), V(60, 18, 85), V(60, 14, 60), V(42, 16, 60), V(30, 15, 40)].map((p) => clearRing(lift(p), 3)) },
   ];
 }
 
@@ -185,9 +188,9 @@ export class Races {
     const id = 'lvl:' + lv.id;
     if (lv.kind === 'track') {
       const D = lv.data as TrackData;
-      const start = V(D.start.x, 0, D.start.z);
+      const start = V(D.start.x, groundH(D.start.x, D.start.z), D.start.z);
       // a checkpoint on a bridge deck hangs its gate up there
-      const pts = D.cps.map((c) => V(c.x, kitTop(c.x, c.z, 99, 999), c.z));
+      const pts = D.cps.map((c) => V(c.x, Math.max(groundH(c.x, c.z), kitTop(c.x, c.z, 99, 999)), c.z));
       let len = 0;
       [start, ...pts].forEach((p, i, a) => { if (i) len += p.distanceTo(a[i - 1]); });
       const g = len / 23 + 2;

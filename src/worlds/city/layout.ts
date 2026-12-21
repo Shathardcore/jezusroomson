@@ -9,7 +9,7 @@ import { box, canvasTex, cyl, mat, rng } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
 import { buildChurch } from './church';
 import { facadeMaterial, STYLES } from './facades';
-import { CELL, bld, cityGround, cityHitY, closedH, closedV, roofBits, zone } from './gen';
+import { CELL, bld, cityGround, cityHitY, closedH, closedV, groundH, roofBits, streetH, zone } from './gen';
 import { shopSpots } from './shops';
 
 const R = 4; // cells streamed around the player in each direction
@@ -91,7 +91,7 @@ function worldUV(m: THREE.MeshStandardMaterial, k: number) {
 
 export type BrkType = 't' | 'l' | 'u' | 'n' | 'h' | 'b' | 'f';
 /** A breakable prop: tree, lamp post, bush, bench, hydrant, bin. `parts` are its instances. */
-export interface Brk { key: string; type: BrkType; x: number; z: number; s: number; dir: number; color?: number; parts: [THREE.InstancedMesh, number][] }
+export interface Brk { key: string; type: BrkType; x: number; z: number; /** ground under it */ y: number; s: number; dir: number; color?: number; parts: [THREE.InstancedMesh, number][] }
 const BINC = [0x3a6a4a, 0x2a4a7a, 0x5a5a62];
 const LEAF = [0x4f9a3a, 0x3f8a44, 0x6aaa3a, 0x2f7a4a, 0x8ab040, 0xc87a2a];
 const FLW = [0xff5a7a, 0xffd23a, 0xffffff, 0xb05aff, 0xff8a3a];
@@ -150,14 +150,43 @@ export function buildCity() {
   const hyd = IM(new THREE.CylinderGeometry(0.16, 0.2, 0.84, 10), M(0xc8302a, { roughness: 0.5, metalness: 0.3 }), 300, true);
   const hydCap = IM(new THREE.SphereGeometry(0.17, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), M(0xd8d0c0, { roughness: 0.4, metalness: 0.5 }), 300);
   const bin = IM(new THREE.CylinderGeometry(0.3, 0.26, 0.9, 12), M(0xffffff, { roughness: 0.6, metalness: 0.3 }), 300, true, true);
-  const ALL = [hyd, hydCap, bin, lawn, curb, pave, trunk, leafA, leafB, cone1, cone2, bush, pole, arm, lamp, benchS, benchL, pond, rim, fount, jet, flower, para, ac, acFan, tank, leg, tankBase, antBase, tankR, ant, antL, ...BM];
+  const plinth = IM(BG, M(0x8a847a, { roughness: 0.95 }), 60, true);
+  const ALL = [plinth, hyd, hydCap, bin, lawn, curb, pave, trunk, leafA, leafB, cone1, cone2, bush, pole, arm, lamp, benchS, benchL, pond, rim, fount, jet, flower, para, ac, acFan, tank, leg, tankBase, antBase, tankR, ant, antL, ...BM];
 
+  // ground: one height-mapped sheet over 16×16 cells, rebuilt around the player (streets climb between
+  // crossings, blocks are flat terraces with a grassy bank down/up to the sidewalk; gen.ts groundH)
   const groundTex = groundTexture();
-  groundTex.repeat.set(16, 16);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(CELL * 16, CELL * 16), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.7, metalness: 0.05 }));
-  ground.rotation.x = -Math.PI / 2;
+  const GN = 16, SAMP = [0, 2.5, 5, 5.6, 6.35, 7.1, 7.85, 8.6, 12, 15, 18, 21.4, 22.15, 22.9, 23.65, 24.4, 25, 27.5];
+  const NV = GN * SAMP.length + 1;
+  const gGeo = new THREE.BufferGeometry();
+  const gPos = new Float32Array(NV * NV * 3), gUV = new Float32Array(NV * NV * 2), gCol = new Float32Array(NV * NV * 3);
+  {
+    const idx: number[] = [];
+    for (let j = 0; j < NV - 1; j++) for (let i = 0; i < NV - 1; i++) { const a = j * NV + i; idx.push(a, a + NV, a + 1, a + 1, a + NV, a + NV + 1); }
+    gGeo.setIndex(idx);
+  }
+  gGeo.setAttribute('position', new THREE.BufferAttribute(gPos, 3));
+  gGeo.setAttribute('uv', new THREE.BufferAttribute(gUV, 2));
+  gGeo.setAttribute('color', new THREE.BufferAttribute(gCol, 3));
+  const ground = new THREE.Mesh(gGeo, new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.7, metalness: 0.05, vertexColors: true }));
   ground.receiveShadow = true;
+  ground.frustumCulled = false;
   root.add(ground);
+  const at1 = (k: number, c0: number) => c0 * CELL + Math.floor(k / SAMP.length) * CELL + (k === NV - 1 ? 0 : SAMP[k % SAMP.length]);
+  const buildGround = (cx0: number, cz0: number) => {
+    const c0x = cx0 - GN / 2, c0z = cz0 - GN / 2;
+    for (let j = 0; j < NV; j++) for (let i = 0; i < NV; i++) {
+      const x = at1(i, c0x), z = at1(j, c0z), k = j * NV + i;
+      const y = groundH(x, z);
+      gPos[k * 3] = x; gPos[k * 3 + 1] = y; gPos[k * 3 + 2] = z;
+      gUV[k * 2] = x / CELL; gUV[k * 2 + 1] = -z / CELL;
+      // the bank between the sidewalk and a higher / lower terrace is grass
+      const bank = Math.min(1, Math.abs(y - streetH(x, z)) * 2.5);
+      gCol[k * 3] = 1 - bank * 0.58; gCol[k * 3 + 1] = 1 - bank * 0.3; gCol[k * 3 + 2] = 1 - bank * 0.66;
+    }
+    gGeo.attributes.position.needsUpdate = true; gGeo.attributes.uv.needsUpdate = true; gGeo.attributes.color.needsUpdate = true;
+    gGeo.computeVertexNormals();
+  };
 
   const church = buildChurch();
   root.add(church.group);
@@ -194,10 +223,13 @@ export function buildCity() {
 
   const O = new THREE.Object3D();
   const C = new THREE.Color();
+  /** Height every placed instance stands on (ground under it; houses and roofs use their terrace). */
+  let lift: (x: number, z: number) => number = groundH;
+  let pitch = 0;
   const put = (m: THREE.InstancedMesh, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry = 0, colr?: number): number => {
     if (m.count >= m.instanceMatrix.count) return -1;
-    O.position.set(x, y, z);
-    O.rotation.set(0, ry, 0);
+    O.position.set(x, y + lift(x, z), z);
+    O.rotation.set(pitch, ry, 0, 'YXZ');
     O.scale.set(sx, sy, sz);
     O.updateMatrix();
     m.setMatrixAt(m.count, O.matrix);
@@ -215,7 +247,7 @@ export function buildCity() {
     const key = `${type}${Math.round(x * 10)},${Math.round(z * 10)}`;
     skip = broken.has(key) || doors.some((d) => Math.hypot(d.x - x, d.z - z) < 3.6);
     if (skip) return null;
-    const b: Brk = { key, type, x, z, s, dir, parts: [] };
+    const b: Brk = { key, type, x, z, y: groundH(x, z), s, dir, parts: [] };
     breakables.push(b);
     return b;
   };
@@ -240,6 +272,12 @@ export function buildCity() {
     if (b) b.color = lc;
   };
   const lawnR = (x0: number, z0: number, x1: number, z1: number) => {
+    // a flat lawn must not hang over a sloping bank: clip it to the terrace if its corners disagree
+    const ys = [groundH(x0, z0), groundH(x1, z0), groundH(x0, z1), groundH(x1, z1)];
+    if (Math.max(...ys) - Math.min(...ys) > 0.12) {
+      const ox = Math.floor((x0 + x1) / 2 / CELL) * CELL, oz = Math.floor((z0 + z1) / 2 / CELL) * CELL;
+      x0 = Math.max(x0, ox + 8.9); z0 = Math.max(z0, oz + 8.9); x1 = Math.min(x1, ox + 21.1); z1 = Math.min(z1, oz + 21.1);
+    }
     if (x1 - x0 < 0.8 || z1 - z0 < 0.8) return;
     put(lawn, (x0 + x1) / 2, 0.025, (z0 + z1) / 2, x1 - x0, 1, z1 - z0);
     put(curb, (x0 + x1) / 2, 0.05, z0, x1 - x0 + 0.2, 0.1, 0.18);
@@ -256,7 +294,7 @@ export function buildCity() {
     sun.target.position.set(x, 0, z);
     if (!force && cx0 === lcx && cz0 === lcz) return;
     lcx = cx0; lcz = cz0;
-    ground.position.set(cx0 * CELL, 0, cz0 * CELL);
+    buildGround(cx0, cz0);
     for (const m of ALL) m.count = 0;
     breakables.length = 0;
     for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) {
@@ -286,13 +324,22 @@ export function buildCity() {
       for (const east of [true, false]) {
         if (!(east ? closedV(cx + 1, cz) : closedH(cx, cz + 1))) continue;
         const X = east ? ox + CELL : ox + 15, Z = east ? oz + 15 : oz + CELL;
-        const [hw, hd] = east ? [5.05, 10.2] : [10.2, 5.05];
-        put(pave, X, 0.008, Z, hw * 2, 1, hd * 2);
-        const [lw, ld] = east ? [2.4, 7.2] : [7.2, 2.4];
+        // the old road may climb: paving and the lawn bed are laid in short tilted strips along it
+        const ux = east ? 0 : 1, uz = east ? 1 : 0, ry = east ? 0 : Math.PI / 2;
+        const strip = (m: THREE.InstancedMesh, y: number, len: number, wide: number, thick: number, n: number) => {
+          const sl = (len * 2) / n;
+          for (let q = 0; q < n; q++) {
+            const a = -len + sl * q, cxp = X + ux * (a + sl / 2), czp = Z + uz * (a + sl / 2);
+            const h0 = groundH(X + ux * a, Z + uz * a), h1 = groundH(X + ux * (a + sl), Z + uz * (a + sl));
+            pitch = -Math.atan2(h1 - h0, sl);
+            put(m, cxp, y, czp, wide * 2, thick, sl + 0.02, ry);
+          }
+          pitch = 0;
+        };
+        strip(pave, 0.008, 10.2, 5.05, 1, 6);
         // a raised lawn bed in the middle (kerb 15 cm, so it never fights with the paving)
-        put(lawn, X, 0.13, Z, lw * 2, 1, ld * 2);
-        put(curb, X, 0.07, Z - ld, lw * 2 + 0.2, 0.14, 0.2); put(curb, X, 0.07, Z + ld, lw * 2 + 0.2, 0.14, 0.2);
-        put(curb, X - lw, 0.07, Z, 0.2, 0.14, ld * 2); put(curb, X + lw, 0.07, Z, 0.2, 0.14, ld * 2);
+        strip(lawn, 0.13, 7.2, 2.4, 1, 5);
+        strip(curb, 0.06, 7.2, 2.5, 0.12, 5);
         for (const k of [-1, 1]) {
           const tx = east ? X : X + k * 5, tz = east ? Z + k * 5 : Z;
           tree(tx, tz, hs(cx * 3 + (east ? 1 : 2), cz, 90 + k), k + 2);
@@ -307,7 +354,10 @@ export function buildCity() {
       if (b) {
         const st = b.c % STYLES, hh = hs(cx, cz, 3);
         C.setHSL([0.03, 0.58, 0.1, 0.45, 0.62][st] + (hh - 0.5) * 0.06, st === 1 || st === 4 ? 0.15 : 0.25 + hh * 0.2, 0.6 + hh * 0.16);
+        lift = () => b.y;
         put(BM[st], b.x0 + b.w / 2, b.h / 2, b.z0 + b.d / 2, b.w, b.h, b.d, 0, C.getHex());
+        // a plinth under the house where the bank drops below its terrace
+        put(plinth, b.x0 + b.w / 2, -2, b.z0 + b.d / 2, b.w + 0.04, 4, b.d + 0.04);
         const x0 = b.x0, z0 = b.z0, x1 = b.x0 + b.w, z1 = b.z0 + b.d, y = b.h;
         put(para, (x0 + x1) / 2, y + 0.25, z0 + 0.12, b.w, 0.5, 0.24);
         put(para, (x0 + x1) / 2, y + 0.25, z1 - 0.12, b.w, 0.5, 0.24);
@@ -323,6 +373,7 @@ export function buildCity() {
           put(tank, tx, y + 1.78, tz, 1, 1, 1); put(tankR, tx, y + 2.88, tz, 1, 1, 1);
         }
         if (rb.ant) { const [nx, nz] = rb.ant; put(antBase, nx, y + 0.15, nz, 1, 1, 1); put(ant, nx, y + 3, nz, 1, 1, 1); put(antL, nx, y + 6.1, nz, 1, 1, 1); }
+        lift = groundH;
         // lawns around the house, hedges in front, trees on wide sides
         const L0 = 5.6 + ox, L1 = 24.4 + ox, M0 = 5.6 + oz, M1 = 24.4 + oz, g = 0.7;
         lawnR(L0 + 0.3, M0 + 0.3, x0 - g, M1 - 0.3);

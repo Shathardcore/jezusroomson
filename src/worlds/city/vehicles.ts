@@ -631,6 +631,17 @@ export class Vehicle {
   }
 
   /** Update the mesh (also used by AI traffic that moves the car itself). */
+  /** Kinematic cars (AI traffic, mirrored cars): sit on the street and pitch with its slope. */
+  hug(dt: number): void {
+    const gf = Vehicle.ground;
+    if (!gf) return;
+    const g = gf(this.x, this.z, this.y + 0.5);
+    this.y = dt > 0 && Math.abs(g - this.y) < 2 ? this.y + (g - this.y) * Math.min(1, dt * 20) : g;
+    this.air = false; this.vy = 0;
+    const s = Math.sin(this.heading), c = Math.cos(this.heading), hl = this.def.len * 0.4;
+    const want = Math.atan2(gf(this.x - s * hl, this.z - c * hl, this.y + 0.6) - gf(this.x + s * hl, this.z + c * hl, this.y + 0.6), hl * 2);
+    this.slope = dt > 0 ? this.slope + (want - this.slope) * Math.min(1, dt * 12) : want;
+  }
   place(dt: number, braking: boolean): void {
     const m = this.mesh;
     m.root.position.set(this.x, this.y, this.z);

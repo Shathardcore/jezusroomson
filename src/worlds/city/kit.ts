@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { canvasTex, mat, rng, woodPlanks } from '@/engine/build';
-import { CELL, dirtLocalH, hillsOf, rampAxis, kitAdd, kitRemove, LAKE_R, lakeH, setZoneParts, terrainH, zone, type KPart } from './gen';
+import { CELL, cellBase, dirtLocalH, groundH, hillsOf, rampAxis, kitAdd, kitRemove, LAKE_R, lakeH, setZoneParts, terrainH, zone, type KPart } from './gen';
 import type { CityFx } from './fx';
 import type { Vehicle } from './vehicles';
 
@@ -441,11 +441,13 @@ export function zonePieces(cx: number, cz: number): Piece[] {
   return out;
 }
 /** Zone pieces stand on the terrain (a ramp on a dirt hill): their colliders are lifted like their meshes (KitLayer.placed). */
-const baseOf = (p: Piece) => (p.t === 'overpass' || p.t === 'banner' ? 0 : Math.max(0, terrainH(p.x, p.z) - 0.15));
-setZoneParts((cx, cz) => zonePieces(cx, cz).flatMap((p) => {
+const baseOf = (p: Piece) => (p.t === 'overpass' || p.t === 'banner' ? groundH(p.x, p.z) : Math.max(groundH(p.x, p.z), terrainH(p.x, p.z) - 0.15));
+/** Colliders of a piece standing on the ground under its middle (streets climb, yards have hills). */
+const liftedParts = (p: Piece): KPart[] => {
   const b = baseOf(p);
-  return pieceParts(p).map((q) => (b > 0 ? { ...q, y0: q.y0 > 0 ? q.y0 + b : 0, h0: q.h0 + b, h1: q.h1 + b } : q));
-}));
+  return pieceParts(p).map((q) => ({ ...q, y0: q.y0 > 0 ? q.y0 + b : b - 3, h0: q.h0 + b, h1: q.h1 + b }));
+};
+setZoneParts((cx, cz) => zonePieces(cx, cz).flatMap(liftedParts));
 
 // ---------------- zone ground meshes ----------------
 const dirtGeo = new Map<string, THREE.BufferGeometry>();
@@ -559,7 +561,7 @@ export class KitLayer {
       if (this.cells.has(k)) continue;
       const g = new THREE.Group(), trig: Trig[] = [];
       const zg = new THREE.Group();
-      zg.position.set(cx * CELL, 0, cz * CELL);
+      zg.position.set(cx * CELL, cellBase(cx, cz), cz * CELL);
       zoneGround(cx, cz, zg);
       if (zg.children.length) g.add(zg);
       for (const p of zonePieces(cx, cz)) g.add(this.placed(p, trig));
@@ -581,10 +583,10 @@ export class KitLayer {
   addLayout(tag: string, pieces: Piece[]): void {
     this.removeLayout(tag);
     const g = new THREE.Group(), trig: Trig[] = [];
-    for (const p of pieces) g.add(pieceMesh(p, trig));
+    for (const p of pieces) g.add(this.placed(p, trig));
     this.root.add(g);
     this.temp.set(tag, { g, trig });
-    kitAdd(pieces.flatMap(pieceParts), tag);
+    kitAdd(pieces.flatMap(liftedParts), tag);
     this.hits.set(tag, 0);
   }
   removeLayout(tag: string): void {

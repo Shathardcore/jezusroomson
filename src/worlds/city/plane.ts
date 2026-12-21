@@ -10,7 +10,7 @@ import { box, cyl, mat } from '@/engine/build';
 import type { Interactable, WorldContext } from '@/game/types';
 import { t } from '@/i18n';
 import type { CityFx } from './fx';
-import { bld, cityGround, cityHitY, clearRoof, type Bld } from './gen';
+import { bld, groundH, cityGround, cityHitY, clearRoof, type Bld } from './gen';
 import type { WebSwing } from './web';
 
 export const PLANE_SEATS = [new THREE.Vector3(0, 0.55, 0.15), new THREE.Vector3(0, 0.6, 1.15)];
@@ -62,7 +62,9 @@ export function airfield(): { b: Bld; pad: THREE.Vector3; door: THREE.Vector3; d
     if (d < bs) { bs = d; best = b; }
   }
   airB = best;
-  const b = best ?? { x0: 36, z0: 36, w: 14, d: 14, h: 20, c: 0 };
+  const b0 = best ?? { x0: 36, z0: 36, w: 14, d: 14, h: 20, c: 0, y: 0 };
+  // b.h here = the roof's height above 0 (the house stands on its block's terrace)
+  const b: Bld = { ...b0, h: b0.y + b0.h };
   const pad = new THREE.Vector3(b.x0 + b.w / 2, b.h, b.z0 + b.d / 2);
   // the lift door on the face closest to a road
   const cx = b.x0 + b.w / 2, cz = b.z0 + b.d / 2;
@@ -70,7 +72,8 @@ export function airfield(): { b: Bld; pad: THREE.Vector3; door: THREE.Vector3; d
   const faces: [number, number, number, number, number][] = [[b.x0, cz, -1, 0, b.x0 - ox], [b.x0 + b.w, cz, 1, 0, ox + 30 - b.x0 - b.w], [cx, b.z0, 0, -1, b.z0 - oz], [cx, b.z0 + b.d, 0, 1, oz + 30 - b.z0 - b.d]];
   faces.sort((a, c) => a[4] - c[4]);
   const f = faces[0];
-  return { b, pad, door: new THREE.Vector3(f[0] + f[2] * 0.6, 0, f[1] + f[3] * 0.6), doorN: new THREE.Vector3(f[2], 0, f[3]) };
+  const dx = f[0] + f[2] * 0.6, dz = f[1] + f[3] * 0.6;
+  return { b, pad, door: new THREE.Vector3(dx, groundH(dx + f[2] * 0.6, dz + f[3] * 0.6), dz), doorN: new THREE.Vector3(f[2], 0, f[3]) };
 }
 
 { const a = airfield().b; clearRoof(Math.floor(a.x0 / 30), Math.floor(a.z0 / 30)); }
@@ -129,7 +132,7 @@ export class PlaneCtl {
     box(1.6, 2.4, 0.12, mat(0x8a929c, { metalness: 0.8, roughness: 0.3 }), { parent: door, y: 1.2, z: -0.5 });
     box(1.9, 0.3, 0.14, new THREE.MeshBasicMaterial({ color: 0x7affd0, toneMapped: false }), { parent: door, y: 2.6, z: -0.48 });
     this.interactables = [
-      { id: 'lift', radius: 2.2, noAim: true, at: F.door.clone().setY(1.2), label: 'ap.up', enabled: () => !this.active && ctx.player.pos.y < 1, use: () => this.lift(true) },
+      { id: 'lift', radius: 2.2, noAim: true, at: F.door.clone().setY(F.door.y + 1.2), label: 'ap.up', enabled: () => !this.active && ctx.player.pos.y < F.door.y + 1, use: () => this.lift(true) },
       { id: 'liftDown', radius: 2.5, noAim: true, at: new THREE.Vector3(F.pad.x + 4, F.b.h + 1, F.pad.z + 4), label: 'ap.down', enabled: () => !this.active && Math.abs(ctx.player.pos.y - F.b.h) < 1 && Math.hypot(ctx.player.pos.x - F.pad.x - 4, ctx.player.pos.z - F.pad.z - 4) < 2.5, use: () => this.lift(false) },
       { id: 'plane', radius: 3.4, noAim: true, at: this.pos, label: () => (this.active ? t('ap.exit') : t('ap.board')), enabled: () => this.active ? this.onGround && this.spd < 3 && !this.blockExit() : this.respawnT <= 0 && !this.pilotless && Math.abs(ctx.player.pos.y - this.pos.y) < 2.5, use: () => (this.active ? this.exit() : this.board()) },
     ];

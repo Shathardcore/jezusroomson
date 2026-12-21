@@ -8,7 +8,7 @@ import { box, canvasTex, mat } from '@/engine/build';
 import { t } from '@/i18n';
 import type { WorldContext } from '@/game/types';
 import type { CityFx } from './fx';
-import { CELL, closedH } from './gen';
+import { CELL, closedH, groundH } from './gen';
 import type { Vehicle } from './vehicles';
 
 const MARKS = 700;
@@ -140,7 +140,7 @@ export class CarFx {
       const g = this.pool.pop() ?? this.station();
       const [cx, cz] = k.split(',').map(Number);
       const [x, z] = stationPos(cx, cz);
-      g.position.set(x, 0, z);
+      g.position.set(x, groundH(x, z), z);
       g.visible = true;
       this.stations.set(k, g);
     }
@@ -154,7 +154,7 @@ export class CarFx {
       if (!repairAt(cx0 + i, cz0 + j)) continue;
       const [sx, sz] = stationPos(cx0 + i, cz0 + j);
       const d = Math.hypot(sx - x, sz - z);
-      if (d < bd) { bd = d; best = new THREE.Vector3(sx, 0, sz); }
+      if (d < bd) { bd = d; best = new THREE.Vector3(sx, groundH(sx, sz), sz); }
     }
     return best;
   }
@@ -166,8 +166,8 @@ export class CarFx {
     const d = l.distanceTo(p);
     if (d < 0.05 || d > 3) return;
     const O = this.O;
-    O.position.set((l.x + p.x) / 2, 0.025, (l.z + p.z) / 2);
-    O.rotation.set(0, Math.atan2(p.x - l.x, p.z - l.z), 0);
+    O.position.set((l.x + p.x) / 2, (l.y + p.y) / 2 + 0.025, (l.z + p.z) / 2);
+    O.rotation.set(-Math.atan2(p.y - l.y, Math.hypot(p.x - l.x, p.z - l.z)), Math.atan2(p.x - l.x, p.z - l.z), 0, 'YXZ');
     O.scale.set(0.24, 1, d + 0.04);
     O.updateMatrix();
     this.marks.setMatrixAt(this.mi, O.matrix);
@@ -205,8 +205,9 @@ export class CarFx {
     for (const [i, sx] of [[0, -1], [1, 1]] as const) {
       if (!sliding) { this.last[i] = null; continue; }
       const p = new THREE.Vector3(car.x + sx * hw * c + rz * s, 0, car.z - sx * hw * s + rz * c);
+      p.y = groundH(p.x, p.z);
       this.mark(i, p);
-      if (this.smokeT <= 0) this.fx.puff(p.x, 0.25, p.z, 0.05, 0.7 + Math.min(1, car.slip * 0.08));
+      if (this.smokeT <= 0) this.fx.puff(p.x, p.y + 0.25, p.z, 0.05, 0.7 + Math.min(1, car.slip * 0.08));
     }
     if (this.smokeT <= 0) this.smokeT = 0.07;
     // nitro flames on the exhausts
@@ -215,7 +216,7 @@ export class CarFx {
     this.flames.visible = nitroOn;
     if (nitroOn) {
       for (const g of this.flames.children) g.scale.set(1, 1, 0.8 + Math.random() * 0.8);
-      if (Math.random() < 0.5) this.fx.spark(car.x + Math.sin(car.heading) * car.def.len * 0.55, 0.4, car.z + Math.cos(car.heading) * car.def.len * 0.55, 1, 2);
+      if (Math.random() < 0.5) this.fx.spark(car.x + Math.sin(car.heading) * car.def.len * 0.55, car.y + 0.4, car.z + Math.cos(car.heading) * car.def.len * 0.55, 1, 2);
       this.flameM.opacity = 0.6 + Math.random() * 0.35;
     }
     this.hpBar.style.width = `${Math.max(0, car.hp / car.def.hp) * 100}%`;

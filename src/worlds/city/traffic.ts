@@ -85,6 +85,7 @@ export class Fleet {
     const v = new Vehicle(kind, color, buildVehicle(kind, color, rim));
     v.rim = rim;
     v.x = x; v.z = z; v.heading = h;
+    v.hug(0);
     v.place(0, false);
     this.root.add(v.mesh.root);
     const c: Car = { v, role, laneH: h, cruise: 0, cur: 0, stopT: 0, driver: role === 'ai', burn: 0, age: 0, smokeT: 0, nid: 0 };
@@ -194,6 +195,7 @@ export class Fleet {
       v.heading += dh * k;
       v.vx = q.vx; v.vz = q.vz;
       v.steer = THREE.MathUtils.clamp(dh * 3, -0.5, 0.5);
+      v.hug(dt);
       v.place(dt, q.brake);
       this.burnStep(c, dt);
     }
@@ -262,6 +264,7 @@ export class Fleet {
     v.heading += dh * Math.min(1, dt * 5);
     v.yawV = 0;
     v.steer = THREE.MathUtils.clamp(dh, -0.5, 0.5);
+    v.hug(dt);
     v.place(dt, c.cur < c.cruise * 0.5);
   }
 

@@ -13,7 +13,7 @@ import type { Interactable, World, WorldFactory } from '@/game/types';
 import { t } from '@/i18n';
 import { Destruct } from './destruct';
 import { CityFx } from './fx';
-import { carHit, cityGround, cityHit, cityHitY, CELL, inLake } from './gen';
+import { carHit, cityGround, cityHit, cityHitY, CELL, groundH, inLake } from './gen';
 import { KitLayer } from './kit';
 import { PLAY, Levels, type AnyLevel } from '../workshop/levels';
 import { ChurchPuzzle } from './laser';
@@ -109,7 +109,7 @@ const factory: WorldFactory = (ctx) => {
   const knockV = new THREE.Vector3();
 
   const tapeAt = new THREE.Vector3();
-  const tape = tapeSpot(ctx, 'city', C.root, new THREE.Vector3(-60, 1.1, -120), { scale: 3, beam: true, from: () => (drive ? tapeAt.set(drive.v.x, 1, drive.v.z) : tapeAt.set(player.pos.x, player.pos.y + 0.9, player.pos.z)) });
+  const tape = tapeSpot(ctx, 'city', C.root, new THREE.Vector3(-60, 1.1 + groundH(-60, -120), -120), { scale: 3, beam: true, from: () => (drive ? tapeAt.set(drive.v.x, 1, drive.v.z) : tapeAt.set(player.pos.x, player.pos.y + 0.9, player.pos.z)) });
   // a glitching sidewalk tile: step on it and you fall into the backrooms (classic secret)
   const glitch = (() => {
     let gx = 9, gz = 8;
@@ -222,7 +222,7 @@ const factory: WorldFactory = (ctx) => {
       if (Math.abs(b.x - x) > 3 || Math.abs(b.z - z) > 3 || C.broken.has(b.key)) continue;
       const [pr, top] = PROP[b.type];
       const rr = pr * (b.type === 'f' ? b.s : 1) + r;
-      if ((b.x - x) ** 2 + (b.z - z) ** 2 < rr * rr) fn(b.type === 'f' ? top * Math.min(1.4, b.s) : top);
+      if ((b.x - x) ** 2 + (b.z - z) ** 2 < rr * rr) fn(b.y + (b.type === 'f' ? top * Math.min(1.4, b.s) : top));
     }
     for (const c of fleet.cars) {
       const v = c.v;
@@ -230,7 +230,7 @@ const factory: WorldFactory = (ctx) => {
       if (Math.abs(dx) > 6 || Math.abs(dz) > 6 || c === drive || Math.abs(v.speed) > 1.5) continue;
       const sn = Math.sin(v.heading), cs = Math.cos(v.heading);
       const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
-      if (Math.abs(lx) < v.def.wid / 2 + r && Math.abs(lz) < v.def.len / 2 + r) fn(v.wrecked ? 1.1 : ROOF[v.kind]);
+      if (Math.abs(lx) < v.def.wid / 2 + r && Math.abs(lz) < v.def.len / 2 + r) fn(v.y + (v.wrecked ? 1.1 : ROOF[v.kind]));
     }
   };
   const punchDir = new THREE.Vector3();
@@ -428,7 +428,6 @@ const factory: WorldFactory = (ctx) => {
       if (!C.col.blocked(nx, nz, p.y)) { p.x = nx; p.z = nz; } else knockV.set(0, 0, 0);
       knockV.multiplyScalar(Math.exp(-dt * (player.onGround ? 6 : 0.8)));
     }
-    if (p.y > 3.2) return;
     const solid = (x: number, z: number, h: number, len: number, wid: number, vx: number, vz: number, top: number) => {
       if (p.y > top - 0.45) return; // standing on its roof (or jumping over it)
       const s = Math.sin(h), c = Math.cos(h);
@@ -441,8 +440,8 @@ const factory: WorldFactory = (ctx) => {
       if (ox < oz) { const k = Math.sign(lx) * ox; p.x += c * k; p.z -= s * k; }
       else { const k = Math.sign(lz) * oz; p.x += s * k; p.z += c * k; }
     };
-    for (const c of fleet.cars) if (Math.abs(c.v.x - p.x) < 6 && Math.abs(c.v.z - p.z) < 6) solid(c.v.x, c.v.z, c.v.heading, c.v.def.len, c.v.def.wid, c.v.vx, c.v.vz, c.v.wrecked ? 1.1 : ROOF[c.v.kind]);
-    for (const q of proxies) if (Math.abs(q.x - p.x) < 6 && Math.abs(q.z - p.z) < 6) solid(q.x, q.z, q.h, VDEFS[q.kind].len, VDEFS[q.kind].wid, q.vx, q.vz, ROOF[q.kind]);
+    for (const c of fleet.cars) if (Math.abs(c.v.x - p.x) < 6 && Math.abs(c.v.z - p.z) < 6) solid(c.v.x, c.v.z, c.v.heading, c.v.def.len, c.v.def.wid, c.v.vx, c.v.vz, c.v.y + (c.v.wrecked ? 1.1 : ROOF[c.v.kind]));
+    for (const q of proxies) if (Math.abs(q.x - p.x) < 6 && Math.abs(q.z - p.z) < 6) solid(q.x, q.z, q.h, VDEFS[q.kind].len, VDEFS[q.kind].wid, q.vx, q.vz, groundH(q.x, q.z) + ROOF[q.kind]);
   };
 
   // ---- other players' cars, passengers, web lines ----
@@ -586,7 +585,7 @@ const factory: WorldFactory = (ctx) => {
     const at = seatOf(ride.id, ride.seat, new THREE.Vector3());
     const p = at?.pos ?? player.pos;
     const [ex, ez] = exitSpot(p.x, p.z, at?.yaw ?? 0, 2.2);
-    player.pos.set(ex, 0, ez);
+    player.pos.set(ex, groundH(ex, ez), ez);
     ride = null;
     player.mount = '';
     player.avatar.sit(false);
@@ -623,7 +622,7 @@ const factory: WorldFactory = (ctx) => {
     vehTarget = null;
     // the exit prompt must follow me: it used to stay where I got in, so 99 m later E did nothing
     if (drive || ride) { vehAt.copy(player.pos); return; }
-    if (web.active || plane.active || player.pos.y > 2.5) return;
+    if (web.active || plane.active || player.pos.y - groundH(player.pos.x, player.pos.z) > 2.5) return;
     const p = player.pos;
     let bd = 1.6;
     const c = fleet.nearest(p.x, p.z, 1.6, (q) => q.role !== 'wreck' && !q.v.wrecked);
@@ -785,11 +784,12 @@ const factory: WorldFactory = (ctx) => {
       }
       destruct.scan(v, true);
       // lakes: the car wades in, slows hard and throws water
-      if (v.y < -0.15 && inLake(v.x, v.z)) {
-        const k = Math.min(1, dt * (1.2 - v.y));
+      const vg = groundH(v.x, v.z);
+      if (v.y < vg - 0.15 && inLake(v.x, v.z)) {
+        const k = Math.min(1, dt * (1.2 - (v.y - vg)));
         v.vx *= 1 - k; v.vz *= 1 - k;
         const sp = Math.hypot(v.vx, v.vz);
-        if (sp > 1.5) for (let i = 0; i < Math.min(4, sp / 3); i++) fx.spray(v.x + (Math.random() - 0.5) * v.def.wid * 1.4, 0.1, v.z + (Math.random() - 0.5) * v.def.len);
+        if (sp > 1.5) for (let i = 0; i < Math.min(4, sp / 3); i++) fx.spray(v.x + (Math.random() - 0.5) * v.def.wid * 1.4, vg + 0.1, v.z + (Math.random() - 0.5) * v.def.len);
         if (!wading) { wading = true; ctx.sfx('water'); }
       } else wading = false;
       engineSound(v, mv.y);
@@ -852,7 +852,7 @@ const factory: WorldFactory = (ctx) => {
     centers.push({ x: px, z: pz });
     for (const r of net.others('city')) {
       centers.push({ x: r.root.position.x, z: r.root.position.z });
-      if (!r.mount && r.root.position.y < 2.5) obstacles.push({ x: r.root.position.x, z: r.root.position.z });
+      if (!r.mount && r.root.position.y - groundH(r.root.position.x, r.root.position.z) < 2.5) obstacles.push({ x: r.root.position.x, z: r.root.position.z });
     }
     netCars.update(dt);
     fleet.update(dt, px, pz, obstacles, proxies, centers);
@@ -874,8 +874,9 @@ const factory: WorldFactory = (ctx) => {
     C.setLeafSide(!inCar);
     leafVeil.update(dt, engine.camera.position, inCar ? [] : C.breakables);
     // wading into a lake on foot
-    if (!drive && !ride && player.pos.y < -0.25 && inLake(player.pos.x, player.pos.z)) {
-      if (!wading) { wading = true; ctx.sfx('water'); for (let i = 0; i < 10; i++) fx.spray(player.pos.x, 0.1, player.pos.z); }
+    const pg = groundH(player.pos.x, player.pos.z);
+    if (!drive && !ride && player.pos.y < pg - 0.25 && inLake(player.pos.x, player.pos.z)) {
+      if (!wading) { wading = true; ctx.sfx('water'); for (let i = 0; i < 10; i++) fx.spray(player.pos.x, pg + 0.1, player.pos.z); }
     } else if (!drive) wading = false;
   };
 
@@ -946,7 +947,7 @@ const factory: WorldFactory = (ctx) => {
     },
     dev: {
       '+1000 ◈ (гость)': () => { if (!ctx.wallet.signedIn) { const w = JSON.parse(localStorage.getItem('jr3.wallet') ?? '{}'); w.bal = (w.bal ?? 0) + 1000; localStorage.setItem('jr3.wallet', JSON.stringify(w)); void ctx.wallet.refresh(); } },
-      'К магазинам': () => { const s = shops.spots[0]; player.pos.set(s.door.x + s.n.x * 3, 0, s.door.z + s.n.z * 3); },
+      'К магазинам': () => { const s = shops.spots[0]; player.pos.set(s.door.x + s.n.x * 3, groundH(s.door.x + s.n.x * 3, s.door.z + s.n.z * 3), s.door.z + s.n.z * 3); },
       'Паутина 🧤': () => giveWeb(),
       'Решить храм': () => { player.pos.set(16, 0, 15); church.devSolve(); },
       'К Паутинщику': () => { player.pos.set(15.8, 0, 13.6); player.yaw = -Math.PI / 2 - 0.25; },

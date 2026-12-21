@@ -7,7 +7,55 @@ import { CHURCH_SOLIDS, WALLH, inChurch } from './church';
 export const CELL = 30;
 export const ROAD = 5; // half width of the road strip around each cell border
 
-export interface Bld { x0: number; z0: number; w: number; d: number; h: number; c: number }
+// ---------------------------------------------------------------------------------------------
+// Relief: every crossing has its own height, streets climb between crossings (flat across each
+// intersection), every block is a flat terrace at the mean height of its four corners, joined to
+// the sidewalk by a 3 m bank. The plaza around the church (and the overpass yards) stays at 0.
+// ---------------------------------------------------------------------------------------------
+const NODES = new Map<number, number>();
+function rawNode(i: number, j: number): number {
+  const n = 0.55 * Math.sin(i * 0.83 + j * 0.21 + 1.7) + 0.45 * Math.sin(j * 0.71 - i * 0.37 + 0.4) + 0.5 * (zh(i, j, 77) - 0.5);
+  return Math.max(0, 6 + 5.5 * n);
+}
+/** Height of the crossing at (i·CELL, j·CELL). */
+export function nodeH(i: number, j: number): number {
+  const key = (i + 4096) * 8192 + (j + 4096);
+  let h = NODES.get(key);
+  if (h !== undefined) return h;
+  // the overpass yards (two dirt cells west of the plaza) sit on one level so the bridge meets the ground
+  const ov = i >= -4 && i <= -2 && j >= 0 && j <= 1;
+  const [ri, rj] = ov ? [-3, 0] : [i, j];
+  const di = Math.max(0, -1 - ri, ri - 2), dj = Math.max(0, -2 - rj, rj - 2);
+  const k = Math.min(1, Math.hypot(di, dj) / 3);
+  h = k * k * (3 - 2 * k) * (ov ? Math.min(2.5, rawNode(ri, rj)) : rawNode(ri, rj));
+  h = Math.round(h * 4) / 4;
+  NODES.set(key, h);
+  return h;
+}
+/** 0..1 across a cell, flat (0 / 1) over the 5 m crossing at each end. */
+const ease = (t: number) => { const u = Math.min(1, Math.max(0, (t * CELL - 5) / (CELL - 10))); return u * u * (3 - 2 * u); };
+/** Street level: blends the four surrounding crossings (exact on every road, flat on crossings). */
+export function streetH(x: number, z: number): number {
+  const fx = x / CELL, fz = z / CELL, i = Math.floor(fx), j = Math.floor(fz);
+  const u = ease(fx - i), v = ease(fz - j);
+  const a = nodeH(i, j), b = nodeH(i + 1, j), c = nodeH(i, j + 1), d = nodeH(i + 1, j + 1);
+  return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+}
+/** The block's terrace height (mean of its four crossings). */
+export const cellBase = (cx: number, cz: number) => (nodeH(cx, cz) + nodeH(cx + 1, cz) + nodeH(cx, cz + 1) + nodeH(cx + 1, cz + 1)) / 4;
+/** Ground level without zone shapes: street, sidewalk, then a bank up/down to the block's terrace. */
+export function groundH(x: number, z: number): number {
+  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+  const u = x - cx * CELL, v = z - cz * CELL;
+  const s = streetH(x, z);
+  const d = Math.min(u - 5.6, CELL - 5.6 - u, v - 5.6, CELL - 5.6 - v);
+  if (d <= 0) return s;
+  const k = Math.min(1, d / 3), w = k * k * (3 - 2 * k);
+  return s + (cellBase(cx, cz) - s) * w;
+}
+
+/** A house: footprint, height h above its base y (the block's terrace), facade style c. Roof = y + h. */
+export interface Bld { x0: number; z0: number; w: number; d: number; h: number; c: number; y: number }
 
 export function bld(cx: number, cz: number): Bld | null {
   if (cx === 0 && (cz === -1 || cz === 0)) return null; // arrival plaza + the church cell
@@ -18,7 +66,7 @@ export function bld(cx: number, cz: number): Bld | null {
   // B5: more open ground (dirt, skate plazas, lakes) away from the plaza, where nothing else looks for houses
   if (h % 1000 < 190 && !(cx >= -3 && cx <= 3 && cz >= -3 && cz <= 2)) return null;
   const w = 10 + ((h >>> 3) % 7), d = 10 + ((h >>> 6) % 7), hh = 10 + ((h >>> 9) % 50);
-  return { x0: cx * CELL + 6 + ((h >>> 12) % (19 - w)), z0: cz * CELL + 6 + ((h >>> 15) % (19 - d)), w, d, h: hh, c: (h >>> 18) % 5 };
+  return { x0: cx * CELL + 6 + ((h >>> 12) % (19 - w)), z0: cz * CELL + 6 + ((h >>> 15) % (19 - d)), w, d, h: hh, c: (h >>> 18) % 5, y: cellBase(cx, cz) };
 }
 
 export function cityHit(x: number, z: number, r: number): boolean {
@@ -47,7 +95,7 @@ export function eachSolid(x: number, z: number, fn: (x0: number, z0: number, x1:
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   const b = bld(cx, cz);
   if (!b) return false;
-  if (fn(b.x0, b.z0, b.x0 + b.w, b.z0 + b.d, b.h)) return true;
+  if (fn(b.x0, b.z0, b.x0 + b.w, b.z0 + b.d, b.y + b.h)) return true;
   for (const r of roofBits(cx, cz).solid) if (fn(r[0], r[1], r[2], r[3], r[4])) return true;
   return false;
 }
@@ -58,7 +106,7 @@ export function solidsAround(x: number, z: number, cells = 2): [number, number, 
   const cx0 = Math.floor(x / CELL), cz0 = Math.floor(z / CELL);
   for (let i = -cells; i <= cells; i++) for (let j = -cells; j <= cells; j++) {
     const b = bld(cx0 + i, cz0 + j);
-    if (b) { out.push([b.x0, b.z0, b.x0 + b.w, b.z0 + b.d, b.h]); for (const r of roofBits(cx0 + i, cz0 + j).solid) out.push(r); }
+    if (b) { out.push([b.x0, b.z0, b.x0 + b.w, b.z0 + b.d, b.y + b.h]); for (const r of roofBits(cx0 + i, cz0 + j).solid) out.push(r); }
   }
   if (Math.abs(x - 16) < (cells + 1) * CELL && Math.abs(z - 16) < (cells + 1) * CELL) {
     for (const s of CHURCH_SOLIDS) out.push(s);
@@ -82,7 +130,7 @@ export const carHit = (x: number, z: number, r: number, y: number): boolean => c
  */
 export function cityGround(x: number, z: number, y: number, m = 0, step = 0.45): number {
   const kt = kitTop(x, z, y, step, m);
-  let g = Math.max(terrainH(x, z), kt > 0 ? kt : -9);
+  let g = Math.max(terrainH(x, z), kt);
   eachSolid(x, z, (x0, z0, x1, z1, top) => {
     if (x >= x0 - m && x <= x1 + m && z >= z0 - m && z <= z1 + m && top <= y + step && top > g) g = top;
   });
@@ -141,6 +189,10 @@ export function rampAxis(cx: number, cz: number): [number, number] {
 }
 /** Ground height of the off-road cells (0 elsewhere). Smooth hills, flat 3 m border so kerbs meet the street. */
 export function terrainH(x: number, z: number): number {
+  return groundH(x, z) + zoneH(x, z);
+}
+/** Zone ground (dirt hills, lake bowl) relative to the block's terrace; 0 elsewhere. */
+export function zoneH(x: number, z: number): number {
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   const u = x - cx * CELL, v = z - cz * CELL;
   if (u < 5.6 || u > 24.4 || v < 5.6 || v > 24.4) return 0;
@@ -220,7 +272,7 @@ function surf(p: KPart, x: number, z: number, m: number): number {
 /** Highest kit surface reachable from feet height y (step up at most `step`). */
 export function kitTop(x: number, z: number, y: number, step: number, m = 0): number {
   const l = partsAt(x, z);
-  let g = 0;
+  let g = -1e9;
   if (l) for (const p of l) { const h = surf(p, x, z, m); if (h > g && h <= y + step && p.y0 <= y + step) g = h; }
   return g;
 }
@@ -275,7 +327,7 @@ export function roofBits(cx: number, cz: number): RoofBits {
   r = { ac: [], tank: null, ant: null, solid: [] };
   const b = bld(cx, cz);
   if (b && !CLEAR_ROOFS.has(k)) {
-    const x0 = b.x0, z0 = b.z0, x1 = b.x0 + b.w, z1 = b.z0 + b.d, y = b.h;
+    const x0 = b.x0, z0 = b.z0, x1 = b.x0 + b.w, z1 = b.z0 + b.d, y = b.y + b.h;
     const na = 1 + Math.floor(zh(cx, cz, 5) * 3);
     for (let a = 0; a < na; a++) {
       const ax = x0 + 2 + zh(cx, cz, 10 + a) * (b.w - 4), az = z1 - 1.6 - a * 1.6;
