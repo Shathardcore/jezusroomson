@@ -64,6 +64,7 @@ export interface Bld { x0: number; z0: number; w: number; d: number; h: number; 
 
 export function bld(cx: number, cz: number): Bld | null {
   if (cx === 0 && (cz === -1 || cz === 0)) return null; // arrival plaza + the church cell
+  if (blvdCell(cx, cz)) return null; // a boulevard winds through here
   let h = ((cx * 73856093) ^ (cz * 19349663)) >>> 0;
   h = (h ^ (h >>> 13)) >>> 0;
   h = Math.imul(h, 1274126177) >>> 0;
@@ -152,7 +153,8 @@ export const roadLine = (v: number) => Math.round(v / CELL) * CELL;
 // ---------------------------------------------------------------------------------------------
 // B5 terrain zones + the props kit's colliders (shapes and meshes live in kit.ts)
 // ---------------------------------------------------------------------------------------------
-export type Zone = 'park' | 'lake' | 'dirt' | 'skate';
+/** blvd = a houseless cell of a boulevard (a winding street through a strip of 3 merged blocks). */
+export type Zone = 'park' | 'lake' | 'dirt' | 'skate' | 'blvd';
 const ZONE_FIX: Record<string, Zone> = { '-4,0': 'dirt', '-3,0': 'dirt', '2,-1': 'skate', '-2,1': 'lake', '1,-3': 'park', '4,1': 'skate', '-1,3': 'dirt' };
 function zh(cx: number, cz: number, k: number): number {
   let h = ((cx * 73856093) ^ (cz * 19349663) ^ (k * 83492791)) >>> 0;
@@ -164,6 +166,7 @@ function zh(cx: number, cz: number, k: number): number {
 export function zone(cx: number, cz: number): Zone | null {
   if (cx === 0 && (cz === -1 || cz === 0)) return null;
   if (bld(cx, cz)) return null;
+  if (blvdCell(cx, cz) && blvdOk(Math.floor(cx / SB), Math.floor(cz / SB))) return 'blvd';
   const f = ZONE_FIX[cx + ',' + cz];
   if (f) return f;
   const r = zh(cx, cz, 91);
@@ -385,6 +388,47 @@ function okCell(cx: number, cz: number): boolean {
 // L, T, plus and long-L. A crossing loses 0, 1, 2 (a bend / a through road) or all 4 arms (the square's middle
 // is paved over); never 3 (no dead ends), so traffic always has a way on.
 const SB = 5;
+// Boulevards: some districts trade their lot for a strip of 3 houseless blocks with a winding street through
+// them, from the road on one end to the road on the other. Picked by hash alone (bld() asks too), checked
+// against reserved cells / race routes when the district is built; a rejected one just leaves open cells.
+interface Blvd { cells: [number, number][]; axis: 'x' | 'z'; sign: number }
+const BLVD = new Map<string, Blvd | null>();
+const BLVD_OK = new Set<string>();
+function blvdOf(bx: number, bz: number): Blvd | null {
+  const k = bx + ',' + bz;
+  if (BLVD.has(k)) return BLVD.get(k)!;
+  let b: Blvd | null = null;
+  if (zh(bx, bz, 951) < 0.45) {
+    const axis = zh(bx, bz, 952) < 0.5 ? 'x' : 'z';
+    const a = (zh(bx, bz, 953) * 2) | 0, c = (zh(bx, bz, 954) * 4) | 0;
+    const cells = [0, 1, 2].map((q) => (axis === 'x' ? [bx * SB + a + q, bz * SB + c] : [bx * SB + c, bz * SB + a + q]) as [number, number]);
+    // never over the plaza, the church, the overpass yards or a fixed yard
+    const bad = cells.some(([x, z]) => (x >= -1 && x <= 1 && z >= -2 && z <= 1) || (x >= -4 && x <= -2 && z >= 0 && z <= 1) || ZONE_FIX[x + ',' + z]);
+    if (!bad) b = { cells, axis, sign: zh(bx, bz, 955) < 0.5 ? -1 : 1 };
+  }
+  BLVD.set(k, b);
+  return b;
+}
+const blvdCell = (cx: number, cz: number): boolean => !!blvdOf(Math.floor(cx / SB), Math.floor(cz / SB))?.cells.some(([x, z]) => x === cx && z === cz);
+const blvdOk = (bx: number, bz: number): boolean => { district(bx, bz); return BLVD_OK.has(bx + ',' + bz); };
+/** Centre line of the boulevard through district (bx, bz) (world x, z), or null. Starts and ends on the
+ *  edge of the cross roads, leaving them square; snakes through the 3 blocks in between. */
+/** Boulevard of district (bx, bz): its axis ('x' = runs along x) and centre-line points, or null. */
+export function blvdInfo(bx: number, bz: number): { axis: 'x' | 'z'; path: [number, number][] } | null {
+  const b = blvdOf(bx, bz), path = blvdPath(bx, bz);
+  return b && path ? { axis: b.axis, path } : null;
+}
+export function blvdPath(bx: number, bz: number): [number, number][] | null {
+  const b = blvdOf(bx, bz);
+  if (!b || !blvdOk(bx, bz)) return null;
+  const [x0, z0] = b.cells[0], A = 6 * b.sign;
+  // along the strip: u from the first block's road line, v across (0 = the strip's middle line)
+  // straight for the first and last ~8 m (cars swing in and out there on an arc), a long S between
+  const pts: [number, number][] = [[2, 0], [5.2, 0], [10, 0], [18, -A * 0.5], [30, -A], [45, 0], [60, A], [72, A * 0.5], [80, 0], [84.8, 0], [88, 0]];
+  return pts.map(([u, v]) => (b.axis === 'x' ? [x0 * CELL + u, z0 * CELL + 15 + v] : [x0 * CELL + 15 + v, z0 * CELL + u]));
+}
+/** District size in cells (boulevards and lots are per district). */
+export const DISTRICT = SB;
 const SHAPES: [number, number][][] = [
   [[0, 0], [1, 0]],
   [[0, 0], [1, 0], [0, 1], [1, 1]],
@@ -407,6 +451,15 @@ function district(bx: number, bz: number): Set<string> {
   if (out) return out;
   out = new Set<string>();
   DIST.set(dk, out);
+  const bv = blvdOf(bx, bz);
+  if (bv) {
+    const segs = bv.axis === 'x' ? [`V${bv.cells[1][0]},${bv.cells[1][1]}`, `V${bv.cells[2][0]},${bv.cells[2][1]}`] : [`H${bv.cells[1][0]},${bv.cells[1][1]}`, `H${bv.cells[2][0]},${bv.cells[2][1]}`];
+    if (bv.cells.every(([x, z]) => okCell(x, z)) && !segs.some((k) => RES_SEGS.has(k))) {
+      BLVD_OK.add(bx + ',' + bz);
+      for (const k of segs) out.add(k);
+      return out;
+    }
+  }
   if (zh(bx, bz, 901) < 0.1) return out; // a plain district: every road stays
   for (let attempt = 0; attempt < 14; attempt++) {
     const r = (k: number) => zh(bx * 7 + attempt, bz * 5 + k, 917 + k);

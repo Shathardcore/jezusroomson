@@ -217,7 +217,7 @@ function mapEditor(cv: HTMLCanvasElement, tools: El, props: El, kind: 'track' | 
         c.fillRect(sx(b.x0), sy(b.z0), b.w * S, b.d * S);
         if (kind === 'rings' && S > 1.6) { c.fillStyle = 'rgba(255,255,255,.7)'; c.fillText(`${b.h} м`, sx(b.x0 + b.w / 2), sy(b.z0 + b.d / 2)); }
       } else if (zn) {
-        c.fillStyle = { park: '#3f6a34', lake: '#3f6a34', dirt: '#6e4e2e', skate: '#8e8c88' }[zn];
+        c.fillStyle = { park: '#3f6a34', lake: '#3f6a34', dirt: '#6e4e2e', skate: '#8e8c88', blvd: '#5a6a5a' }[zn];
         c.fillRect(sx(ox + 5.6), sy(oz + 5.6), 18.8 * S, 18.8 * S);
         if (zn === 'lake') { c.fillStyle = '#3a72b0'; c.beginPath(); c.arc(sx(ox + 15), sy(oz + 15), 7.4 * S, 0, Math.PI * 2); c.fill(); }
       }

@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import { armOpen, CELL, cityHit, onClosedRoad } from './gen';
+import { mouthsNear, type Mouth } from './blvd';
 import type { CityFx } from './fx';
 import { buildVehicle, circlesOf, COLORS, VDEFS, Vehicle, VKINDS, type VKind } from './vehicles';
 import type { Rim } from '@/game/economy';
@@ -43,7 +44,11 @@ export interface Car {
   /** AI: seconds held up by someone in the way, honk cooldown, sideways offset from the lane while driving round them */
   wait?: number; honkT?: number; off?: number; offT?: number;
   /** AI: the turn planned at the next crossing (t: 0 straight, 1 left, -1 right) and the arc being driven */
-  plan?: { X: number; Z: number; t: number };
+  plan?: { X: number; Z: number; t: number; mouth?: Mouth };
+  /** on a boulevard: the lane polyline, the next point, the turn out at its end (±1) */
+  route?: { m: Mouth; i: number; out: number; inArc: boolean };
+  /** boulevard mouths already passed by (not taken), so the choice is made once */
+  seenMouth?: Mouth;
   arc?: { cx: number; cz: number; nx: number; nz: number; fx: number; fz: number; r: number; th: number; h1: number };
   /** mirror: latest snapshot (position, heading, velocity, receive time in s) */
   net?: { x: number; z: number; h: number; vx: number; vz: number; at: number; brake: boolean };
@@ -71,6 +76,11 @@ export interface FleetHooks {
 /** A point traffic is spawned around (every player in the city, on the master). */
 export interface Center { x: number; z: number }
 
+const nearestIdx = (L: [number, number][], x: number, z: number): number => {
+  let bi = 0, bd = 1e9;
+  for (let i = 0; i < L.length; i++) { const d = (L[i][0] - x) ** 2 + (L[i][1] - z) ** 2; if (d < bd) { bd = d; bi = i; } }
+  return bi;
+};
 const pick = (): VKind => {
   const tot = VKINDS.reduce((a, k) => a + VDEFS[k].freq, 0);
   let r = Math.random() * tot;
@@ -237,6 +247,7 @@ export class Fleet {
     if (c.offT && c.offT > 0) { c.offT -= dt; if (target === 0 && (c.off ?? 0) < -3.5) target = c.cruise * 0.6; }
     // slow down for a planned turn (and through the bend)
     if (c.arc || (c.plan && c.plan.t !== 0)) target = Math.min(target, c.arc ? 6.5 : 7.5);
+    if (c.route) target = Math.min(target, 9);
     c.cur += (target - c.cur) * Math.min(1, dt * (target < c.cur ? 4 : 1.1));
     const step = c.cur * dt;
     if (c.arc) {
@@ -250,7 +261,40 @@ export class Fleet {
       v.heading = Math.atan2(-tx, -tz);
       v.vx = tx * c.cur; v.vz = tz * c.cur;
       v.steer = a.h1 > c.laneH ? 0.45 : -0.45;
-      if (a.th >= Math.PI / 2) { c.laneH = a.h1; v.heading = a.h1; c.arc = undefined; c.plan = undefined; }
+      if (a.th >= Math.PI / 2) {
+        c.laneH = a.h1; v.heading = a.h1; c.arc = undefined; c.plan = undefined;
+        if (c.route?.inArc) { c.route.inArc = false; c.route.i = nearestIdx(c.route.m.lane, v.x, v.z); }
+      }
+      v.yawV = 0;
+      v.hug(dt);
+      v.place(dt, false);
+      return;
+    }
+    if (c.route && !c.route.inArc) {
+      // along the boulevard's lane polyline
+      const r = c.route, L = r.m.lane;
+      let left = step;
+      while (left > 0 && r.i < L.length - 1) {
+        const [tx, tz] = L[r.i + 1], dx = tx - v.x, dz = tz - v.z, d = Math.hypot(dx, dz);
+        if (d <= left) { v.x = tx; v.z = tz; left -= d; r.i++; }
+        else { v.x += (dx / d) * left; v.z += (dz / d) * left; left = 0; }
+      }
+      const j = Math.min(L.length - 1, r.i + 2), k = Math.max(0, r.i - 1);
+      const hw = Math.atan2(-(L[j][0] - L[k][0]), -(L[j][1] - L[k][1]));
+      let dh = hw - v.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      v.heading += dh * Math.min(1, dt * 8);
+      c.laneH = v.heading;
+      v.vx = -Math.sin(v.heading) * c.cur; v.vz = -Math.cos(v.heading) * c.cur;
+      v.steer = THREE.MathUtils.clamp(dh * 3, -0.5, 0.5);
+      // the end: square up to the axis and swing out into the cross road on an arc (its mouth = a virtual crossing)
+      const ax = -Math.sin(r.m.hd), az = -Math.cos(r.m.hd);
+      const sEnd = (r.m.ex - v.x) * ax + (r.m.ez - v.z) * az;
+      const R = r.out < 0 ? 5.5 : 7.5, entry = r.out < 0 ? LANE + R : R - LANE;
+      if (sEnd <= entry || r.i >= L.length - 1) {
+        c.laneH = r.m.hd;
+        c.route = undefined;
+        this.startArc(c, r.m.ex, r.m.ez, r.out, entry);
+      }
       v.yawV = 0;
       v.hug(dt);
       v.place(dt, false);
@@ -278,28 +322,42 @@ export class Fleet {
     const cX = X * CELL, cZ = Z * CELL;
     const sAhead = (cX - v.x) * fx + (cZ - v.z) * fz;
     const open = (t: number) => { const h = c.laneH + (t * Math.PI) / 2; return armOpen(X, Z, Math.round(-Math.sin(h)), Math.round(-Math.cos(h))); };
-    if (sAhead > 0 && sAhead < 26 && (!c.plan || c.plan.X !== X || c.plan.Z !== Z)) {
+    if (sAhead > 0 && sAhead < 26 && !c.plan?.mouth && (!c.plan || c.plan.X !== X || c.plan.Z !== Z)) {
       const turns = [1, -1].filter(open);
       let t = 0;
       if (!open(0) || (turns.length && Math.random() < (v.kind === 'bus' ? 0.25 : 0.45))) t = turns.length ? turns[(Math.random() * turns.length) | 0] : 2;
       if (c.offT && c.offT > 0 && open(0)) t = 0; // overtaking: keep straight
       c.plan = { X, Z, t };
     }
+    // a boulevard opening off this road ahead (on my side): sometimes take it
+    if (!c.plan?.mouth && (!c.plan || c.plan.t === 0 || sAhead > 20)) {
+      const rx = Math.cos(c.laneH), rz = -Math.sin(c.laneH);
+      for (const m of mouthsNear(v.x, v.z, LANE)) {
+        if (m === c.seenMouth) continue;
+        const sM = (m.x - v.x) * fx + (m.z - v.z) * fz, lat = (m.x - v.x) * rx + (m.z - v.z) * rz;
+        if (sM < 9 || sM > 24 || Math.abs(lat + LANE) > 1.2) continue;
+        let d = m.hd - c.laneH; d = Math.atan2(Math.sin(d), Math.cos(d));
+        const t = Math.round(d / (Math.PI / 2));
+        c.seenMouth = m;
+        if ((t === 1 || t === -1) && Math.random() < 0.4 && !(c.offT && c.offT > 0)) c.plan = { X: NaN, Z: NaN, t, mouth: m };
+        break;
+      }
+    }
+    if (c.plan?.mouth) {
+      const m = c.plan.mouth, t = c.plan.t, R = t < 0 ? 5.5 : 7.5, entry = t < 0 ? LANE + R : R - LANE;
+      const sM = (m.x - v.x) * fx + (m.z - v.z) * fz;
+      if (sM <= entry) {
+        c.route = { m, i: 0, out: Math.random() < 0.5 ? 1 : -1, inArc: true };
+        this.startArc(c, m.x, m.z, t, entry);
+        c.plan = undefined;
+      }
+    }
     let turn = 0;
     if (c.plan && (c.plan.t === 1 || c.plan.t === -1) && c.plan.X === X && c.plan.Z === Z) {
       const t = c.plan.t, R = t < 0 ? 5.5 : 7.5;
       const entry = t < 0 ? LANE + R : R - LANE; // distance of the arc start before the crossing's middle
       if (sAhead < entry - 1.5 && open(0)) c.plan.t = 0; // too late for the bend (just spawned): go on straight
-      else if (sAhead <= entry) {
-        const rx = Math.cos(c.laneH), rz = -Math.sin(c.laneH);
-        const nx = t < 0 ? rx : -rx, nz = t < 0 ? rz : -rz; // towards the inside of the bend
-        // the car's lane line, the entry point on it, and the arc's centre
-        const lx = cX + rx * LANE, lz = cZ + rz * LANE;
-        const ex = lx - fx * entry, ez = lz - fz * entry;
-        c.off = 0; c.offT = 0;
-        c.arc = { cx: ex + nx * R, cz: ez + nz * R, nx, nz, fx, fz, r: R, th: 0, h1: c.laneH + (t * Math.PI) / 2 };
-        v.x = ex; v.z = ez;
-      }
+      else if (sAhead <= entry) this.startArc(c, cX, cZ, t, entry);
     } else if (crossed && c.plan && c.plan.t === 2) turn = 2;
     if (crossed && c.plan && c.plan.t === 0) c.plan = undefined;
     if (turn) {
@@ -318,8 +376,25 @@ export class Fleet {
     v.place(dt, c.cur < c.cruise * 0.5);
   }
 
+  /** Swing through the corner at (cX, cZ) (a crossing, or a boulevard mouth) on a quarter circle, t = 1 left / -1 right. */
+  private startArc(c: Car, cX: number, cZ: number, t: number, entry: number): void {
+    const v = c.v, R = t < 0 ? 5.5 : 7.5;
+    const fx = -Math.sin(c.laneH), fz = -Math.cos(c.laneH), rx = Math.cos(c.laneH), rz = -Math.sin(c.laneH);
+    const nx = t < 0 ? rx : -rx, nz = t < 0 ? rz : -rz; // towards the inside of the bend
+    // the car's lane line, the entry point on it, and the arc's centre
+    const lx = cX + rx * LANE, lz = cZ + rz * LANE;
+    const ex = lx - fx * entry, ez = lz - fz * entry;
+    c.off = 0; c.offT = 0;
+    c.arc = { cx: ex + nx * R, cz: ez + nz * R, nx, nz, fx, fz, r: R, th: 0, h1: c.laneH + (t * Math.PI) / 2 };
+    // ease onto the entry point (a few cm on a crossing; up to a metre coming off a boulevard)
+    v.x = ex; v.z = ez;
+  }
+
   private resumeOrPark(c: Car): void {
     const v = c.v;
+    // knocked off a bend or a boulevard: the driver gives up there (hazard lights, stealable)
+    if (c.arc || c.route) { c.arc = undefined; c.route = undefined; c.plan = undefined; c.role = 'parked'; return; }
+    c.plan = undefined;
     const alongX = Math.abs(Math.sin(c.laneH)) > 0.5;
     const rx = Math.cos(c.laneH), rz = -Math.sin(c.laneH);
     const want = alongX ? Math.round(v.z / CELL) * CELL + rz * LANE : Math.round(v.x / CELL) * CELL + rx * LANE;
