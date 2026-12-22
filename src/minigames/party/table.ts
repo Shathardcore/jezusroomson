@@ -8,6 +8,7 @@
  * Timers: the master stamps `st.now` on every commit, clients keep the offset so countdowns agree
  * between machines with different clocks (`table.now()`).
  */
+import type { EvStart } from '@/game/events';
 import type { WorldContext } from '@/game/types';
 
 export interface PSeat {
@@ -56,8 +57,18 @@ export class PartyTable<S extends PState, A> {
   private joinT = 0;
   private tickT = 0;
   private tickDt = 0;
+  private born = 0;
+  private applied = false;
+  /** Gathered in the common lobby: no lobby of its own. */
+  get gathered(): boolean { return !!this.ev; }
 
-  constructor(private ctx: WorldContext, private world: string, private rules: PRules<S, A>) {
+  /**
+   * `ev` = the match was gathered in the common lobby (game/events.ts): its host opens the table, applies the chosen
+   * settings (`setup` actions, in order) and starts as soon as everyone from the lobby sits.
+   */
+  constructor(private ctx: WorldContext, private world: string, private rules: PRules<S, A>, private ev?: EvStart, private setups: A[] = []) {
+    if (ev && ev.players.length < 2) this.ev = undefined;
+    this.born = performance.now();
     const k = rules.key;
     this.take(ctx.shared.get<S | null>(k, null));
     this.offs.push(
@@ -66,7 +77,7 @@ export class PartyTable<S extends PState, A> {
         this.take(v as S | null);
         // a seatmate started another match: everyone from the last one is brought back to the new lobby
         const nx = this.state;
-        if (prev?.phase === 'over' && nx?.phase === 'lobby' && prev.seats.some((q) => q.id === this.myId && !q.out) && this.mySeat() < 0 && !this.wantJoin) this.join();
+        if (!this.ev && prev?.phase === 'over' && nx?.phase === 'lobby' && prev.seats.some((q) => q.id === this.myId && !q.out) && this.mySeat() < 0 && !this.wantJoin) this.join();
         this.fns.forEach((f) => f(this.state));
       }),
       ctx.net.onEvent(k + '.join', (d, from) => this.master() && this.onJoin(from, String((d as { name?: string })?.name ?? '?').slice(0, 24))),
@@ -92,6 +103,7 @@ export class PartyTable<S extends PState, A> {
   join(): void {
     this.wantJoin = this.ctx.net.nameOf(this.myId);
     this.joinT = performance.now();
+    if (this.ev) { this.joinT -= 9000; if (this.ev.host === this.myId && this.state?.phase === 'over') this.ctx.net.event(this.rules.key + '.join', { name: this.wantJoin }); return; }
     if (this.state?.phase === 'lobby' || this.state?.phase === 'play') this.ctx.net.event(this.rules.key + '.join', { name: this.wantJoin });
   }
   /** Stand up. The master handles its own leave right away (its table is about to close). */
@@ -184,9 +196,24 @@ export class PartyTable<S extends PState, A> {
     this.commit(st);
   }
 
+  private gather(): void {
+    const ev = this.ev!, st = this.state, host = ev.host === this.myId, now = performance.now();
+    const mine = st?.phase === 'lobby' && st.host === ev.host;
+    if (this.wantJoin && this.mySeat() < 0 && now - this.joinT > 1200) {
+      if (host && (!st || (st.phase === 'over' && !this.presentSeats(st).length))) { this.joinT = now; this.commit(this.rules.lobby(this.myId, this.wantJoin)); return; }
+      if (host || mine) { this.joinT = now; this.ctx.net.event(this.rules.key + '.join', { name: this.wantJoin }); }
+    }
+    if (!host || !mine || this.applied) return;
+    const need = ev.players.filter((id) => this.ctx.net.roster.some((p) => p.id === id));
+    if (!need.every((id) => st!.seats.some((s) => s.id === id)) && now - this.born < 9000) return;
+    this.applied = true;
+    for (const a of this.setups) this.setup(a);
+    this.setup({ a: 'start' } as A);
+  }
   update(dt: number): void {
     const st0 = this.state;
-    if (this.wantJoin && this.mySeat() < 0) {
+    if (this.ev) this.gather();
+    else if (this.wantJoin && this.mySeat() < 0) {
       // wall clock, not frame time (dt is clamped when frames are slow)
       const waited = (performance.now() - this.joinT) / 1000;
       const empty = !st0 || (st0.phase === 'over' && !this.presentSeats(st0).length);

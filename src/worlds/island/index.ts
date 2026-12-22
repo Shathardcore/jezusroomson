@@ -3,7 +3,6 @@
  * orange into the sea wakes the megalodon, which swallows the island → THE END.
  * The ending is a net event, so everybody on the island watches it together.
  */
-import { megalodon } from '@/minigames/megalodon';
 import * as THREE from 'three';
 import { Cycle } from '@/game/cycle';
 import { tapeSpot } from '@/game/tapes';
@@ -174,7 +173,7 @@ const factory: WorldFactory = (ctx) => {
   resist.addEventListener('click', () => {
     endEl.style.opacity = '0';
     endEl.style.pointerEvents = 'none';
-    ctx.startMinigame(megalodon(ctx));
+    ctx.events.play('meg');
   });
   endEl.append(title, sub, resist, again);
   document.body.appendChild(endEl);

@@ -22,6 +22,7 @@ export class TeaTable {
       ctx.shared.watch(KEY, (v) => { this.state = v as Tea | null; this.fns.forEach((f) => f(this.state)); }),
       ctx.net.onEvent('tea.join', (d, from) => this.master() && this.onJoin(from, String((d as { name?: string })?.name ?? '?'))),
       ctx.net.onEvent('tea.leave', (_d, from) => this.master() && this.onLeave(from)),
+      ctx.net.onEvent('tea.begin', () => { const st = this.master() ? this.clone() : null; if (st?.phase === 'lobby') { st.until = Date.now() + 600; this.commit(st); } }),
       ctx.net.onEvent('tea.act', (d, from) => this.master() && this.onAct(from, d as TAct)),
     );
   }
@@ -29,6 +30,8 @@ export class TeaTable {
   mySeat(): number { return this.state ? this.state.seats.findIndex((s) => s.id === this.ctx.net.myId) : -1; }
   join(name: string): void { this.ctx.net.event('tea.join', { name }); }
   leave(): void { this.ctx.net.event('tea.leave'); }
+  /** Everybody from the common lobby sits: pour now. */
+  begin(): void { this.ctx.net.event('tea.begin'); }
   send(a: TAct): void { this.ctx.net.event('tea.act', a); }
 
   private master(): boolean {
@@ -42,7 +45,7 @@ export class TeaTable {
     let st = this.clone();
     if (!st || st.phase === 'over') st = lobby(this.dealerName);
     if (st.phase !== 'lobby' || !addSeat(st, id, name)) return;
-    st.until = Date.now() + (this.ctx.net.online && this.ctx.net.playersIn(this.world).length > 1 ? 6000 : 900);
+    st.until = Date.now() + (this.ctx.net.online && this.ctx.net.playersIn(this.world).length > 1 ? 10000 : 900);
     this.commit(st);
   }
   private onLeave(id: string): void {

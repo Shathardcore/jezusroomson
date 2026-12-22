@@ -1,9 +1,11 @@
 import type { Dict } from './ru';
 export const uk: Partial<Dict> = {
   'title.tag': 'Пішов ти нахуй.',
-  'menu.play': 'Грати',
+  'menu.play': 'Сюжет',
   'menu.continue': 'Продовжити',
-  'menu.multiplayer': 'Грати з друзями',
+  'menu.online': 'Онлайн',
+  'menu.coop': 'Онлайн-кооп',
+  'menu.games': 'Ігри',
   'menu.settings': 'Налаштування',
   'menu.controls': 'Керування',
   'menu.classic': 'Класична версія',
@@ -15,7 +17,6 @@ export const uk: Partial<Dict> = {
   'mp.create': 'Створити кімнату',
   'mp.join': 'Увійти',
   'mp.code': 'Код кімнати',
-  'mp.codeHint': 'Надішли другові посилання або код',
   'mp.copy': 'Скопіювати посилання',
   'mp.copied': 'Посилання скопійовано',
   'mp.players': 'Гравці ({n})',

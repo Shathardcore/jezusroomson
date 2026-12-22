@@ -6,15 +6,17 @@
  */
 import { Save } from '@/engine/Save';
 import { t, type Key } from '@/i18n';
+import { gameData } from '@/game/games';
+import type { EvStart } from '@/game/events';
 import type { Minigame, WorldContext } from '@/game/types';
 import { badge, fusionBadge } from './art';
 import { ENEMIES, MAX_LV, P_SLOTS, PASSIVES, RUN_SECONDS, WEAPONS, WKEYS, need, sprite, stomach, type EKey, type WKey } from './defs';
 import { Sim, type Choice } from './sim';
 
 interface Racer { name: string; t: number; score: number; hp: number; lv: number; over: string; at: number }
-const RACE = 'meg.race';
 
-export function megalodon(ctx: WorldContext): Minigame {
+export function megalodon(ctx: WorldContext, e?: EvStart): Minigame {
+  const mp = !!e && e.players.length > 1;
   const root = document.createElement('div');
   root.id = 'meg';
   const cv = document.createElement('canvas');
@@ -27,11 +29,11 @@ export function megalodon(ctx: WorldContext): Minigame {
   let W = 0, H = 0, DPR = 1, SC = 1;
   let sim: Sim | null = null;
   let mode: 'pick' | 'play' | 'card' | 'pause' | 'end' = 'pick';
-  let seed = (Math.random() * 1e9) | 0;
+  let seed = mp ? gameData(e!).seed : (Math.random() * 1e9) | 0;
   const keys = new Set<string>();
   let stick: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
   const racers = new Map<string, Racer>();
-  let raceStart = 0, sendT = 0, raf = 0, last = 0;
+  let raceStart = mp ? gameData(e!).seed : 0, sendT = 0, raf = 0, last = 0;
   let pat: CanvasPattern | null = null;
   const offs: (() => void)[] = [];
 
@@ -144,7 +146,7 @@ export function megalodon(ctx: WorldContext): Minigame {
     card.replaceChildren(el('div', 'meg-t', t(s.over === 'win' ? 'meg.win' : 'meg.dead')), el('div', 'meg-s', `${fmt(s.t)} · ${t('meg.kills', { n: s.kills })} · ${t('meg.lv', { n: s.lv })}`),
       el('div', 'meg-big', String(fin)), el('div', 'meg-s', fin > best ? t('meg.newBest') : t('meg.best', { n: Math.max(best, fin) })));
     const row = el('div', 'meg-btns');
-    const a = el('button', '', t('meg.again')); a.addEventListener('click', () => { seed = (Math.random() * 1e9) | 0; racers.clear(); joinRace(); firstPick(); });
+    const a = el('button', '', t('meg.again')); a.addEventListener('click', () => { if (mp) { ctx.events.again(); return; } seed = (Math.random() * 1e9) | 0; firstPick(); });
     const q = el('button', 'alt', t('meg.quit')); q.addEventListener('click', () => ctx.stopMinigame());
     row.append(a, q);
     card.append(row);
@@ -152,14 +154,8 @@ export function megalodon(ctx: WorldContext): Minigame {
   };
 
   // ---------- versus ----------
-  const joinRace = () => {
-    if (!ctx.net.online) return;
-    const r = ctx.shared.get<{ seed: number; at: number } | null>(RACE, null);
-    if (r && Date.now() - r.at < 20000) { seed = r.seed; raceStart = r.at; }
-    else { raceStart = Date.now(); ctx.shared.set(RACE, { seed, at: raceStart }); ctx.net.event('meg.open', { name: ctx.net.nameOf(ctx.net.myId) }); ctx.events.open(t('pr.r.meg')); }
-  };
   const sendStatus = (force = false) => {
-    if (!ctx.net.online || !sim) return;
+    if (!mp || !sim) return;
     ctx.net.event('meg.st', { s: raceStart, t: Math.floor(sim.t), score: sim.final(), hp: Math.round(sim.p.hp), lv: sim.lv, over: sim.over, f: force ? 1 : 0 });
   };
   offs.push(
@@ -168,7 +164,6 @@ export function megalodon(ctx: WorldContext): Minigame {
       if (v.s !== raceStart) return;
       racers.set(from, { name: ctx.net.nameOf(from), t: v.t, score: v.score, hp: v.hp, lv: v.lv, over: v.over, at: Date.now() });
     }),
-    ctx.net.onEvent('meg.open', (d, from) => { if (from !== ctx.net.myId) ctx.hud.toast(t('meg.raceOpen', { p: String((d as { name?: string }).name ?? '') }), false, 5000); }),
   );
   const drawBoard = () => {
     if (!ctx.net.online || racers.size < 2) { board.hidden = true; return; }
@@ -320,7 +315,6 @@ export function megalodon(ctx: WorldContext): Minigame {
       addEventListener('keydown', kd, true);
       addEventListener('keyup', ku, true);
       document.addEventListener('visibilitychange', onVis);
-      joinRace();
       firstPick();
       last = performance.now();
       raf = requestAnimationFrame(frame);

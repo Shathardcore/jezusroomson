@@ -18,7 +18,9 @@ import { LANGS, getLang, setLang, t, type Key } from '@/i18n';
 
 export interface MenuHandlers {
   play(): void;
-  host(nick: string): void;
+  host(nick: string, mode: 'online' | 'coop'): void;
+  /** Pause menu → «Игры» (null when offline). */
+  games: (() => void) | null;
   join(code: string, nick: string): void;
   resume(): void;
   leave(): void;
@@ -43,7 +45,6 @@ export const btn = (key: Key, onclick: () => void, cls = '') =>
   h('button', { class: 'btn ' + cls, onclick: () => { Audio.unlock(); Audio.sfx('ui'); onclick(); } }, t(key));
 
 /** Story progress that «Новая игра» clears (unlocks like the web-slinger, NG+ and achievements stay). */
-const mpShown = () => new URLSearchParams(location.search).has('mp') || sessionStorage.getItem('jr3.mp') === '1';
 const STORY_FLAGS = ['room.cat0', 'room.cat1', 'room.window', 'room.portalLit', 'city.catsDone', 'city.cleared', 'ne.chaseDone'];
 const hasStory = () => Save.get<unknown[]>('inv', []).length > 0 || STORY_FLAGS.some((k) => Save.get<Record<string, boolean>>('flags', {})[k]);
 
@@ -66,10 +67,12 @@ export class Menu {
     // dimmed screens wrap the panel so it stays a centered card (adding .screen to the panel itself stretched it full-height)
     if (dim) el = h('div', { class: 'screen dim' }, el);
     else el.classList.add('screen');
+    const replaced = this.onPanelClose;
+    this.onPanelClose = null;
+    replaced?.();
     this.root.replaceChildren(el);
     this.open = true;
     this.cur = '';
-    this.onPanelClose = null;
   }
   close(): void {
     this.root.replaceChildren();
@@ -90,8 +93,8 @@ export class Menu {
     const col = h('div', { class: 'col' },
       btn('menu.play', () => (hasStory() ? this.on.play() : this.guestGate(() => this.on.play())), 'primary'),
       ...(hasStory() ? [this.newGameBtn()] : []),
-      // Temporarily hidden (prank). Secret: ?mp in URL, or click the logo 5 times.
-      ...(invite || mpShown() ? [btn('menu.multiplayer', () => this.lobby(invite ?? ''))] : []),
+      btn('menu.online', () => this.lobby('online')),
+      btn('menu.coop', () => this.lobby('coop')),
       btn('menu.character', () => this.wardrobe(() => this.main())),
       btn('menu.progress', () => this.progress(() => this.main())),
       btn('menu.settings', () => this.settings(() => this.main())),
@@ -100,11 +103,9 @@ export class Menu {
       h('a', { class: 'btn ghost', href: CLASSIC_URL, target: '_blank', rel: 'noopener' }, t('menu.classic')),
     );
     const logo = h('h1', { class: 'logo-wrap' }, makeLogo());
-    let clicks = 0;
-    logo.addEventListener('click', () => { if (++clicks === 5) { sessionStorage.setItem('jr3.mp', '1'); this.main(); } });
     this.show(h('div', {}, logo, h('p', { class: 'tag' }, t('title.tag')), col));
     this.cur = 'main';
-    if (invite) this.lobby(invite);
+    if (invite) this.lobby('join', invite);
   }
 
   /** «Новая игра»: second press confirms; resets the story (items, quest flags), keeps outfits/records/achievements. */
@@ -159,16 +160,17 @@ export class Menu {
     this.cur = 'acc';
   }
 
-  lobby(code = ''): void {
+  /** Make or join a room. 'join' = came by an invite link (the room itself knows its mode). */
+  lobby(mode: 'online' | 'coop' | 'join', code = ''): void {
     const nick = h('input', { class: 'field', value: Save.get('nick', '') || 'Player' + Math.floor(Math.random() * 900 + 100), maxLength: 16 });
     const codeIn = h('input', { class: 'field code', value: code.toUpperCase(), maxLength: 6, placeholder: 'ABCD' });
     const save = () => { const n = nick.value.trim().slice(0, 16) || 'Player'; Save.set('nick', n); return n; };
+    const joinRow = h('div', { class: 'row' }, codeIn, btn('mp.join', () => codeIn.value.trim() && this.on.join(codeIn.value.trim().toUpperCase(), save()), mode === 'join' ? 'primary small' : 'small'));
     const panel = h('div', { class: 'panel' },
-      h('h2', {}, t('mp.title')),
+      h('h2', {}, t(mode === 'join' ? 'mp.title' : `menu.${mode}`)),
+      h('p', { class: 'hint' }, t(`mp.about.${mode}`)),
       h('div', { class: 'row' }, h('label', {}, t('mp.nick')), nick),
-      btn('mp.create', () => this.on.host(save()), 'primary'),
-      h('div', { class: 'row' }, codeIn, btn('mp.join', () => codeIn.value.trim() && this.on.join(codeIn.value.trim().toUpperCase(), save()), 'small')),
-      h('p', { class: 'hint' }, t('mp.codeHint')),
+      ...(mode === 'join' ? [joinRow] : [btn('mp.create', () => this.on.host(save(), mode), 'primary'), h('p', { class: 'hint' }, t('mp.orJoin')), joinRow]),
       btn('menu.back', () => this.main(), 'ghost small'),
     );
     this.show(panel, true);
@@ -358,6 +360,7 @@ export class Menu {
 
   pause(): void {
     const items: El[] = [btn('menu.resume', () => this.on.resume(), 'primary')];
+    if (this.on.games) items.push(btn('menu.games', this.on.games));
     const link = this.on.copyLink();
     if (link) items.push(btn('mp.copy', () => { void navigator.clipboard?.writeText(link); this.toastInPlace(t('mp.copied')); }));
     items.push(btn('menu.character', () => this.wardrobe(() => this.pause())), btn('menu.progress', () => this.progress(() => this.pause())), btn('menu.settings', () => this.settings(() => this.pause())), btn('menu.controls', () => this.controls(() => this.pause())), btn('menu.leave', () => this.on.leave(), 'ghost'));

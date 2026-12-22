@@ -13,10 +13,10 @@
  * `ev.go EvStart` (in = seconds from receipt to the start), `ev.x {id}` (closed).
  */
 import { Audio } from '@/engine/Audio';
-import { t } from '@/i18n';
+import { t, type Key } from '@/i18n';
 import type { NetSession } from '@/net/NetSession';
 import type { Hud } from '@/ui/Hud';
-import { lobbyPanel } from '@/ui/lobby';
+import { hubPanel, lobbyPanel } from '@/ui/lobby';
 import { gameDef, type GameData, type OptVal } from './games';
 import { Session } from './session';
 import type { Player } from './Player';
@@ -39,14 +39,15 @@ export interface EvStart { id: string; kind: string; host: string; players: stri
 
 /** inv = invited, way = travelling, here = in the lobby, rdy = ready, no = declined / left */
 export type St = 'inv' | 'way' | 'here' | 'rdy' | 'no';
-export interface LobbyState { id: string; host: string; spec: EvSpec; m: Record<string, St>; v: number }
+export interface LobbyState { id: string; host: string; spec: EvSpec; m: Record<string, St>; /** everyone's own choice (`GameDef.own`: team…) */ p: Record<string, OptVal>; v: number }
 
 export interface EventsApi {
   /**
    * A game was started from its place in the world. Alone in the session → `solo()` (or the game itself at once);
    * with other people around → the lobby opens, with a «play alone» button.
+   * `panel`: open it for one player too (the game has settings to choose).
    */
-  play(kind: string, o?: Record<string, OptVal>, solo?: () => void): void;
+  play(kind: string, o?: Record<string, OptVal>, solo?: () => void, panel?: boolean): void;
   /** Lobby for an activity that is not in games.ts; resolves for the host when it starts (null = cancelled). */
   gather(spec: EvSpec): Promise<EvStart | null>;
   /** «Ещё раз»: a new lobby with the people of the last match (joins theirs if somebody was faster). */
@@ -56,6 +57,8 @@ export interface EventsApi {
   on(kind: string, fn: (e: EvStart) => void): () => void;
   /** I was brought to `kind`'s place (index = spread slot): put me in a car, on the pad… */
   arrive(kind: string, fn: (index: number, data?: unknown) => void): () => void;
+  /** I am taken away to another game: end what this place was running for me (a race). */
+  onAway(fn: () => void): () => void;
   /** the match I am in right now (intro or running), cleared by `done()` */
   readonly current: EvStart | null;
   done(): void;
@@ -98,7 +101,7 @@ export class Events implements EventsApi {
     private stopGame: () => void,
   ) {
     net.onEvent('ev.inv', (d, from) => this.onInvite(d as { lb: LobbyState; to: string[]; come?: 1 }, from));
-    net.onEvent('ev.st', (d, from) => this.onStatus(d as { id: string; s: St }, from));
+    net.onEvent('ev.st', (d, from) => this.onStatus(d as { id: string; s: St; p?: OptVal }, from));
     net.onEvent('ev.lb', (d, from) => this.onState(d as LobbyState, from));
     net.onEvent('ev.go', (d, from) => this.onGo(d as EvStart, from));
     net.onEvent('ev.x', (d, from) => {
@@ -131,10 +134,32 @@ export class Events implements EventsApi {
     s.add(fn);
     return () => s!.delete(fn);
   }
+  private away = new Set<() => void>();
+  onAway(fn: () => void): () => void { this.away.add(fn); return () => this.away.delete(fn); }
+  /** Drop whatever I am playing: a new lobby takes over. */
+  private stopAll(): void { this.stopGame(); this.current = null; for (const f of this.away) f(); }
   done(): void {
     if (!this.current) return;
     this.current = null;
     this.onIdle();
+    this.offerBack();
+  }
+  /** Where I was before somebody's game took me away (story co-op: offered as a way back afterwards). */
+  private home: { world: string; spot: World['spawn'] } | null = null;
+  private remember(): void {
+    const w = this.worldId(), p = this.player;
+    if (!this.home && w) this.home = { world: w, spot: { x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.yaw } };
+  }
+  private offerBack(): void {
+    const h = this.home;
+    if (!h || Session.mode === 'online') { this.home = null; return; }
+    setTimeout(() => {
+      if (this.current || this.lobby) return;
+      this.home = null;
+      const p = this.player.pos;
+      if (h.world === this.worldId() && Math.hypot(p.x - h.spot.x, p.z - h.spot.z) < 6) return;
+      this.hud.offer(t('ev.back'), () => void this.goTo(h.world, h.spot), () => {}, 15000);
+    }, 1500);
   }
 
   get others(): { id: string; name: string }[] {
@@ -153,9 +178,9 @@ export class Events implements EventsApi {
       spot: g.spot ?? (g.world ? { x: NaN, z: NaN, yaw: 0 } : { x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: +p.y.toFixed(2), yaw: +this.player.yaw.toFixed(2) }),
     };
   }
-  play(kind: string, o?: Record<string, OptVal>, solo?: () => void): void {
-    if (!this.others.length) { if (solo) solo(); else this.launch(this.alone(this.specOf(kind, o))); return; }
-    this.open(this.specOf(kind, o), [], solo ?? null);
+  play(kind: string, o?: Record<string, OptVal>, solo?: () => void, panel = false): void {
+    if (!panel && !this.others.length) { if (solo) solo(); else this.launch(this.alone(this.specOf(kind, o))); return; }
+    this.open(this.specOf(kind, o), [], solo ?? null, null, false);
   }
   /** Host a game for these people (`null` = everyone in the room). */
   host(kind: string, o?: Record<string, OptVal>, invite: string[] | null = null): void {
@@ -163,24 +188,25 @@ export class Events implements EventsApi {
   }
   gather(spec: EvSpec): Promise<EvStart | null> {
     if (!this.others.length) return Promise.resolve(this.alone(spec));
-    return new Promise((res) => this.open(spec, [], null, res));
+    return new Promise((res) => this.open(spec, [], null, res, false));
   }
   private alone(spec: EvSpec): EvStart {
     return { id: this.newId(), kind: spec.kind, host: this.net.myId, players: [this.net.myId], in: 0, title: spec.title, data: spec.data };
   }
   private newId(): string { return this.net.myId + '.' + Date.now().toString(36); }
 
-  private open(spec: EvSpec, invite: string[], solo: (() => void) | null, resolve: typeof this.resolve = null): void {
+  private open(spec: EvSpec, invite: string[], solo: (() => void) | null, resolve: typeof this.resolve = null, go = true): void {
     this.leave();
+    this.stopAll();
     this.solo = solo;
     this.resolve = resolve;
     this.readyAt = 0;
     this.since.clear();
-    this.lobby = { id: this.newId(), host: this.net.myId, spec, m: { [this.net.myId]: 'here' }, v: 0 };
+    this.lobby = { id: this.newId(), host: this.net.myId, spec, m: { [this.net.myId]: 'here' }, p: {}, v: 0 };
     this.show();
     if (invite.length) this.invite(invite);
     // the host goes to the game's place too (a hub start can happen from anywhere)
-    if (gameDef(spec.kind)) void this.travel(spec, 0, true);
+    if (go && gameDef(spec.kind)) void this.travel(spec, 0, true);
   }
   /** Host: change options or the game itself; everyone is moved if the place changed, and has to confirm again. */
   change(kind: string, o: Record<string, OptVal>): void {
@@ -211,15 +237,24 @@ export class Events implements EventsApi {
     Audio.sfx(on ? 'join' : 'ui');
     if (this.isHost) this.push(); else { this.net.event('ev.st', { id: lb.id, s: lb.m[this.net.myId] }); this.onLobby(); }
   }
+  /** My own choice (team…). */
+  choose(v: OptVal): void {
+    const lb = this.lobby;
+    if (!lb) return;
+    lb.p[this.net.myId] = v;
+    if (this.isHost) this.push(); else { this.net.event('ev.st', { id: lb.id, s: lb.m[this.net.myId], p: v }); this.onLobby(); }
+  }
+  /** «Отмена» / «Выйти» pressed. */
+  quit(): void { this.leave(); this.onIdle(); this.offerBack(); }
   /** Host: play now with whoever is here. */
   startNow(): void {
     const lb = this.lobby;
     if (!lb || !this.isHost || this.lack() > 0) return;
     const players = Object.keys(lb.m).filter((i) => i === this.net.myId || lb.m[i] === 'rdy' || lb.m[i] === 'here');
     if (players.length < 2) { this.playAlone(); return; }
-    const e: EvStart = { id: lb.id, kind: lb.spec.kind, host: lb.host, players, in: lb.spec.intro ?? 5, title: lb.spec.title, data: lb.spec.data };
-    for (const i in lb.m) if (lb.m[i] === 'inv' || lb.m[i] === 'way') this.net.event('ev.x', { id: lb.id });
-    this.net.event('ev.go', e); // fires locally too
+    const e: EvStart = { id: lb.id, kind: lb.spec.kind, host: lb.host, players, in: lb.spec.intro ?? 5, title: lb.spec.title, data: gameDef(lb.spec.kind) ? { ...(lb.spec.data as GameData), p: lb.p } : lb.spec.data };
+    this.net.event('ev.go', e); // fires locally too; repeated once, in case somebody's packet got lost
+    setTimeout(() => this.net.event('ev.go', { ...e, in: e.in - 0.6 }), 600);
   }
   /** Host with nobody to wait for: the usual single game. */
   playAlone(): void {
@@ -230,6 +265,7 @@ export class Events implements EventsApi {
     this.lobby = null;
     this.hide();
     const e = this.alone(lb.spec);
+    if (gameDef(e.kind)) e.data = { ...(e.data as GameData), p: lb.p };
     this.last = { spec: lb.spec, players: [this.net.myId] };
     if (res) res(e); else if (solo) solo(); else this.launch(e);
   }
@@ -261,8 +297,7 @@ export class Events implements EventsApi {
   }
 
   again(): void {
-    this.stopGame();
-    this.current = null;
+    this.stopAll();
     const l = this.last;
     if (!l) return;
     if (this.offer && this.offer.lb.spec.kind === l.spec.kind) { const o = this.offer; o.close(); this.offer = null; void this.accept(o.lb, o.from); return; }
@@ -278,7 +313,7 @@ export class Events implements EventsApi {
 
   call(title: string, world: string, spot: World['spawn']): number {
     const net = this.net, to = this.others.filter((p) => !net.playersIn(world).includes(p.id)).map((p) => p.id);
-    if (to.length) net.event('ev.inv', { lb: { id: this.newId(), host: net.myId, spec: { kind: 'come', title, world, spot }, m: {}, v: 0 } satisfies LobbyState, to, come: 1 });
+    if (to.length) net.event('ev.inv', { lb: { id: this.newId(), host: net.myId, spec: { kind: 'come', title, world, spot }, m: {}, p: {}, v: 0 } satisfies LobbyState, to, come: 1 });
     return to.length;
   }
 
@@ -309,13 +344,14 @@ export class Events implements EventsApi {
     else if (!this.readyAt) this.readyAt = now;
     else if (now - this.readyAt > 700) { this.readyAt = 0; this.startNow(); }
   }
-  private onStatus(d: { id: string; s: St }, from: string): void {
+  private onStatus(d: { id: string; s: St; p?: OptVal }, from: string): void {
     const lb = this.lobby;
     if (!lb || lb.id !== d.id || !this.isHost || from === lb.host) return;
     const taken = Object.keys(lb.m).filter((i) => i !== from && ['way', 'here', 'rdy'].includes(lb.m[i])).length;
-    if (d.s === 'way' && taken >= this.max()) { this.net.event('ev.full', { id: lb.id, to: from }); lb.m[from] = 'no'; } else lb.m[from] = d.s;
+    if (d.s === 'way' && taken >= this.max()) lb.m[from] = 'no'; else lb.m[from] = d.s;
+    if (d.p !== undefined) lb.p[from] = d.p;
     this.since.set(from, Date.now());
-    if (d.s === 'here') Audio.sfx('join');
+    if (d.s === 'here' && d.p === undefined) Audio.sfx('join');
     this.push();
   }
 
@@ -349,8 +385,8 @@ export class Events implements EventsApi {
 
   private async accept(lb: LobbyState, from: string): Promise<void> {
     if (this.lobby) this.leave();
-    this.stopGame();
-    this.current = null;
+    this.stopAll();
+    this.remember();
     this.lobby = { ...lb, host: from, m: { ...lb.m, [this.net.myId]: 'way' } };
     this.net.event('ev.st', { id: lb.id, s: 'way' });
     await this.arriveAt(lb.id);
@@ -375,7 +411,7 @@ export class Events implements EventsApi {
     this.lobby = { ...d, m: { ...d.m, [me]: other && mine === 'rdy' ? 'here' : mine } };
     // my own status travels separately: repeat it if the host has an older one
     if (d.m[me] !== this.lobby.m[me]) {
-      if (d.m[me] === 'no') { this.drop(t('ev.left')); return; }
+      if (d.m[me] === 'no') { this.drop(t(Object.values(d.m).filter((s) => s !== 'no' && s !== 'inv').length >= this.max() ? 'ev.full' : 'ev.missed')); return; }
       this.net.event('ev.st', { id: d.id, s: this.lobby.m[me] });
     }
     if (moved && mine !== 'way') { this.lobby.m[me] = 'way'; this.net.event('ev.st', { id: d.id, s: 'way' }); void this.arriveAt(d.id); }
@@ -388,8 +424,13 @@ export class Events implements EventsApi {
     try {
       const def = !Number.isFinite(s.spot.x), a = (i / 6) * Math.PI * 2, r = host ? 0 : 1.1;
       const sp = def ? undefined : { ...s.spot, x: s.spot.x + Math.cos(a) * r, z: s.spot.z + Math.sin(a) * r };
-      const near = this.worldId() === s.world;
-      if (!near) await this.goTo(s.world, sp);
+      // riding something here: rebuild the place, that is the clean way out of any vehicle
+      const near = this.worldId() === s.world && (host || !this.player.mount);
+      if (!near) {
+        await this.goTo(s.world, sp);
+        // another switch was under way: try again when it is over
+        for (let k = 0; k < 15 && this.worldId() !== s.world; k++) { await new Promise((ok) => setTimeout(ok, 400)); await this.goTo(s.world, sp); }
+      }
       else if (sp && !(host && !gameDef(s.kind)?.world)) {
         const p = this.player, col = p.world?.collision;
         const free = !col || !col.blocked(sp.x, sp.z, sp.y ?? 0);
@@ -397,13 +438,14 @@ export class Events implements EventsApi {
         p.yaw = sp.yaw;
         Audio.sfx('portal');
       }
-      for (const fn of this.arrivals.get(s.kind) ?? []) fn(i, s.data);
+      for (const fn of this.arrivals.get(s.kind) ?? []) fn(host ? 0 : i + 1, s.data);
     } finally { this.moving--; }
   }
 
   // ---------------------------------------------------------------- start (everyone in it)
   private onGo(e: EvStart, from: string): void {
     const me = this.net.myId, lb = this.lobby;
+    if (this.offer?.lb.id === e.id) { this.offer.close(); this.offer = null; }
     if (!e.players.includes(me)) { if (lb?.id === e.id) { this.drop(t('ev.missed')); } return; }
     if (!lb || lb.id !== e.id || lb.host !== from) return;
     this.last = { spec: lb.spec, players: e.players };
@@ -417,7 +459,6 @@ export class Events implements EventsApi {
   }
   private launch(e: EvStart): void {
     this.current = e;
-    this.last ??= null;
     if (e.players.length < 2) this.last = { spec: { kind: e.kind, title: e.title, data: e.data, world: this.worldId() ?? 'room', spot: { x: NaN, z: NaN, yaw: 0 } }, players: e.players };
     const run = gameDef(e.kind)?.run;
     if (run) { void run(this.ctx, e); return; }
@@ -443,6 +484,20 @@ export class Events implements EventsApi {
       if (was && this.lobby) { this.leave(); this.onIdle(); }
     });
   }
+  /** The «Игры» screen: everything that can be played with this room. */
+  hub(link: string): void {
+    if (this.lobby) { this.show(); return; }
+    this.ctx.openPanel((close) => { this.hubOpen = true; return hubPanel(this, this.net, link, close); }, () => { this.hubOpen = false; });
+  }
+  hubOpen = false;
+  /** Hub: walk somewhere together: I go there, the others get an offer. */
+  stroll(world: string): void {
+    const title = t(`lb.w.${world}` as Key);
+    void this.goTo(world).then(() => {
+      const w = this.worldId(), p = this.player;
+      if (w === world) this.call(title, world, { x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.yaw });
+    });
+  }
   private hide(): void {
     const c = this.closePanel;
     this.closePanel = null;
@@ -451,7 +506,7 @@ export class Events implements EventsApi {
   }
   whereOf(id: string): string {
     for (const w of ['room', 'city', 'arena', 'nether', 'attic', 'pool', 'island', 'table', 'flight', 'backrooms', 'epilogue', 'pad', 'drawn', 'workshop'])
-      if (this.net.playersIn(w).includes(id)) return t(`ev.w.${w}` as never);
+      if (this.net.playersIn(w).includes(id)) return t(`ev.w.${w}` as Key);
     return '';
   }
 

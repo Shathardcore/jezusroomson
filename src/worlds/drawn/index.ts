@@ -261,12 +261,8 @@ const factory: WorldFactory = (ctx) => {
       use: () => {
         const load = SIDE[path];
         if (!load) return void hud.toast(t('dw.soon'));
-        void load().then((m) => {
-          ctx.startMinigame(m.default(ctx));
-          // invite everyone online: whoever accepts appears at this booth and sits at the same table
-          const B = BOOTHS[k], busy = net.others('drawn').some((o) => Math.hypot(o.root.position.x - B.x, o.root.position.z - B.z) < 3.5);
-          if (net.online && net.roster.length > 1 && !busy) ctx.events.open(t(('dw.side.' + k) as never));
-        });
+        // with people around: the common lobby; alone: bots or «one screen» at the table itself
+        ctx.events.play({ monopoly: 'mono', crocodile: 'croc', alias: 'alias' }[k], undefined, () => void load().then((m) => ctx.startMinigame(m.default(ctx))));
       },
     };
   };

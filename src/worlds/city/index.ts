@@ -4,6 +4,7 @@
  * Modules: vehicles/traffic (cars, collisions, damage), destruct (breakable props), laser (church puzzle
  * + Web-slinger), web (swinging), plane, races, shops (placeholders for the economy block), missions.
  */
+import type { GameData } from '@/game/games';
 import * as THREE from 'three';
 import { Audio } from '@/engine/Audio';
 import { Avatar } from '@/game/Avatar';
@@ -161,6 +162,8 @@ const factory: WorldFactory = (ctx) => {
   const offs: (() => void)[] = [];
   // invited racers arrive ready to go: a car beside the line, the plane on the pad, or at the bone
   const readyAt = (tr: (typeof races.tracks)[number], i: number) => {
+    races.abort();
+    if (plane.active && tr.kind !== 'plane') plane.exit();
     if (tr.kind === 'car') {
       if (drive) leaveWheel();
       const s = Math.sin(tr.startH), c = Math.cos(tr.startH);
@@ -172,9 +175,17 @@ const factory: WorldFactory = (ctx) => {
       const F = plane.field;
       player.pos.set(F.pad.x, F.b.h, F.pad.z);
       plane.board();
+    } else {
+      if (drive) leaveWheel();
+      const a = i * 1.05;
+      player.pos.set(tr.start.x + (i ? Math.cos(a) * 0.9 : 0), tr.start.y, tr.start.z + (i ? Math.sin(a) * 0.9 : 0));
+      player.vy = 0;
     }
   };
-  for (const tr of races.tracks) offs.push(ctx.events.arrive('race.' + tr.id, (i) => readyAt(tr, i)));
+  offs.push(ctx.events.arrive('race', (i, data) => {
+    const tr = races.tracks.find((q) => q.id === (data as GameData).o.tr);
+    if (tr) readyAt(tr, i);
+  }));
   // a friend's workshop level: build it here first, then line up like on a city track
   offs.push(ctx.events.arrive('race.lvl', (i, data) => {
     const lv = (data as { lvl?: AnyLevel } | undefined)?.lvl;

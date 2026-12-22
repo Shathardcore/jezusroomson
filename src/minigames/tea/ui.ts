@@ -8,7 +8,7 @@ import { t, type Key } from '@/i18n';
 import { TARGETED_ITEMS, type ItemId, type Tea } from './rules';
 import { banner, rulesCard } from '../twentyone/help';
 
-export interface TeaHandlers { self(): void; serve(to: number): void; item(i: number, to?: number): void; leave(): void }
+export interface TeaHandlers { self(): void; serve(to: number): void; item(i: number, to?: number): void; leave(): void; /** «Another match» with the same people (null when alone). */ again: (() => void) | null }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: string) => {
   const e = document.createElement(tag);
@@ -192,6 +192,7 @@ export class TeaUi {
     mk(t('tea.drink'), 'E', () => this.h.self(), true);
     mk(t('tea.serve'), t('key.space'), () => this.serve(st, mine));
     mk(t('t21.leave'), 'Q', () => this.h.leave(), false, true);
+    if (st.phase === 'over' && this.h.again) { const b = el('button', 'b21 pri', t('pg.again')); b.addEventListener('click', this.h.again); btns.prepend(b); }
     this.me.append(btns);
   }
 }

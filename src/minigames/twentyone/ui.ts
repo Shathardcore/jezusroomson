@@ -4,7 +4,7 @@
  * Player names are user text, so they only ever go through textContent.
  */
 import { t, type Key } from '@/i18n';
-import { TARGETED, humanCount, total, openSum, type T21, type TrickId } from './rules';
+import { TARGETED, total, openSum, type T21, type TrickId } from './rules';
 import { banner, rulesCard } from './help';
 import { drawTrickCard, trickIconEl, TRICK_COLOR } from './art';
 
@@ -14,7 +14,8 @@ export interface UiHandlers {
   trick(i: number, to?: number): void;
   leave(): void;
   /** Lobby only: play without the Dealer (true) or with him. */
-  mode(noDealer: boolean): void;
+  /** «Another match» with the same people (null when alone). */
+  again: (() => void) | null;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: string) => {
@@ -189,7 +190,6 @@ export class T21Ui {
       if (st.noDealer) line = mine >= 0 && st.winners.includes(mine) ? t('t21.winPvp') : ws ? t('t21.wonBy', { p: ws }) : t('t21.over');
       else line = mine >= 0 && st.winners.includes(mine) ? t('t21.win') : st.winners.includes(0) ? t('t21.lose') : t('t21.over');
     }
-    if (st.phase === 'lobby') line += ' · ' + t(st.noDealer ? 't21.modePvp' : 't21.modeDealer') + (humanCount(st) >= 2 ? ' (B)' : '');
     if (this.pending >= 0) line = t('t21.pick');
     this.mid.append(el('div', 'turn21' + (myTurn ? ' mine' : ''), line));
     const lg = el('div', 'log21');
@@ -241,17 +241,7 @@ export class T21Ui {
     mk(t('t21.draw'), 'E', () => this.h.draw(), true);
     mk(t('t21.stand'), t('key.space'), () => this.h.stand());
     mk(t('t21.leave'), 'Q', () => this.h.leave());
-    if (st.phase === 'lobby') {
-      // with at least two players at the table the Dealer can sit out
-      const b = el('button', 'b21 mode21' + (st.noDealer ? ' on' : ''));
-      b.append(document.createTextNode(t(st.noDealer ? 't21.modePvp' : 't21.modeDealer') + ' '), el('kbd', '', 'B'));
-      const can = humanCount(st) >= 2;
-      b.disabled = !can;
-      b.title = can ? t('t21.modeHint') : t('t21.modeNeed');
-      b.addEventListener('click', () => this.h.mode(!st.noDealer));
-      btns.append(b);
-      if (!can) this.me.append(el('div', 'spect', t('t21.modeNeed')));
-    }
+    if (st.phase === 'over' && this.h.again) { const b = el('button', 'b21 pri', t('pg.again')); b.addEventListener('click', this.h.again); btns.prepend(b); }
     this.me.append(btns);
   }
 }

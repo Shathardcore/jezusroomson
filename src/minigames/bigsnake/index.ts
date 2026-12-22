@@ -1,8 +1,6 @@
 /**
  * «Большая змейка» on the room PC monitor (320×192 canvas): the head stays in the middle and the
  * world scrolls; Space hops over three cells and the head pops out of the monitor in 3D.
- * Versus: everyone who starts within 20 s gets the same map; ringing a big foe or the octopus
- * sends a foe into the rivals' worlds; a 1 Hz status line feeds a small scoreboard on the screen.
  */
 import * as THREE from 'three';
 import { Save } from '@/engine/Save';
@@ -11,14 +9,12 @@ import type { Minigame, WorldContext } from '@/game/types';
 import { screenCam } from '../snake';
 import { BigSnake, EK, MAXHP, W, H } from './sim';
 
-const VW = 320, VH = 192, RACE = 'bsn.race';
-interface Racer { name: string; score: number; len: number; over: boolean }
+const VW = 320, VH = 192;
 export interface Screen { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; mesh?: THREE.Mesh }
 
 export function bigSnake(ctx: WorldContext, screen: Screen, onEnd?: (b: BigSnake) => void): Minigame {
   const X = screen.canvas.getContext('2d')!;
-  let B: BigSnake | null = null, seed = (Math.random() * 1e9) | 0, raceStart = 0, sendT = 0, banked = false;
-  const racers = new Map<string, Racer>();
+  let B: BigSnake | null = null, seed = (Math.random() * 1e9) | 0, banked = false;
   const offs: (() => void)[] = [];
   const view = screenCam(ctx, screen.mesh);
 
@@ -186,13 +182,6 @@ export function bigSnake(ctx: WorldContext, screen: Screen, onEnd?: (b: BigSnake
     X.fillStyle = '#5be3a8'; X.fillText(t('bs.len', { n: b.s.length }), 58, 8);
     X.fillStyle = 'rgba(238,232,247,.85)'; X.fillText(t('bs.score', { n: b.score }), 128, 8);
     X.fillStyle = b.jumpCd > 0 || b.air ? 'rgba(238,232,247,.35)' : '#ffd24a'; X.fillText(t('bs.jump'), 236, 8);
-    // versus board
-    if (racers.size > 1) {
-      const rows = [...racers.entries()].sort((p, q) => q[1].score - p[1].score).slice(0, 4);
-      X.fillStyle = 'rgba(13,11,22,.6)'; X.fillRect(VW - 104, 17, 102, 4 + rows.length * 11);
-      X.font = '9px monospace';
-      rows.forEach(([id, r], i) => { X.fillStyle = id === ctx.net.myId ? '#5be3a8' : r.over ? 'rgba(238,232,247,.45)' : '#eee8f7'; X.fillText(`${i + 1}.${r.name.slice(0, 8)} ${r.score}`, VW - 100, 23 + i * 11); });
-    }
     if (b.msgT > 0 || b.over) {
       X.fillStyle = 'rgba(13,11,22,.74)'; X.fillRect(0, VH / 2 + 24, VW, 38);
       X.textAlign = 'center'; X.fillStyle = '#fff'; X.font = 'bold 15px monospace';
@@ -208,33 +197,16 @@ export function bigSnake(ctx: WorldContext, screen: Screen, onEnd?: (b: BigSnake
   };
   const tr = (k: string) => (k.startsWith('bs.') ? t(k as Key) : k);
 
-  // ---------- versus ----------
-  const joinRace = () => {
-    if (!ctx.net.online) return;
-    const r = ctx.shared.get<{ seed: number; at: number } | null>(RACE, null);
-    if (r && Date.now() - r.at < 20000) { seed = r.seed; raceStart = r.at; }
-    else { raceStart = Date.now(); ctx.shared.set(RACE, { seed, at: raceStart }); ctx.net.event('bsn.open', { name: ctx.net.nameOf(ctx.net.myId) }); }
-  };
-  offs.push(
-    ctx.net.onEvent('bsn.st', (d, from) => { const v = d as { s: number; score: number; len: number; over: boolean }; if (v.s === raceStart) racers.set(from, { name: ctx.net.nameOf(from), score: v.score, len: v.len, over: v.over }); }),
-    ctx.net.onEvent('bsn.curse', (d, from) => { const v = d as { s: number; size: 1 | 2 | 3 }; if (from !== ctx.net.myId && v.s === raceStart && B && !B.over) { B.curse(v.size); B.note('bs.m.cursed', ctx.net.nameOf(from), 1.6); } }),
-    ctx.net.onEvent('bsn.open', (d, from) => { if (from !== ctx.net.myId) ctx.hud.toast(t('bs.raceOpen', { p: String((d as { name?: string }).name ?? '') }), false, 5000); }),
-  );
-  const sendStatus = () => { if (ctx.net.online && B) { ctx.net.event('bsn.st', { s: raceStart, score: B.score, len: B.s.length, over: B.over }); racers.set(ctx.net.myId, { name: ctx.net.nameOf(ctx.net.myId), score: B.score, len: B.s.length, over: B.over }); } };
-
   const bank = () => {
     if (!B || banked) return;
     banked = true;
     if (B.score > Save.get('rec.bsnake', 0)) Save.set('rec.bsnake', B.score);
     void ctx.wallet.earn('rec.bsnake', B.score); ctx.wallet.track('mini');
-    sendStatus();
     onEnd?.(B);
   };
   const begin = () => {
-    racers.clear();
     arcs.length = 0;
-    joinRace();
-    B = new BigSnake(seed, ctx.net.online);
+    B = new BigSnake(seed);
     banked = false;
     seed = (Math.random() * 1e9) | 0;
   };
@@ -252,9 +224,9 @@ export function bigSnake(ctx: WorldContext, screen: Screen, onEnd?: (b: BigSnake
         case 'ring': ctx.sfx('gate'); break;
         case 'slam': ctx.sfx('whoosh'); break;
         case 'cursed': ctx.sfx('bad'); break;
-        case 'octHit': ctx.sfx('roar'); if (ctx.net.online) ctx.net.event('bsn.curse', { s: raceStart, size: 3 }); break;
+        case 'octHit': ctx.sfx('roar'); break;
         case 'octDead': ctx.sfx('win'); if (!ctx.flag('ach.bsnBoss')) { ctx.flag('ach.bsnBoss', true); ctx.hud.toast('🐙 ' + t('bs.ach'), true, 4000); } bank(); break;
-        case 'cap3': ctx.sfx('fix'); if (!ctx.flag('ach.bsnTrap')) { ctx.flag('ach.bsnTrap', true); ctx.hud.toast('🔲 ' + t('bs.achTrap'), true); } if (ctx.net.online) ctx.net.event('bsn.curse', { s: raceStart, size: 2 }); break;
+        case 'cap3': ctx.sfx('fix'); if (!ctx.flag('ach.bsnTrap')) { ctx.flag('ach.bsnTrap', true); ctx.hud.toast('🔲 ' + t('bs.achTrap'), true); } break;
         case 'cap2': ctx.sfx('fix'); break;
         case 'cap1': ctx.sfx('pop'); break;
         default: break;
@@ -285,7 +257,6 @@ export function bigSnake(ctx: WorldContext, screen: Screen, onEnd?: (b: BigSnake
       if (!B) return;
       B.update(dt);
       events();
-      if ((sendT += dt) > 1) { sendT = 0; sendStatus(); }
       draw();
     },
     stop() {

@@ -5,6 +5,7 @@
  * vehicle when the countdown ends race too, checkpoints are broadcast for live places, and the ones
  * behind get faster nitro / thrust (catch-up), so friends of different skill stay close.
  */
+import { gameData } from '@/game/games';
 import * as THREE from 'three';
 import { box, cyl, label, mat } from '@/engine/build';
 import { Save } from '@/engine/Save';
@@ -145,7 +146,7 @@ export class Races {
         at: tr.kind === 'web' ? this.bone.position : tr.start.clone().setY(1),
         label: () => `${t(tr.kind === 'web' ? 'rc.bone' : 'rc.start', { name: t(tr.name) })}${this.best(tr.id) ? ' · ' + t('rc.rec', { t: fmt(this.best(tr.id)) }) : ''}`,
         enabled: () => !this.run && !d.busy() && this.ready(tr),
-        use: () => void this.start(tr),
+        use: () => this.start(tr),
       });
     }
     this.offs.push(ctx.net.onEvent('race.go', (dd, from) => {
@@ -158,7 +159,11 @@ export class Races {
       ctx.hud.toast(t('rc.invite', { name: ctx.net.nameOf(from), race: this.title(tr), s: Math.round(e.in) }), true, 4500);
     }));
     // invited guests start with the host after the shared intro (game/events.ts)
-    for (const tr of this.tracks) this.offs.push(ctx.events.on('race.' + tr.id, (e) => { if (!this.run) this.begin(tr, false, e.in, true); }));
+    this.offs.push(ctx.events.onAway(() => this.abort()));
+    this.offs.push(ctx.events.on('race', (e) => {
+      const tr = this.tracks.find((q) => q.id === gameData(e).o.tr);
+      if (tr && !this.run) this.begin(tr, e.host === ctx.net.myId, Math.max(3, e.in), e.players.length > 1);
+    }));
     // a friend's workshop level: the level itself comes with the start
     this.offs.push(ctx.events.on('race.lvl', (e) => {
       const lv = (e.data as { lvl?: AnyLevel } | undefined)?.lvl;
@@ -259,13 +264,13 @@ export class Races {
   }
 
   /** Start pressed at the line: with other players online, invite them first (they get teleported here). */
-  private async start(tr: Track): Promise<void> {
+  private start(tr: Track): void {
     const net = this.ctx.net;
-    if (!net.online || net.roster.length < 2 || tr.custom) { this.begin(tr, true, tr.custom && net.roster.length > 1 ? 6 : 3); return; }
-    const e = await this.ctx.events.gather({ kind: 'race.' + tr.id, title: t(tr.name), world: 'city', spot: { x: tr.start.x, z: tr.start.z, y: tr.start.y, yaw: tr.startH } });
-    if (!e || this.run) return;
-    this.begin(tr, true, e.in, e.players.length > 1);
+    if (tr.custom) this.begin(tr, true, net.roster.length > 1 ? 6 : 3);
+    else this.ctx.events.play('race', { tr: tr.id }, () => this.begin(tr, true, 3));
   }
+  /** Taken away to another start (or another game): drop the current race quietly. */
+  abort(): void { if (this.run) this.end(false, t('rc.quit')); }
 
   private begin(tr: Track, host: boolean, count?: number, mp?: boolean): void {
     const others = mp ?? this.ctx.net.playersIn('city').length > 1;

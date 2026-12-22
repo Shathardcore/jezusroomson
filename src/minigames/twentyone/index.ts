@@ -4,6 +4,8 @@
  */
 import { Save } from '@/engine/Save';
 import { t } from '@/i18n';
+import { gameData } from '@/game/games';
+import type { EvStart } from '@/game/events';
 import type { Minigame, WorldContext } from '@/game/types';
 import type { T21Table } from './table';
 import { T21Ui } from './ui';
@@ -31,7 +33,26 @@ export function standUp(ctx: WorldContext): void {
 /** Where seat `i` sits (x, z). */
 export const seatXZ = (i: number, dealerAt: [number, number] = [0, -1.25]): [number, number] => (i === 0 ? dealerAt : CHAIRS[(i - 1) % CHAIRS.length]);
 
-export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void, dealerAt: [number, number] = [0, -1.25]): Minigame {
+/**
+ * People from the common lobby sit down one by one: once all of them have a chair (or after 7 s) the host calls
+ * `begin`. Returns the per-frame check.
+ */
+export function seatAll(ctx: WorldContext, ev: EvStart | undefined, state: () => { phase: string; seats: { id: string }[] } | null, begin: () => void): () => void {
+  if (!ev || ev.players.length < 2 || ev.host !== ctx.net.myId) return () => {};
+  const at = performance.now();
+  let done = false;
+  return () => {
+    const st = state();
+    if (done || st?.phase !== 'lobby') return;
+    const need = ev.players.filter((id) => ctx.net.roster.some((p) => p.id === id));
+    if (!need.every((id) => st.seats.some((s) => s.id === id)) && performance.now() - at < 7000) return;
+    done = true;
+    begin();
+  };
+}
+
+export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void, dealerAt: [number, number] = [0, -1.25], ev?: EvStart): Minigame {
+  const deal = seatAll(ctx, ev, () => table.state, () => table.begin(!gameData(ev!).o.dealer));
   let ui: T21Ui | null = null;
   let off: (() => void) | null = null;
   let tick = 0;
@@ -56,8 +77,6 @@ export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void,
     const n = Number(e.key);
     if (n >= 1 && n <= 4) { const st = table.state; if (st) ui?.pickTrick(n - 1, st, table.mySeat()); e.preventDefault(); }
     if (e.code === 'Escape' && ui?.cancelPick()) { render(); e.preventDefault(); e.stopPropagation(); }
-    // B: play with / without the Dealer (lobby, two or more players)
-    if (e.code === 'KeyB') { const st = table.state; if (st?.phase === 'lobby' && table.mySeat() >= 0) table.setNoDealer(!st.noDealer); }
   };
   const react = () => {
     const st = table.state, me = table.mySeat();
@@ -91,7 +110,7 @@ export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void,
         stand: () => table.send({ a: 'stand' }),
         trick: (i, to) => table.send({ a: 'trick', i, to }),
         leave: () => ctx.stopMinigame(),
-        mode: (off) => table.setNoDealer(off),
+        again: ev && ev.players.length > 1 ? () => ctx.events.again() : null,
       });
       off = table.onChange(() => { react(); render(); });
       addEventListener('keydown', onKey, true);
@@ -111,6 +130,7 @@ export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void,
         if (a === 'up' || a === 'use' || a === 'jump') { ui.aimFire(st, me); render(); return true; }
         if (a === 'quit' || a === 'down') { ui.cancelPick(); render(); return true; }
       }
+      if (a === 'use' && st.phase === 'over' && ev && ev.players.length > 1) { ctx.events.again(); return true; }
       if (a === 'use') { table.send({ a: 'draw' }); return true; }
       if (a === 'jump') { table.send({ a: 'stand' }); return true; }
       if (a === 'left' || a === 'right') { if (ui && n) { ui.sel = (ui.sel + (a === 'left' ? n - 1 : 1)) % n; render(); } return true; }
@@ -119,6 +139,7 @@ export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void,
       return false;
     },
     update(dt) {
+      deal();
       // refresh the lobby countdown once a second
       if ((tick += dt) > 0.5) { tick = 0; if (table.state?.phase === 'lobby') render(); }
     },

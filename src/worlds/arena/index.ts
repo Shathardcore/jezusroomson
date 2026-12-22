@@ -16,6 +16,8 @@ import * as THREE from 'three';
 import { Save } from '@/engine/Save';
 import { STAKES, fmtTok, type WeaponId } from '@/game/economy';
 import { Gunplay, type GunTarget } from '@/game/gunplay';
+import type { EvStart } from '@/game/events';
+import { gameData } from '@/game/games';
 import type { World, WorldFactory } from '@/game/types';
 import { WEAPONS, WEAPON_IDS, buildGun } from '@/game/weapons';
 import { t, type Key } from '@/i18n';
@@ -77,9 +79,6 @@ const factory: WorldFactory = (ctx) => {
 
   const meIn = () => M.players.includes(net.myId);
   const arenaHost = () => [...net.playersIn('arena')].sort()[0] ?? net.myId;
-  /** capture mode: team each player asked for in the lobby ('' = any); kept by the arena host in `ar.tp` */
-  let TP: Record<string, 'a' | 'b'> = ctx.shared.get<Record<string, 'a' | 'b'>>('ar.tp', {});
-  let redrawLobby: (() => void) | null = null;
   const amHost = () => arenaHost() === net.myId;
   /** the player who runs the match: its starter, or whoever took over when it left */
   const isHost = (id: string) => id === arenaHost() || (!!M.host && id === M.host);
@@ -368,7 +367,7 @@ const factory: WorldFactory = (ctx) => {
       player.frozen = false;
       myGuns = [...WEAPON_IDS];
       guns.heal(); guns.refill(); guns.select(null);
-      if (prevPhase !== 'lobby') putMe(lobbyPos(), -Math.PI / 2);
+      if (prevPhase !== 'lobby') { putMe(lobbyPos(), -Math.PI / 2); ctx.events.done(); }
     }
     drawHud();
   };
@@ -508,17 +507,6 @@ const factory: WorldFactory = (ctx) => {
     const i = (d as { i?: number })?.i;
     if (typeof i === 'number' && PK[i] && !PK[i][4]) takePick(i, from);
   }));
-  offs.push(ctx.shared.watch('ar.tp', (v) => { TP = (v as Record<string, 'a' | 'b'>) ?? {}; redrawLobby?.(); }));
-  offs.push(net.onEvent('ar.tm', (d, from) => {
-    if (!amHost()) return;
-    const tm = (d as { t?: string })?.t;
-    const next = { ...TP };
-    for (const id of Object.keys(next)) if (!net.playersIn('arena').includes(id)) delete next[id];
-    if (tm === 'a' || tm === 'b') next[from] = tm; else delete next[from];
-    ctx.shared.set('ar.tp', next);
-  }));
-  // my saved wish goes to the host on arrival (the host may have changed since)
-  { const mine = Save.get<string>('arenaTeam', ''); if (mine) setTimeout(() => { if (!disposed) net.event('ar.tm', { t: mine }); }, 1200); }
   offs.push(net.onEvent('ar.go', (d, from) => { if (amHost() && M.phase === 'lobby') void startMatch(d as GoOpts, from); }));
   offs.push(net.onEvent('ar.up', () => { /* respawned: nothing to do, positions come with poses */ }));
 
@@ -615,7 +603,7 @@ const factory: WorldFactory = (ctx) => {
   };
 
   // ------------------------------------------------------------------ host: match flow
-  interface GoOpts { mode: Mode; size: number; stake: number; bots: boolean }
+  interface GoOpts { mode: Mode; size: number; stake: number; bots: boolean; players?: string[]; team?: Record<string, 'a' | 'b' | ''> }
   const pickTimers = new Map<number, number>();
   const takePick = (i: number, by: string) => {
     PK = PK.map((p, j) => (j === i ? [p[0], p[1], p[2], p[3], by] : p)) as Pick[];
@@ -626,7 +614,7 @@ const factory: WorldFactory = (ctx) => {
   };
   const startMatch = async (o: GoOpts, from: string) => {
     const mode: Mode = (['ffa', 'zone', 'cap'] as Mode[]).includes(o?.mode) ? o.mode : 'ffa';
-    const humans = [...net.playersIn('arena')].sort().slice(0, mode === 'cap' ? 6 : 8);
+    const humans = [...net.playersIn('arena')].filter((id) => !o.players || o.players.includes(id)).sort().slice(0, mode === 'cap' ? 6 : 8);
     const size = mode === 'cap' ? (o.size === 3 ? 3 : 2) : 0;
     let nb = 0;
     if (mode === 'cap') nb = Math.max(0, size * 2 - humans.length);
@@ -639,7 +627,7 @@ const factory: WorldFactory = (ctx) => {
       const cnt = { a: 0, b: 0 };
       const free: string[] = [];
       for (const id of humans) {
-        const w = TP[id];
+        const w = o.team?.[id];
         if (w && cnt[w] < size) { team[id] = w; cnt[w]++; } else free.push(id);
       }
       for (const id of free) { const tm = cnt.a <= cnt.b ? 'a' : 'b'; team[id] = tm; cnt[tm]++; }
@@ -759,117 +747,19 @@ const factory: WorldFactory = (ctx) => {
     if (m?.k && (!m.to || m.to === net.myId)) hud.toast(t(m.k as Key), false, 4000);
   }));
 
-  // ------------------------------------------------------------------ lobby terminal
-  const lobbyPanel = () => {
-    const last = Save.get<{ mode: Mode; size: number; stake: number; bots: boolean }>('arena', { mode: 'ffa', size: 2, stake: 0, bots: true });
-    const o = { ...last };
-    ctx.openPanel((close) => {
-      const p = document.createElement('div');
-      p.className = 'panel ar-lobby';
-      const draw = () => {
-        const n = net.playersIn('arena').length;
-        p.innerHTML = '';
-        const hd = document.createElement('div');
-        hd.className = 'shop-hd';
-        hd.innerHTML = `<h2 style="color:#5be3a8">🎯 ${t('ar.title')}</h2><div class="shop-bal">${fmtTok(wallet.bal)}</div>`;
-        p.append(hd);
-        const sub = document.createElement('p');
-        sub.className = 'hint';
-        sub.textContent = t('ar.here', { n });
-        p.append(sub);
-        const modes = document.createElement('div');
-        modes.className = 'ar-modes';
-        for (const m of ['ffa', 'zone', 'cap'] as Mode[]) {
-          const b = document.createElement('button');
-          b.className = 'shop-item ar-mode';
-          b.setAttribute('aria-pressed', String(o.mode === m));
-          b.innerHTML = `<span class="shop-ic">${MODE_ICON[m]}</span><span class="shop-it"></span><small></small>`;
-          (b.children[1] as HTMLElement).textContent = t(('ar.m.' + m) as Key);
-          (b.children[2] as HTMLElement).textContent = t(('ar.d.' + m) as Key);
-          b.onclick = () => { o.mode = m; ctx.sfx('ui'); draw(); };
-          modes.append(b);
-        }
-        p.append(modes);
-        const row = (label: string, opts: [string, boolean, () => void, boolean?][]) => {
-          const r = document.createElement('div');
-          r.className = 'ar-row';
-          const l = document.createElement('label');
-          l.textContent = label;
-          const seg = document.createElement('div');
-          seg.className = 'seg';
-          for (const [txt, on, fn, dis] of opts) {
-            const b = document.createElement('button');
-            b.textContent = txt;
-            b.setAttribute('aria-pressed', String(on));
-            b.disabled = !!dis;
-            b.onclick = () => { fn(); ctx.sfx('ui'); draw(); };
-            seg.append(b);
-          }
-          r.append(l, seg);
-          p.append(r);
-        };
-        if (o.mode === 'cap') {
-          row(t('ar.size'), [['2 × 2', o.size === 2, () => { o.size = 2; }], ['3 × 3', o.size === 3, () => { o.size = 3; }]]);
-          // team choice: every player picks their own side, everyone sees the line-up
-          const mine = TP[net.myId] ?? '';
-          const pick = (tm: '' | 'a' | 'b') => () => { Save.set('arenaTeam', tm); TP = { ...TP }; if (tm) TP[net.myId] = tm; else delete TP[net.myId]; net.event('ar.tm', { t: tm }); };
-          row(t('ar.team'), [[t('ar.teamA'), mine === 'a', pick('a')], [t('ar.teamAny'), !mine, pick('')], [t('ar.teamB'), mine === 'b', pick('b')]]);
-          const here = net.playersIn('arena');
-          const cols = document.createElement('div');
-          cols.className = 'ar-teams';
-          for (const tm of ['a', '', 'b'] as const) {
-            const c = document.createElement('div');
-            c.className = 'ar-tcol ' + (tm === 'a' ? 'tmA' : tm === 'b' ? 'tmB' : 'tmN');
-            const h = document.createElement('b');
-            h.textContent = tm === 'a' ? t('ar.teamA') : tm === 'b' ? t('ar.teamB') : t('ar.teamAny');
-            c.append(h);
-            for (const id of here.filter((x) => (TP[x] ?? '') === tm)) {
-              const li = document.createElement('span');
-              li.textContent = net.nameOf(id) + (id === net.myId ? ` (${t('ar.you')})` : '');
-              c.append(li);
-            }
-            cols.append(c);
-          }
-          p.append(cols);
-          const full = (['a', 'b'] as const).find((tm) => here.filter((x) => TP[x] === tm).length > o.size);
-          if (full) { const w = document.createElement('p'); w.className = 'hint'; w.textContent = t('ar.teamFull', { n: o.size }); p.append(w); }
-        }
-        else row(t('ar.bots'), [[t('ar.botsOn'), o.bots, () => { o.bots = true; }], [t('ar.botsOff'), !o.bots, () => { o.bots = false; }]]);
-        row(t('ar.stake'), STAKES.map((s) => [s ? fmtTok(s) : t('ar.noBet'), o.stake === s, () => { o.stake = s; }, s > 0 && (!wallet.canStake || wallet.bal < s)] as [string, boolean, () => void, boolean]));
-        const note = document.createElement('p');
-        note.className = 'hint';
-        note.textContent = !wallet.signedIn ? t('ar.guestNote') : o.stake ? t('ar.stakeNote', { n: fmtTok(o.stake) }) : t('ar.freeNote');
-        p.append(note);
-        const act = document.createElement('div');
-        act.className = 'row';
-        const go = document.createElement('button');
-        go.className = 'btn primary';
-        go.textContent = t('ar.start');
-        go.disabled = M.phase !== 'lobby';
-        go.onclick = () => { Save.set('arena', o); ctx.sfx('ui'); net.event('ar.go', o); close(); };
-        const back = document.createElement('button');
-        back.className = 'btn ghost small';
-        back.textContent = t('ar.close');
-        back.onclick = () => { ctx.sfx('ui'); close(); };
-        act.append(back);
-        if (net.online && net.roster.length > net.playersIn('arena').length) {
-          const call = document.createElement('button');
-          call.className = 'btn ghost small';
-          call.textContent = t('ar.call');
-          call.onclick = () => {
-            ctx.sfx('ui');
-            const n = ctx.events.call(t('ar.title'), 'arena', { x: -23, z: 2.5, yaw: -Math.PI / 2 });
-            ctx.hud.toast(t('ar.called', { n }));
-          };
-          act.append(call);
-        }
-        act.append(go);
-        p.append(act);
-      };
-      draw();
-      redrawLobby = () => { if (p.isConnected) draw(); else redrawLobby = null; };
-      return p;
-    });
+  // ------------------------------------------------------------------ start: the common lobby (game/events.ts)
+  const fromLobby = (e: EvStart) => {
+    const { o, p } = gameData(e);
+    if (e.host !== net.myId) return;
+    Save.set('arena', { mode: o.mode, size: +o.size, stake: +o.stake, bots: !!o.bots });
+    // whoever runs the arena starts the match so that its own countdown ends with the common one
+    const go = { mode: o.mode as Mode, size: +o.size, stake: +o.stake, bots: !!o.bots, players: e.players, team: p as GoOpts['team'] } satisfies GoOpts;
+    setTimeout(() => { if (!disposed) net.event('ar.go', go); }, Math.max(0, (e.in - COUNT) * 1000));
+  };
+  offs.push(ctx.events.on('arena', fromLobby));
+  const openLobby = () => {
+    const l = Save.get<{ mode: Mode; size: number; stake: number; bots: boolean }>('arena', { mode: 'ffa', size: 2, stake: 0, bots: true });
+    ctx.events.play('arena', { mode: l.mode, size: l.size, stake: 0, bots: l.bots ? 1 : 0 }, undefined, true);
   };
 
   // ------------------------------------------------------------------ the world
@@ -883,7 +773,7 @@ const factory: WorldFactory = (ctx) => {
     get music() { return running() ? 'fight' : 'city'; },
     get customControl() { return spect || !!deathCam; },
     interactables: [
-      { id: 'ar.kiosk', label: 'ar.kiosk', at: KIOSK.clone().setY(1.1), radius: 2.2, enabled: () => M.phase === 'lobby', use: () => lobbyPanel() },
+      { id: 'ar.kiosk', label: 'ar.kiosk', at: KIOSK.clone().setY(1.1), radius: 2.2, enabled: () => M.phase === 'lobby', use: openLobby },
       {
         id: 'ar.exit', label: 'ar.exit', at: EXIT.clone().setY(1.2), radius: 2.2, enabled: () => !running() || !meIn(), use: () => {
           ctx.sfx('door');
