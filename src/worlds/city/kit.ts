@@ -497,38 +497,55 @@ function skateMat(): THREE.MeshStandardMaterial {
     }
     c.globalAlpha = 1;
   });
-  return (skateM = new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 }));
+  return (skateM = new THREE.MeshStandardMaterial({ map: t, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
 }
-const waterM = new THREE.MeshStandardMaterial({ color: 0x2f6aa0, roughness: 0.22, metalness: 0.15, transparent: true, opacity: 0.82, depthWrite: false });
+const waterM = new THREE.MeshStandardMaterial({ color: 0x2f6aa0, roughness: 0.22, metalness: 0.15, transparent: true, opacity: 0.82, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -16 });
 const lakeBedM = mat(0x3a5a4a, { roughness: 1 });
 const lawnM = mat(0x3f6e30, { roughness: 1, flatShading: true });
 const sandM = mat(0xcab88a, { roughness: 1 });
 
+/** Lay a cell-local zone surface over the relief: every vertex follows the street→terrace bank (gen.ts groundH)
+ *  relative to the terrace the zone group stands on. Own geometry per cell, freed when the cell unloads. */
+function drape(cx: number, cz: number, geo: THREE.BufferGeometry, ox: number, oz: number): THREE.BufferGeometry {
+  const g = geo.clone(), a = g.attributes.position, base = cellBase(cx, cz);
+  const x0 = cx * CELL + ox, z0 = cz * CELL + oz;
+  for (let i = 0; i < a.count; i++) a.setY(i, a.getY(i) + groundH(x0 + a.getX(i), z0 + a.getZ(i)) - base);
+  g.computeVertexNormals();
+  g.userData.draped = true;
+  return g;
+}
+// zone surfaces lie a few cm over the ground tiles: pull them forward in depth so the tiles never show through
+for (const m of [dirtM, lawnM]) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4; }
+sandM.polygonOffset = true; sandM.polygonOffsetFactor = -3; sandM.polygonOffsetUnits = -8; // sand over the lawn, water over both
 function zoneGround(cx: number, cz: number, g: THREE.Group): void {
   const z = zone(cx, cz);
+  const dm = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, zz: number) =>
+    mesh(g, drape(cx, cz, geo, x, zz), m, x, y, zz, false);
   if (z === 'dirt') {
     const hv = hillsOf(cx, cz);
     const [ax, az] = hv === 3 ? [0, 0] : rampAxis(cx, cz);
-    mesh(g, dirtGround(hv, ax, az), dirtM, 0, 0, 0, false).receiveShadow = true;
+    dm(dirtGround(hv, ax, az), dirtM, 0, 0, 0).receiveShadow = true;
   }
   else if (z === 'skate') {
-    const s = mesh(g, G('slab', () => new THREE.PlaneGeometry(18.8, 18.8).rotateX(-Math.PI / 2)), skateMat(), 15, 0.025, 15, false);
+    const s = dm(G('slab', () => new THREE.PlaneGeometry(18.8, 18.8, 24, 24).rotateX(-Math.PI / 2)), skateMat(), 15, 0.025, 15);
     s.receiveShadow = true;
   } else if (z === 'lake') {
-    mesh(g, G('lawnL', () => new THREE.PlaneGeometry(18.8, 18.8).rotateX(-Math.PI / 2)), lawnM, 15, 0.02, 15, false);
-    mesh(g, G('sand', () => new THREE.CircleGeometry(8.4, 28).rotateX(-Math.PI / 2)), sandM, 15, 0.035, 15, false);
-    mesh(g, G('lakeBed', () => {
+    dm(G('lawnL', () => new THREE.PlaneGeometry(18.8, 18.8, 24, 24).rotateX(-Math.PI / 2)), lawnM, 15, 0.02, 15);
+    dm(G('sand', () => new THREE.RingGeometry(0.01, 8.4, 28, 6).rotateX(-Math.PI / 2)), sandM, 15, 0.035, 15);
+    dm(G('lakeBed', () => {
       // the bowl under the water (gen.ts lakeH): wade in up to the waist, cars bog down
       const b = new THREE.RingGeometry(0.01, LAKE_R + 0.2, 36, 8).rotateX(-Math.PI / 2);
       const a = b.attributes.position;
       for (let i = 0; i < a.count; i++) a.setY(i, lakeH(15 + a.getX(i), 15 + a.getZ(i)) + 0.03);
       b.computeVertexNormals();
       return b;
-    }), lakeBedM, 15, 0, 15, false).receiveShadow = true;
-    mesh(g, G('lake', () => new THREE.CircleGeometry(7.4, 36).rotateX(-Math.PI / 2)), waterM, 15, 0.06, 15, false);
+    }), lakeBedM, 15, 0, 15).receiveShadow = true;
+    // the water stays level: keep it on the flat terrace (the bank ends 6.4 m from the middle)
+    mesh(g, G('lake', () => new THREE.CircleGeometry(LAKE_R, 36).rotateX(-Math.PI / 2)), waterM, 15, 0.06, 15, false);
     for (let k = 0; k < 9; k++) {
       const a = (k / 9) * Math.PI * 2 + 0.3;
-      mesh(g, G('reed', () => new THREE.ConeGeometry(0.12, 1.1, 5)), lawnM, 15 + Math.cos(a) * 7.5, 0.5, 15 + Math.sin(a) * 7.5);
+      const rx = 15 + Math.cos(a) * 6.8, rz = 15 + Math.sin(a) * 6.8;
+      mesh(g, G('reed', () => new THREE.ConeGeometry(0.12, 1.1, 5)), lawnM, rx, 0.5 + terrainH(cx * CELL + rx, cz * CELL + rz) - cellBase(cx, cz), rz);
     }
   }
 }
@@ -568,7 +585,10 @@ export class KitLayer {
       this.root.add(g);
       this.cells.set(k, { g, trig });
     }
-    for (const [k, c] of this.cells) if (!want.has(k)) { this.root.remove(c.g); this.cells.delete(k); }
+    for (const [k, c] of this.cells) if (!want.has(k)) {
+      this.root.remove(c.g); this.cells.delete(k);
+      c.g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry.userData.draped) m.geometry.dispose(); });
+    }
   }
   /** Piece mesh standing on the terrain (a ramp on a dirt hill sits on the ground under its middle). */
   private placed(p: Piece, trig: Trig[]): THREE.Group {
