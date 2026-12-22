@@ -159,6 +159,12 @@ export class Races {
     }));
     // invited guests start with the host after the shared intro (game/events.ts)
     for (const tr of this.tracks) this.offs.push(ctx.events.on('race.' + tr.id, (e) => { if (!this.run) this.begin(tr, false, e.in, true); }));
+    // a friend's workshop level: the level itself comes with the start
+    this.offs.push(ctx.events.on('race.lvl', (e) => {
+      const lv = (e.data as { lvl?: AnyLevel } | undefined)?.lvl;
+      if (!lv || this.run) return;
+      this.begin(this.prepCustom(lv), false, e.in, true);
+    }));
     this.offs.push(ctx.net.onEvent('race.cp', (dd, from) => {
       if (!this.run || from === ctx.net.myId) return;
       const e = dd as { id: string; cp: number; fin?: number };
@@ -176,12 +182,26 @@ export class Races {
 
   /** Race a workshop level now (the city already put me at its start). */
   startCustom(lv: AnyLevel, done: (win: boolean, time: number) => void): void {
+    const tr = this.prepCustom(lv);
+    tr.custom!.done = done;
+    const net = this.ctx.net;
+    if (!net.online || net.roster.length < 2) { this.begin(tr, true); return; }
+    // friends online: invite them to this level (they get its layout with the invite and race together)
+    void this.ctx.events.gather({ kind: 'race.lvl', title: lv.name, world: 'city', spot: { x: tr.start.x, z: tr.start.z, y: tr.start.y, yaw: tr.startH }, data: { lvl: lv } }).then((e) => {
+      if (this.run) return;
+      if (!e) { this.begin(tr, true); return; }
+      this.begin(tr, true, e.in, e.players.length > 1);
+    });
+  }
+  /** Put a workshop level in the city (layout + track) and return its track. */
+  prepCustom(lv: AnyLevel): Track {
+    const had = this.tracks.find((q) => q.id === 'lvl:' + lv.id);
+    if (had) return had;
     this.dropCustom();
     if (lv.kind === 'track') this.d.layout((lv.data as TrackData).pieces);
     const tr = this.trackOf(lv);
-    tr.custom!.done = done;
     this.tracks.push(tr);
-    this.begin(tr, true);
+    return tr;
   }
   /** Track for a workshop level: medals from the course length. */
   private trackOf(lv: AnyLevel): Track {
@@ -253,7 +273,7 @@ export class Races {
     this.run = { tr, i: 0, t: 0, count: c, rivals: new Map(), mp: others };
     this.invite = null;
     // workshop levels still announce themselves (guests need the level); built-in tracks go through ctx.events
-    if (host && others && tr.custom) this.ctx.net.event('race.go', { id: tr.id, in: c, lvl: tr.custom?.level });
+
     this.ctx.sfx('blip');
     if (tr.kind === 'web') { this.bone.visible = this.beacon.visible = false; this.ctx.hud.toast(t('rc.webGo'), true, 4000); }
     this.buildRings();

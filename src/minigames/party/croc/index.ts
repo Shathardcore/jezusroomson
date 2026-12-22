@@ -309,6 +309,7 @@ export function drawingGame(ctx: WorldContext, world: string): Minigame {
   function render(): void {
     const s = table.state;
     if (!shell) return;
+    shell.ended(s?.phase === 'over', () => table.join(), () => ctx.stopMinigame());
     if (!s || s.phase === 'lobby') {
       mode = 'lobby';
       shell.status(t('pg.croc.sub'));
@@ -356,6 +357,7 @@ export function drawingGame(ctx: WorldContext, world: string): Minigame {
       render();
     },
     action(a) {
+      if (a === 'use' && shell?.isEnded) { table.join(); return true; }
       const s = table.state;
       if (a === 'use' && s?.local && s.stage === 'draw') { table.send({ a: 'ok' }); return true; }
       return a !== 'quit' && a !== 'menu';

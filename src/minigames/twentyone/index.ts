@@ -12,6 +12,22 @@ export { T21Table } from './table';
 
 /** Chairs around the near side of the attic table (seat 0, the dealer, sits across it). */
 export const CHAIRS: [number, number][] = [[0, 1.55], [-1.35, 1.2], [1.35, 1.2], [-1.6, 0.25]];
+/**
+ * Leaving the table: the chair stands inside the table's collider, so walk the player outwards
+ * (away from the table centre, then fanning sideways) to the first free spot. Used to leave you stuck.
+ */
+export function standUp(ctx: WorldContext): void {
+  const p = ctx.player, col = p.world?.collision;
+  if (!col) return;
+  const a0 = Math.atan2(p.pos.x, p.pos.z);
+  for (let r = Math.hypot(p.pos.x, p.pos.z); r < 4; r += 0.1) {
+    for (const da of [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8]) {
+      const x = Math.sin(a0 + da) * r, z = Math.cos(a0 + da) * r;
+      if (!col.blocked(x, z, 0)) { p.pos.set(x, 0, z); p.yaw = Math.atan2(x, z) + Math.PI; p.pitch = 0; return; }
+    }
+  }
+}
+
 /** Where seat `i` sits (x, z). */
 export const seatXZ = (i: number, dealerAt: [number, number] = [0, -1.25]): [number, number] => (i === 0 ? dealerAt : CHAIRS[(i - 1) % CHAIRS.length]);
 
@@ -40,6 +56,8 @@ export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void,
     const n = Number(e.key);
     if (n >= 1 && n <= 4) { const st = table.state; if (st) ui?.pickTrick(n - 1, st, table.mySeat()); e.preventDefault(); }
     if (e.code === 'Escape' && ui?.cancelPick()) { render(); e.preventDefault(); e.stopPropagation(); }
+    // B: play with / without the Dealer (lobby, two or more players)
+    if (e.code === 'KeyB') { const st = table.state; if (st?.phase === 'lobby' && table.mySeat() >= 0) table.setNoDealer(!st.noDealer); }
   };
   const react = () => {
     const st = table.state, me = table.mySeat();
@@ -66,8 +84,8 @@ export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void,
     id: 't21',
     fov: 52,
     wantsDirs: true,
+    freeMouse: true,
     start() {
-      ctx.input.unlock();
       ui = new T21Ui({
         draw: () => table.send({ a: 'draw' }),
         stand: () => table.send({ a: 'stand' }),
@@ -87,6 +105,12 @@ export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void,
       const st = table.state, me = table.mySeat();
       if (!st || me < 0) return a !== 'quit';
       const n = st.seats[me].tricks.length;
+      // picking a victim for a trick: A/D choose, W/E confirm, Q/Esc cancel
+      if (ui?.picking) {
+        if (a === 'left' || a === 'right') { ui.aimMove(a === 'left' ? -1 : 1, st, me); return true; }
+        if (a === 'up' || a === 'use' || a === 'jump') { ui.aimFire(st, me); render(); return true; }
+        if (a === 'quit' || a === 'down') { ui.cancelPick(); render(); return true; }
+      }
       if (a === 'use') { table.send({ a: 'draw' }); return true; }
       if (a === 'jump') { table.send({ a: 'stand' }); return true; }
       if (a === 'left' || a === 'right') { if (ui && n) { ui.sel = (ui.sel + (a === 'left' ? n - 1 : 1)) % n; render(); } return true; }
@@ -101,6 +125,7 @@ export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void,
     stop() {
       const st = table.state;
       if (st && table.mySeat() >= 0 && st.phase !== 'over') table.leave();
+      if (seated > 0) standUp(ctx);
       removeEventListener('keydown', onKey, true);
       off?.();
       ui?.dispose();

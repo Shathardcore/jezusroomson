@@ -25,7 +25,8 @@ import { applyCycle } from './cycle';
 import { Keeper, setKeeper } from './keeper';
 import { fmtTok } from './economy';
 import { Wallet } from './wallet';
-import { Pets, type PetOwner } from './pet';
+import { Pets, cleanPetName, petToStr, type PetOwner, type PetStyle } from './pet';
+import type { PetId } from './economy';
 import { Social } from './social';
 import { Events } from './events';
 
@@ -37,8 +38,14 @@ export class Game {
   readonly social: Social;
   readonly credit: Credit;
   private myPet = Save.get('pet', '');
+  private petStyles = Save.get<Partial<Record<PetId, PetStyle>>>('petStyle', {});
+  private petStr = '';
+  private petSend = 0;
   world: World | null = null;
   private minigame: Minigame | null = null;
+  private noLockBefore = false;
+  /** A mouse-driven minigame runs: keep the cursor free. */
+  get freeMouse(): boolean { return !!this.minigame?.freeMouse; }
   private focus: Interactable | null = null;
   private switching = false;
   overlay = false; // chat / wheel open
@@ -51,7 +58,7 @@ export class Game {
   constructor(readonly engine: Engine, readonly input: Input, readonly hud: Hud, readonly net: NetSession) {
     this.player = new Player(engine, input);
     this.pets = new Pets(engine.scene);
-    net.me.pet = this.myPet;
+    net.me.pet = this.petStr = petToStr(this.myPet, this.petStyle(this.myPet));
     this.keeper = setKeeper(new Keeper(engine, input, this.player, hud));
     Music.resolve = () => this.musicMood();
     const sfx = (n: SfxName) => Audio.sfx(n);
@@ -66,7 +73,14 @@ export class Game {
       events: null as unknown as Events,
       pet: {
         get: () => this.myPet,
-        set: (k) => { this.myPet = k; Save.set('pet', k); net.setPet(k); },
+        set: (k) => { this.myPet = k; Save.set('pet', k); this.syncPet(0); },
+        style: (k) => this.petStyle(k),
+        restyle: (k, s) => {
+          const st = { ...this.petStyle(k), ...s };
+          this.petStyles[k] = { c: st.c, n: cleanPetName(st.n) };
+          Save.set('petStyle', this.petStyles);
+          if (k === this.myPet) this.syncPet(400);
+        },
         cheer: () => this.pets.cheer(net.myId),
       },
       items: {
@@ -187,6 +201,7 @@ export class Game {
     this.input.dirActions = !!g.wantsDirs;
     this.hud.dpad(!!g.wantsDirs && this.input.touch);
     if (g.fov) this.player.fovTarget = g.fov;
+    if (g.freeMouse) { this.noLockBefore = this.input.noLock; this.input.noLock = true; this.input.unlock(); }
     g.start();
   }
   stopMinigame(): void {
@@ -194,6 +209,8 @@ export class Game {
     const g = this.minigame;
     this.minigame = null;
     g.stop();
+    // back to walking: grab the mouse again (Q / the leave button are user gestures, so this is allowed)
+    if (g.freeMouse) { this.input.noLock = this.noLockBefore; if (this.running && !this.input.touch) this.input.lock(); }
     this.player.frozen = false;
     this.input.dirActions = false;
     this.hud.dpad(false);
@@ -316,6 +333,14 @@ export class Game {
     Audio.sfx('thud');
   }
 
+  private petStyle(kind: string): PetStyle { return this.petStyles[kind as PetId] ?? { c: 0, n: '' }; }
+  /** Show my pet's new state now; tell others after `ms` so typing a nickname is one message. */
+  private syncPet(ms: number): void {
+    this.petStr = petToStr(this.myPet, this.petStyle(this.myPet));
+    clearTimeout(this.petSend);
+    this.petSend = window.setTimeout(() => this.net.setPet(this.petStr), ms);
+  }
+
   private update(dt: number, time: number): void {
     if (!this.world) return;
     if (!this.running) { this.world.ambient?.(dt, time); return; }
@@ -333,8 +358,8 @@ export class Game {
     const p = this.player;
     const pose: Pose = [this.world.id, p.pos.x, p.pos.y, p.pos.z, p.yaw, p.pitch, p.avatar.state.speed, p.onGround ? 0 : 1, p.flip, p.mount, p.gear];
     this.net.update(dt, pose, this.engine.camera.position);
-    const owners: PetOwner[] = [{ id: this.net.myId, kind: this.myPet, root: p.avatar.root, mount: p.mount, world: this.world.id }];
-    for (const r of this.net.others(this.world.id)) owners.push({ id: r.id, kind: this.net.petOf(r.id), root: r.root, mount: r.mount, world: this.world.id });
+    const owners: PetOwner[] = [{ id: this.net.myId, pet: this.petStr, root: p.avatar.root, mount: p.mount, world: this.world.id }];
+    for (const r of this.net.others(this.world.id)) owners.push({ id: r.id, pet: this.net.petOf(r.id), root: r.root, mount: r.mount, world: this.world.id });
     this.pets.update(dt, owners, this.world);
   }
 }

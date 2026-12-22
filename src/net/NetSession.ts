@@ -177,13 +177,13 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
         if (!r) { this.pendingInfo.set(from, msg); break; }
         if (typeof msg.o === 'string' && msg.o !== r.info.outfit) { r.info.outfit = msg.o; r.avatar.setOutfit(msg.o); }
         if (typeof msg.l === 'string' && msg.l !== r.info.look) { r.info.look = msg.l.slice(0, 24); r.avatar.setLook(r.info.look); }
-        if (typeof msg.p === 'string') r.info.pet = msg.p.slice(0, 12);
+        if (typeof msg.p === 'string') r.info.pet = msg.p.slice(0, 40);
         if (typeof msg.u === 'string') r.info.uid = msg.u.slice(0, 40);
         break;
       }
       case 'pet': {
         const r = this.remote(from);
-        if (r && typeof msg.p === 'string') r.info.pet = msg.p.slice(0, 12);
+        if (r && typeof msg.p === 'string') r.info.pet = msg.p.slice(0, 40);
         break;
       }
       case 'uid': {
@@ -330,7 +330,7 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
       if (!this.prePlace?.(r.mount, root)) this.placer?.(r.info.id, r.mount, root, r.pitch);
       r.avatar.update(dt);
       // don't render a head right inside the camera
-      if (camPos && Math.hypot(root.position.x - camPos.x, root.position.z - camPos.z) < 0.7 && Math.abs(root.position.y + 1.6 - camPos.y) < 0.6) root.visible = false;
+      if (camPos && Math.hypot(root.position.x - camPos.x, root.position.z - camPos.z) < 0.3 && Math.abs(root.position.y + 1.6 - camPos.y) < 0.6) root.visible = false;
     }
   }
 }
