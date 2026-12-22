@@ -452,6 +452,11 @@ body.touch .minimap small { display: none; }
 .meg-time { width: 260px; height: 4px; border-radius: 2px; background: #ffd24a; transform-origin: 0 50%; animation: meg-time linear forwards; }
 @keyframes meg-time { to { transform: scaleX(0); } }
 
+.co-names { position: absolute; inset: 0; pointer-events: none; overflow: hidden; } .co-names[hidden] { display: none; }
+.co-tag { position: absolute; left: 0; top: 0; display: grid; justify-items: center; gap: 3px; font-weight: 800; font-size: 14px; text-shadow: 0 1px 3px #000; }
+.co-tag i { display: none; width: 90px; height: 7px; border-radius: 4px; background: linear-gradient(#7dff9a, #7dff9a) 0 / calc(var(--h) * 100%) 100% no-repeat rgba(0,0,0,.55); }
+.co-tag.down i { display: block; }
+
 /* ---------- «Которидор» ---------- */
 #korr { position: fixed; inset: 0; z-index: 80; font-family: 'Bricolage Grotesque', system-ui, sans-serif; color: #ffe9c8; user-select: none; touch-action: none; }
 #korr .meg-card { background: rgba(10,4,14,.62); }

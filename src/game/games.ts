@@ -49,7 +49,7 @@ export const GAMES: GameDef[] = [
     run: async (ctx, e) => { const m = await import('@/minigames/megalodon'); ctx.startMinigame(m.megalodon(ctx, e)); },
   },
   {
-    id: 'korr', name: 'pr.r.korr', desc: 'lb.d.korr', icon: '🐈', kind: 'vs', world: null, max: 4,
+    id: 'korr', name: 'pr.r.korr', desc: 'lb.d.korr', icon: '🐈', kind: 'coop', world: null, max: 4,
     run: async (ctx, e) => { const m = await import('@/minigames/korridor'); ctx.startMinigame(m.korridor(ctx, undefined, e)); },
   },
   {
