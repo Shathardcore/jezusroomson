@@ -42,6 +42,9 @@ export interface Car {
   owner?: string;
   /** AI: seconds held up by someone in the way, honk cooldown, sideways offset from the lane while driving round them */
   wait?: number; honkT?: number; off?: number; offT?: number;
+  /** AI: the turn planned at the next crossing (t: 0 straight, 1 left, -1 right) and the arc being driven */
+  plan?: { X: number; Z: number; t: number };
+  arc?: { cx: number; cz: number; nx: number; nz: number; fx: number; fz: number; r: number; th: number; h1: number };
   /** mirror: latest snapshot (position, heading, velocity, receive time in s) */
   net?: { x: number; z: number; h: number; vx: number; vz: number; at: number; brake: boolean };
 }
@@ -60,6 +63,8 @@ export interface FleetHooks {
   netHit?(c: Car, ix: number, iz: number, dmg: number, front: boolean): void;
   /** An AI driver honks at (x, z). */
   honk?(x: number, z: number): void;
+  /** Can my camera see the point (x, z) (in the view, not hidden by fog)? Cars never pop in or out there. */
+  seen?(x: number, z: number): boolean;
   /** Mirror only: damage to a synced car (bullets, blasts). */
   netDamage?(c: Car, amount: number, front: boolean | null): void;
 }
@@ -108,6 +113,10 @@ export class Fleet {
   /** Master after a hand-over: continue numbering after the ids already in use. */
   resumeNids(): void { this.nextNid = Math.max(this.nextNid, ...this.cars.map((c) => c.nid + 1)); }
 
+  /** In my view and near enough to be seen through the fog: nothing may appear or vanish there. */
+  private inSight(x: number, z: number, px: number, pz: number): boolean {
+    return Math.hypot(x - px, z - pz) < 125 && (this.hooks.seen?.(x, z) ?? false);
+  }
   private free(x: number, z: number, r: number): boolean {
     return !this.cars.some((c) => Math.hypot(c.v.x - x, c.v.z - z) < r);
   }
@@ -115,13 +124,13 @@ export class Fleet {
     for (let tries = 0; tries < 20; tries++) {
       const alongX = Math.random() < 0.5;
       const dir = Math.random() < 0.5 ? -1 : 1;
-      const d = (35 + Math.random() * 65) * (Math.random() < 0.5 ? -1 : 1);
+      const d = (55 + Math.random() * 75) * (Math.random() < 0.5 ? -1 : 1);
       const line = Math.round((alongX ? pz : px) / CELL + ((Math.random() * 4 - 2) | 0)) * CELL;
       const h = alongX ? (dir > 0 ? -Math.PI / 2 : Math.PI / 2) : dir > 0 ? Math.PI : 0;
       const rx = Math.cos(h), rz = -Math.sin(h);
       const x = alongX ? px + d : line + rx * LANE;
       const z = alongX ? line + rz * LANE : pz + d;
-      if (!this.free(x, z, 14) || onClosedRoad(x, z) || centers.some((q) => Math.hypot(q.x - x, q.z - z) < 30)) continue;
+      if (!this.free(x, z, 14) || onClosedRoad(x, z) || centers.some((q) => Math.hypot(q.x - x, q.z - z) < 50) || this.inSight(x, z, px, pz)) continue;
       const kind = pick();
       const c = this.add(kind, COLORS[(Math.random() * COLORS.length) | 0], x, z, h, 'ai');
       const def = VDEFS[kind];
@@ -142,7 +151,7 @@ export class Fleet {
       if (m < 9 || m > 21) along += 15 - m;
       const x = alongX ? along : line + side * KERB, z = alongX ? line + side * KERB : along;
       const h = alongX ? (side > 0 ? Math.PI / 2 : -Math.PI / 2) : side > 0 ? 0 : Math.PI;
-      if (!this.free(x, z, 9) || cityHit(x, z, 1.2) || onClosedRoad(x, z) || centers.some((q) => Math.hypot(q.x - x, q.z - z) < 25)) continue;
+      if (!this.free(x, z, 9) || cityHit(x, z, 1.2) || onClosedRoad(x, z) || centers.some((q) => Math.hypot(q.x - x, q.z - z) < 25) || this.inSight(x, z, px, pz)) continue;
       let kind = pick();
       if (kind === 'bus') kind = 'van';
       this.add(kind, COLORS[(Math.random() * COLORS.length) | 0], x, z, h, 'parked');
@@ -165,7 +174,7 @@ export class Fleet {
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i], v = c.v;
       c.age += dt;
-      if (c !== this.mine && !c.keep && !centers.some((q) => Math.hypot(v.x - q.x, v.z - q.z) < 140)) { this.remove(c); continue; }
+      if (c !== this.mine && !c.keep && !centers.some((q) => Math.hypot(v.x - q.x, v.z - q.z) < 150) && (!this.inSight(v.x, v.z, px, pz) || !centers.some((q) => Math.hypot(v.x - q.x, v.z - q.z) < 220))) { this.remove(c); continue; }
       if (c.role === 'ai' && v.stun <= 0) this.driveAI(c, dt, obstacles, proxies);
       else if (c !== this.mine) {
         v.coast(dt, blocked);
@@ -226,8 +235,27 @@ export class Fleet {
     if (person && c.wait > 0.7 && c.honkT <= 0) { c.honkT = 1.6 + Math.random() * 1.5; this.hooks.honk?.(v.x, v.z); }
     if (c.wait > 3 && !(c.offT && c.offT > 0)) c.offT = 5; // give up waiting: pull out into the other lane
     if (c.offT && c.offT > 0) { c.offT -= dt; if (target === 0 && (c.off ?? 0) < -3.5) target = c.cruise * 0.6; }
+    // slow down for a planned turn (and through the bend)
+    if (c.arc || (c.plan && c.plan.t !== 0)) target = Math.min(target, c.arc ? 6.5 : 7.5);
     c.cur += (target - c.cur) * Math.min(1, dt * (target < c.cur ? 4 : 1.1));
     const step = c.cur * dt;
+    if (c.arc) {
+      // driving the bend: a quarter circle tangent to both lanes
+      const a = c.arc;
+      a.th = Math.min(Math.PI / 2, a.th + step / a.r);
+      const co = Math.cos(a.th), si = Math.sin(a.th);
+      v.x = a.cx - a.nx * co * a.r + a.fx * si * a.r;
+      v.z = a.cz - a.nz * co * a.r + a.fz * si * a.r;
+      const tx = a.nx * si + a.fx * co, tz = a.nz * si + a.fz * co;
+      v.heading = Math.atan2(-tx, -tz);
+      v.vx = tx * c.cur; v.vz = tz * c.cur;
+      v.steer = a.h1 > c.laneH ? 0.45 : -0.45;
+      if (a.th >= Math.PI / 2) { c.laneH = a.h1; v.heading = a.h1; c.arc = undefined; c.plan = undefined; }
+      v.yawV = 0;
+      v.hug(dt);
+      v.place(dt, false);
+      return;
+    }
     const alongX = Math.abs(fx) > 0.5;
     const pos = alongX ? v.x : v.z;
     const next = pos + (alongX ? fx : fz) * step;
@@ -244,16 +272,38 @@ export class Fleet {
       if (Math.abs(off1 - off0) > 1e-4) target = Math.max(target, 0);
     }
     v.vx = fx * c.cur; v.vz = fz * c.cur;
-    // at a crossing: maybe turn; a road that became part of a merged lot is never taken
-    let turn = 0;
-    if (crossed) {
-      const X = Math.round(v.x / CELL), Z = Math.round(v.z / CELL);
-      const open = (t: number) => { const h = c.laneH + (t * Math.PI) / 2; return armOpen(X, Z, Math.round(-Math.sin(h)), Math.round(-Math.cos(h))); };
+    // the next crossing ahead: plan the turn early (brake before it), then swing through it on an arc
+    const X = alongX ? Math.round((v.x + fx * 15) / CELL) : Math.round(v.x / CELL);
+    const Z = alongX ? Math.round(v.z / CELL) : Math.round((v.z + fz * 15) / CELL);
+    const cX = X * CELL, cZ = Z * CELL;
+    const sAhead = (cX - v.x) * fx + (cZ - v.z) * fz;
+    const open = (t: number) => { const h = c.laneH + (t * Math.PI) / 2; return armOpen(X, Z, Math.round(-Math.sin(h)), Math.round(-Math.cos(h))); };
+    if (sAhead > 0 && sAhead < 26 && (!c.plan || c.plan.X !== X || c.plan.Z !== Z)) {
       const turns = [1, -1].filter(open);
-      if (!open(0) || (turns.length && Math.random() < (v.kind === 'bus' ? 0.25 : 0.45))) turn = turns.length ? turns[(Math.random() * turns.length) | 0] : 2;
+      let t = 0;
+      if (!open(0) || (turns.length && Math.random() < (v.kind === 'bus' ? 0.25 : 0.45))) t = turns.length ? turns[(Math.random() * turns.length) | 0] : 2;
+      if (c.offT && c.offT > 0 && open(0)) t = 0; // overtaking: keep straight
+      c.plan = { X, Z, t };
     }
+    let turn = 0;
+    if (c.plan && (c.plan.t === 1 || c.plan.t === -1) && c.plan.X === X && c.plan.Z === Z) {
+      const t = c.plan.t, R = t < 0 ? 5.5 : 7.5;
+      const entry = t < 0 ? LANE + R : R - LANE; // distance of the arc start before the crossing's middle
+      if (sAhead < entry - 1.5 && open(0)) c.plan.t = 0; // too late for the bend (just spawned): go on straight
+      else if (sAhead <= entry) {
+        const rx = Math.cos(c.laneH), rz = -Math.sin(c.laneH);
+        const nx = t < 0 ? rx : -rx, nz = t < 0 ? rz : -rz; // towards the inside of the bend
+        // the car's lane line, the entry point on it, and the arc's centre
+        const lx = cX + rx * LANE, lz = cZ + rz * LANE;
+        const ex = lx - fx * entry, ez = lz - fz * entry;
+        c.off = 0; c.offT = 0;
+        c.arc = { cx: ex + nx * R, cz: ez + nz * R, nx, nz, fx, fz, r: R, th: 0, h1: c.laneH + (t * Math.PI) / 2 };
+        v.x = ex; v.z = ez;
+      }
+    } else if (crossed && c.plan && c.plan.t === 2) turn = 2;
+    if (crossed && c.plan && c.plan.t === 0) c.plan = undefined;
     if (turn) {
-      c.off = 0; c.offT = 0;
+      c.off = 0; c.offT = 0; c.plan = undefined;
       c.laneH += (turn * Math.PI) / 2;
       const rx = Math.cos(c.laneH), rz = -Math.sin(c.laneH);
       if (!alongX !== (turn === 2)) v.z = Math.round(v.z / CELL) * CELL + rz * LANE;

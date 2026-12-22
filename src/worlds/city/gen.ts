@@ -380,42 +380,73 @@ function okCell(cx: number, cz: number): boolean {
   if (cx >= -1 && cx <= 1 && cz >= -2 && cz <= 1) return false; // the plaza, the church and their streets
   return !RES_CELLS.has(cx + ',' + cz);
 }
-const SCORE = new Map<string, number>();
-/** Candidate score in [0, 1) (lower wins at a crossing), or -1 when the segment must stay a road. */
-function score(h: boolean, a: number, b: number): number {
-  const key = (h ? 'H' : 'V') + a + ',' + b;
-  let s = SCORE.get(key);
-  if (s !== undefined) return s;
-  s = -1;
-  const [c1, c2]: [number, number][] = h ? [[a, b - 1], [a, b]] : [[a - 1, b], [a, b]];
-  if (!RES_SEGS.has(key) && key !== 'V-3,0' && okCell(c1[0], c1[1]) && okCell(c2[0], c2[1])) {
-    const open = (zone(c1[0], c1[1]) ? 1 : 0) + (zone(c2[0], c2[1]) ? 1 : 0);
-    const p = open === 2 ? 0.6 : open === 1 ? 0.24 : 0.09;
-    const r = zh(a * 3 + (h ? 1 : 2), b, 333);
-    if (r < p) s = r / p;
-  }
-  SCORE.set(key, s);
-  return s;
-}
-const CLOSED = new Map<string, boolean>();
-/** Arms of the crossing at road lines (X, Z). */
-const arms = (X: number, Z: number): [boolean, number, number][] => [[true, X - 1, Z], [true, X, Z], [false, X, Z - 1], [false, X, Z]];
-function closed(h: boolean, a: number, b: number): boolean {
-  const key = (h ? 'H' : 'V') + a + ',' + b;
-  let c = CLOSED.get(key);
-  if (c !== undefined) return c;
-  const s = score(h, a, b);
-  c = s >= 0;
-  if (c) {
-    const ends: [number, number][] = h ? [[a, b], [a + 1, b]] : [[a, b], [a, b + 1]];
-    for (const [X, Z] of ends) for (const [hh, p, q] of arms(X, Z)) {
-      if (hh === h && p === a && q === b) continue;
-      const o = score(hh, p, q);
-      if (o >= 0 && o <= s) { c = false; break; }
+// Lot shapes: the map is cut into 5×5-cell districts; a district may hold one merged lot whose cells
+// all lie in its first 4×4 (so two lots never share a crossing). Shapes: pairs, 2×2 squares, strips of 3–4,
+// L, T, plus and long-L. A crossing loses 0, 1, 2 (a bend / a through road) or all 4 arms (the square's middle
+// is paved over); never 3 (no dead ends), so traffic always has a way on.
+const SB = 5;
+const SHAPES: [number, number][][] = [
+  [[0, 0], [1, 0]],
+  [[0, 0], [1, 0], [0, 1], [1, 1]],
+  [[0, 0], [1, 0], [0, 1], [1, 1]],
+  [[0, 0], [1, 0], [2, 0]],
+  [[0, 0], [1, 0], [2, 0], [3, 0]],
+  [[0, 0], [1, 0], [2, 0], [3, 0]],
+  [[0, 0], [1, 0], [2, 0], [2, 1]],
+  [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2]],
+  [[0, 0], [1, 0], [2, 0], [1, 1]],
+  [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]],
+  [[0, 0], [1, 0], [2, 0], [3, 0], [0, 1], [0, 2]],
+  [[0, 0], [1, 0], [0, 1], [1, 1], [2, 1], [3, 1]],
+];
+/** Closed road segments ('H i,L' / 'V L,j') of the district (bx, bz). */
+const DIST = new Map<string, Set<string>>();
+function district(bx: number, bz: number): Set<string> {
+  const dk = bx + ',' + bz;
+  let out = DIST.get(dk);
+  if (out) return out;
+  out = new Set<string>();
+  DIST.set(dk, out);
+  if (zh(bx, bz, 901) < 0.1) return out; // a plain district: every road stays
+  for (let attempt = 0; attempt < 14; attempt++) {
+    const r = (k: number) => zh(bx * 7 + attempt, bz * 5 + k, 917 + k);
+    const base = SHAPES[(r(0) * SHAPES.length) | 0];
+    const rot = (r(1) * 4) | 0, flip = r(2) < 0.5;
+    let cells = base.map(([x, z]) => { let [u, v] = flip ? [z, x] : [x, z]; for (let q = 0; q < rot; q++) [u, v] = [-v, u]; return [u, v] as [number, number]; });
+    const mx = Math.min(...cells.map((c) => c[0])), mz = Math.min(...cells.map((c) => c[1]));
+    cells = cells.map(([x, z]) => [x - mx, z - mz]);
+    const w = Math.max(...cells.map((c) => c[0])) + 1, d = Math.max(...cells.map((c) => c[1])) + 1;
+    const ox = (r(3) * (4 - w + 1)) | 0, oz = (r(4) * (4 - d + 1)) | 0;
+    const abs = cells.map(([x, z]) => [bx * SB + ox + x, bz * SB + oz + z] as [number, number]);
+    if (!abs.every(([x, z]) => okCell(x, z))) continue;
+    const has = new Set(abs.map(([x, z]) => x + ',' + z));
+    const segs: string[] = [];
+    for (const [x, z] of abs) {
+      if (has.has(x + 1 + ',' + z)) segs.push(`V${x + 1},${z}`); // the road between (x, z) and (x + 1, z)
+      if (has.has(x + ',' + (z + 1))) segs.push(`H${x},${z + 1}`);
     }
+    if (segs.some((k) => RES_SEGS.has(k) || k === 'V-3,0')) continue;
+    // arms lost per crossing: 3 would leave a dead end
+    const lost = new Map<string, number>();
+    for (const k of segs) {
+      const [a, b] = k.slice(1).split(',').map(Number);
+      const ends = k[0] === 'H' ? [[a, b], [a + 1, b]] : [[a, b], [a, b + 1]];
+      for (const [X, Z] of ends) lost.set(X + ',' + Z, (lost.get(X + ',' + Z) ?? 0) + 1);
+    }
+    if ([...lost.values()].some((n) => n === 3)) continue;
+    for (const k of segs) out.add(k);
+    break;
   }
-  CLOSED.set(key, c);
-  return c;
+  return out;
+}
+function closed(h: boolean, a: number, b: number): boolean {
+  // the segment's cells decide its district (both cells of an inner segment are in the same one)
+  const [cx, cz] = h ? [a, b] : [a, b];
+  return district(Math.floor(cx / SB), Math.floor(cz / SB)).has((h ? 'H' : 'V') + a + ',' + b);
+}
+/** All four arms of the crossing at road lines (X, Z) are gone: it lies inside a merged lot. */
+export function crossingGone(X: number, Z: number): boolean {
+  return closed(true, X - 1, Z) && closed(true, X, Z) && closed(false, X, Z - 1) && closed(false, X, Z);
 }
 /** The road along x at z = L·CELL between x = i·CELL and (i+1)·CELL is gone (a merged lot). */
 export const closedH = (i: number, L: number): boolean => closed(true, i, L);
@@ -427,6 +458,7 @@ export function onClosedRoad(x: number, z: number): boolean {
   const dx = Math.abs(x - X * CELL), dz = Math.abs(z - Z * CELL);
   if (dz <= 5 && dx > 5) return closedH(Math.floor(x / CELL), Z);
   if (dx <= 5 && dz > 5) return closedV(X, Math.floor(z / CELL));
+  if (dx <= 5 && dz <= 5) return crossingGone(X, Z);
   return false;
 }
 /** Can traffic drive from the crossing at road lines (X, Z) in direction (dx, dz) (unit axis)? */

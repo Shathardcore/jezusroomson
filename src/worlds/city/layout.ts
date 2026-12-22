@@ -9,7 +9,7 @@ import { box, canvasTex, cyl, mat, rng } from '@/engine/build';
 import { Collision } from '@/engine/Collision';
 import { buildChurch } from './church';
 import { facadeMaterial, STYLES } from './facades';
-import { CELL, bld, cityGround, cityHitY, closedH, closedV, groundH, roofBits, streetH, zone } from './gen';
+import { CELL, bld, cellBase, cityGround, cityHitY, closedH, closedV, crossingGone, groundH, hillsOf, onClosedRoad, rampAxis, roofBits, streetH, zone } from './gen';
 import { shopSpots } from './shops';
 
 const R = 4; // cells streamed around the player in each direction
@@ -168,7 +168,15 @@ export function buildCity() {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vGW;')
       .replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vGW);');
   };
-  const tileMats = [groundM, bankM];
+  // merged-lot paving is part of the ground itself (it follows every curve of the old road: no asphalt seeping through)
+  const lotM = new THREE.MeshStandardMaterial({ map: paveTex(), roughness: 0.85 });
+  lotM.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGW;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvGW = (modelMatrix * vec4(position, 1.)).xz / 6.;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vGW;')
+      .replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vGW);');
+  };
+  const tileMats = [groundM, bankM, lotM];
   const tiles = new Map<string, THREE.Mesh>();
   const tileGroup = new THREE.Group();
   root.add(tileGroup);
@@ -183,21 +191,26 @@ export function buildCity() {
       const nx = groundH(x - e, z) - groundH(x + e, z), nz = groundH(x, z - e) - groundH(x, z + e), nl = Math.hypot(nx, 2 * e, nz);
       nor[k * 3] = nx / nl; nor[k * 3 + 1] = (2 * e) / nl; nor[k * 3 + 2] = nz / nl;
       // the bank between the sidewalk and a higher / lower terrace is grass
-      const bank = Math.min(1, Math.abs(y - streetH(x, z)) * 2.5);
+      // only the slope from the kerb (5.6 m) to the terrace (8.6 m) is a bank, and only where the levels differ
+      const u = SAMP[i], v = SAMP[j];
+      const d = Math.min(u - 5.6, CELL - 5.6 - u, v - 5.6, CELL - 5.6 - v);
+      const bank = d >= -0.01 && d < 2.99 ? Math.min(1, Math.abs(cellBase(cx, cz) - streetH(x, z)) * 4) : 0;
       bk[k] = bank;
       col[k * 3] = 1 - bank * 0.58; col[k * 3 + 1] = 1 - bank * 0.3; col[k * 3 + 2] = 1 - bank * 0.66;
     }
     // split the quads: paving first, then the grassy bank (its own material group)
-    const pav: number[] = [], grass: number[] = [];
+    const pav: number[] = [], grass: number[] = [], lot: number[] = [];
     for (let j = 0; j < NS - 1; j++) for (let i = 0; i < NS - 1; i++) {
       const a = j * NS + i, q = [a, a + NS, a + 1, a + 1, a + NS, a + NS + 1];
-      const onBank = SAMP[i] >= 5.6 && SAMP[i + 1] <= 24.4 && SAMP[j] >= 5.6 && SAMP[j + 1] <= 24.4 && (bk[a] + bk[a + 1] + bk[a + NS] + bk[a + NS + 1]) > 0.4;
-      (onBank ? grass : pav).push(...q);
+      const onBank = SAMP[i] >= 5.6 && SAMP[i + 1] <= 24.4 && SAMP[j] >= 5.6 && SAMP[j + 1] <= 24.4 && Math.min(bk[a], bk[a + 1], bk[a + NS], bk[a + NS + 1]) > 0.5;
+      const mx = cx * CELL + (SAMP[i] + SAMP[i + 1]) / 2, mz = cz * CELL + (SAMP[j] + SAMP[j + 1]) / 2;
+      (onBank ? grass : onClosedRoad(mx, mz) ? lot : pav).push(...q);
     }
     const g = new THREE.BufferGeometry();
-    g.setIndex([...pav, ...grass]);
+    g.setIndex([...pav, ...grass, ...lot]);
     g.addGroup(0, pav.length, 0);
     if (grass.length) g.addGroup(pav.length, grass.length, 1);
+    if (lot.length) g.addGroup(pav.length + grass.length, lot.length, 2);
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
@@ -330,8 +343,12 @@ export function buildCity() {
     for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) {
       const cx = cx0 + dx, cz = cz0 + dz, ox = cx * CELL, oz = cz * CELL;
       const b = bld(cx, cz), isChurch = cx === 0 && cz === 0, plaza = cx === 0 && cz === -1;
+      // a dirt yard with a ramp: nothing on the sidewalks of its run-up and landing sides (sides: -x, +x, -z, +z)
+      const [rax, raz] = zone(cx, cz) === 'dirt' && hillsOf(cx, cz) !== 3 ? rampAxis(cx, cz) : [0, 0];
+      const lane = (side: number) => (rax !== 0 && side < 2) || (raz !== 0 && side >= 2);
       // sidewalk trees and lamps
       for (let side = 0; side < 4; side++) for (let q = 0; q < 3; q++) {
+        if (lane(side)) continue;
         const t = [8.8, 15, 21.2][q], r = hs(cx * 4 + side, cz, q);
         const [tx, tz] = side === 0 ? [ox + 5.45, oz + t] : side === 1 ? [ox + 24.55, oz + t] : side === 2 ? [ox + t, oz + 5.45] : [ox + t, oz + 24.55];
         if ((isChurch && side > 0) || (plaza && side === 3 && Math.abs(tx) < 3)) continue;
@@ -340,6 +357,7 @@ export function buildCity() {
         if (r < 0.62) tree(tx, tz, r, side + q);
       }
       for (let side = 0; side < 2; side++) {
+        if (lane(side)) continue;
         const lz = oz + (isChurch && !side ? 7.5 : side ? 18.1 : 11.9), lx = ox + (side ? 24.6 : 5.4), s = side ? 1 : -1;
         const b = brk('l', lx, lz, 1, s);
         putB(b, pole, lx, 2.3, lz, 1, 1, 1);
@@ -366,19 +384,27 @@ export function buildCity() {
           }
           pitch = 0;
         };
-        strip(pave, 0.008, 10.2, 5.05, 1, 6);
         // a raised lawn bed in the middle (kerb 15 cm, so it never fights with the paving)
-        strip(lawn, 0.13, 7.2, 2.4, 1, 5);
-        strip(curb, 0.06, 7.2, 2.5, 0.12, 5);
+        strip(lawn, 0.13, 7.2, 2.4, 1, 9);
+        strip(curb, 0.06, 7.2, 2.5, 0.12, 9);
         for (const k of [-1, 1]) {
           const tx = east ? X : X + k * 5, tz = east ? Z + k * 5 : Z;
           tree(tx, tz, hs(cx * 3 + (east ? 1 : 2), cz, 90 + k), k + 2);
-          const bxp = east ? X + k * 3.4 : X, bzp = east ? Z : Z + k * 3.4, ry = east ? (k > 0 ? -Math.PI / 2 : Math.PI / 2) : (k > 0 ? Math.PI : 0);
+          // benches at the ends of the bed, across the old road (level there even when the road climbs)
+          const bxp = east ? X : X + k * 8.6, bzp = east ? Z + k * 8.6 : Z, ry = east ? 0 : Math.PI / 2;
           const q = brk('n', bxp, bzp, 1);
           putB(q, benchS, bxp, 0.45, bzp, 1, 1, 1, ry);
           putB(q, benchL, bxp, 0.2, bzp, 1, 1, 1, ry);
         }
         for (let f = 0; f < 10; f++) put(flower, X + (east ? Math.cos(f * 2.1) * 1.6 : (f - 4.5) * 1.3), 0.24, Z + (east ? (f - 4.5) * 1.3 : Math.sin(f * 2.1) * 1.6), 1, 1, 1, 0, FLW[f % 5]);
+      }
+      // the middle of a 2×2 lot: the crossing at this cell's far corner is paved over too, with a round bed
+      if (crossingGone(cx + 1, cz + 1)) {
+        const X = ox + CELL, Z = oz + CELL;
+        put(lawn, X, 0.13, Z, 4.6, 1, 4.6);
+        put(curb, X, 0.06, Z, 4.8, 0.12, 4.8);
+        tree(X, Z, hs(cx, cz, 95), 1);
+        for (let f = 0; f < 12; f++) put(flower, X + Math.cos(f * 0.52) * 1.8, 0.24, Z + Math.sin(f * 0.52) * 1.8, 1, 1, 1, 0, FLW[f % 5]);
       }
       if (isChurch || plaza) continue;
       if (b) {

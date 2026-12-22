@@ -6,7 +6,7 @@
  * M opens the full city map (north up, wheel = zoom, drag = pan, click = waypoint, legend); M / Esc closes it.
  */
 import { t, type Key } from '@/i18n';
-import { bld, CELL, closedH, closedV, zone, type Zone } from './gen';
+import { bld, CELL, closedH, closedV, crossingGone, zone, type Zone } from './gen';
 
 export interface MapDot {
   x: number; z: number; label: string; color: string;
@@ -323,6 +323,7 @@ function drawCells(g: CanvasRenderingContext2D, px: number, pz: number, r: numbe
     for (let i = cx0; i <= cx1; i++) for (let j = cz0; j <= cz1; j++) {
       if (closedV(i + 1, j)) g.fillRect((i + 1) * CELL - 5, j * CELL + 5, 10, CELL - 10);
       if (closedH(i, j + 1)) g.fillRect(i * CELL + 5, (j + 1) * CELL - 5, CELL - 10, 10);
+      if (crossingGone(i + 1, j + 1)) g.fillRect((i + 1) * CELL - 5, (j + 1) * CELL - 5, 10, 10);
     }
     g.fillStyle = 'rgba(150,140,190,.75)';
     for (let i = cx0; i <= cx1; i++) for (let j = cz0; j <= cz1; j++) {
