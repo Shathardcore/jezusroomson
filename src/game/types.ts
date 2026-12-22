@@ -107,6 +107,8 @@ export interface NetApi {
 }
 
 export interface Minigame {
+  /** inner state for tests and the dev console */
+  debug?(): unknown;
   id: string;
   /** Camera FOV while playing (zoom in on a screen etc). */
   fov?: number;

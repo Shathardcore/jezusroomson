@@ -45,7 +45,7 @@ const TRACKS = ['kv', 'big', 'air', 'web'];
 
 export const GAMES: GameDef[] = [
   {
-    id: 'meg', name: 'pr.r.meg', desc: 'lb.d.meg', icon: '🦈', kind: 'vs', world: null, max: 6,
+    id: 'meg', name: 'pr.r.meg', desc: 'lb.d.meg', icon: '🦈', kind: 'coop', world: null, max: 6,
     run: async (ctx, e) => { const m = await import('@/minigames/megalodon'); ctx.startMinigame(m.megalodon(ctx, e)); },
   },
   {

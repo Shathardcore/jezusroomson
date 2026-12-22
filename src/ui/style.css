@@ -440,9 +440,17 @@ body.touch .minimap small { display: none; }
 .meg-btns button.alt { background: rgba(255,255,255,.08); color: #fff; border: 1px solid rgba(255,255,255,.2); }
 .meg-board { position: absolute; right: 16px; top: 70px; min-width: 190px; padding: 10px 12px; border-radius: 14px; background: rgba(12,4,10,.6); font-size: 14px; display: grid; gap: 3px; }
 .meg-board[hidden] { display: none; }
-.meg-bt { font-weight: 800; color: #ffd24a; }
-.meg-br.me b { color: #5be3a8; }
-.meg-br.dead { opacity: .45; text-decoration: line-through; }
+/* shared fights: team list, results, card timer (all three co-op games) */
+.co-m { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; }
+.co-m span { color: #c9c3dc; }
+.co-m i { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: linear-gradient(#ff5a7a, #ff5a7a) 0 / calc(var(--h) * 100%) 100% no-repeat rgba(255,255,255,.14); }
+.co-m.down { opacity: .7; } .co-m.down span { color: #ff7a7a; } .co-m.gone { opacity: .35; }
+.co-res { display: grid; gap: 6px; min-width: min(420px, 86vw); }
+.co-r { display: grid; grid-template-columns: 24px 1fr auto 80px; gap: 12px; align-items: center; padding: 8px 14px; border-radius: 12px; background: rgba(255,255,255,.06); text-align: left; }
+.co-r.me { background: rgba(255,255,255,.14); }
+.co-r i { font-style: normal; color: #c9c3dc; } .co-r span { color: #c9c3dc; font-size: 14px; } .co-r em { font-style: normal; font-weight: 800; text-align: right; color: #ffd24a; }
+.meg-time { width: 260px; height: 4px; border-radius: 2px; background: #ffd24a; transform-origin: 0 50%; animation: meg-time linear forwards; }
+@keyframes meg-time { to { transform: scaleX(0); } }
 
 /* ---------- «Которидор» ---------- */
 #korr { position: fixed; inset: 0; z-index: 80; font-family: 'Bricolage Grotesque', system-ui, sans-serif; color: #ffe9c8; user-select: none; touch-action: none; }
