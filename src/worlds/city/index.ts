@@ -453,7 +453,7 @@ const factory: WorldFactory = (ctx) => {
   /** Car origin of a remote driver from their (seat) avatar root. */
   const carOf = (root: THREE.Object3D, kind: VKind, out: THREE.Vector3) => {
     const st = VDEFS[kind].seats[0], h = root.rotation.y, s = Math.sin(h), c = Math.cos(h);
-    return out.set(root.position.x - (st.x * c + st.z * s), 0, root.position.z - (-st.x * s + st.z * c));
+    return out.set(root.position.x - (st.x * c + st.z * s), root.position.y - st.y, root.position.z - (-st.x * s + st.z * c)); // y = the car's base (relief)
   };
   const tmpV = new THREE.Vector3();
   const proxies: Proxy[] = [];
@@ -485,7 +485,7 @@ const factory: WorldFactory = (ctx) => {
         }
         rc.flames.visible = pv.nitro && pv.hp > 0;
         carFx.flicker(rc.flames);
-        if (pv.hp < 50 && Math.random() < dt * (pv.hp < 25 ? 9 : 4)) fx.puff(r.root.position.x, 1.1, r.root.position.z, pv.hp <= 0 ? 0.85 : 0.3, pv.hp <= 0 ? 1.3 : 0.9);
+        if (pv.hp < 50 && Math.random() < dt * (pv.hp < 25 ? 9 : 4)) fx.puff(r.root.position.x, r.root.position.y + 0.3, r.root.position.z, pv.hp <= 0 ? 0.85 : 0.3, pv.hp <= 0 ? 1.3 : 0.9);
         const o = carOf(r.root, rc.kind, tmpV);
         const k = Math.min(1, dt * 8);
         rc.vx += ((o.x - rc.lx) / Math.max(dt, 1e-3) - rc.vx) * k;
@@ -533,7 +533,7 @@ const factory: WorldFactory = (ctx) => {
     if (!r || !rc) return null;
     const o = carOf(r.root, rc.kind, out);
     const st = VDEFS[rc.kind].seats[Math.min(seat, VDEFS[rc.kind].seats.length - 1)], h = r.root.rotation.y, s = Math.sin(h), c = Math.cos(h);
-    return { pos: out.set(o.x + st.x * c + st.z * s, st.y, o.z - st.x * s + st.z * c), yaw: h };
+    return { pos: out.set(o.x + st.x * c + st.z * s, o.y + st.y, o.z - st.x * s + st.z * c), yaw: h };
   };
   const placeV = new THREE.Vector3();
   net.setPlacer((_id, mount, root, pitch) => {
@@ -831,7 +831,9 @@ const factory: WorldFactory = (ctx) => {
       px = at.pos.x; pz = at.pos.z;
       player.avatar.root.position.y = at.pos.y;
       const car = ride.kind !== 'plane';
-      chase(dt, at.pos.x, at.pos.z, at.yaw, 0, car ? VDEFS[ride.kind as VKind].cam : 11, 0, camYaw, car ? 0 : at.pos.y - 0.6);
+      // follow the car's base height (hills): seat height above it comes from the car's seat table
+      const sy = car ? VDEFS[ride.kind as VKind].seats[Math.min(ride.seat, VDEFS[ride.kind as VKind].seats.length - 1)].y : 0.6;
+      chase(dt, at.pos.x, at.pos.z, at.yaw, 0, car ? VDEFS[ride.kind as VKind].cam : 11, 0, camYaw, at.pos.y - sy);
     } else if (plane.active) {
       px = plane.pos.x; pz = plane.pos.z;
     } else {
@@ -950,7 +952,7 @@ const factory: WorldFactory = (ctx) => {
       if (i < 0) return null;
       const o = carOf(r.root, rc.kind, out);
       const st = VDEFS[rc.kind].seats[i], h = r.root.rotation.y, s = Math.sin(h), c = Math.cos(h);
-      return { pos: out.set(o.x + st.x * c + st.z * s, st.y, o.z - st.x * s + st.z * c), yaw: h };
+      return { pos: out.set(o.x + st.x * c + st.z * s, o.y + st.y, o.z - st.x * s + st.z * c), yaw: h };
     },
     dev: {
       '+1000 ◈ (гость)': () => { if (!ctx.wallet.signedIn) { const w = JSON.parse(localStorage.getItem('jr3.wallet') ?? '{}'); w.bal = (w.bal ?? 0) + 1000; localStorage.setItem('jr3.wallet', JSON.stringify(w)); void ctx.wallet.refresh(); } },

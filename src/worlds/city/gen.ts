@@ -298,7 +298,7 @@ export function kitHit(x: number, z: number, r: number, y: number, step: number,
 // ---------------------------------------------------------------------------------------------
 // Lakes have a real bowl now (wade in, cars splash and bog down)
 // ---------------------------------------------------------------------------------------------
-export const LAKE_R = 7.4;
+export const LAKE_R = 6.4; // inside the flat terrace (the bank ends 6.4 m from the block's middle)
 /** Depth of the lake bowl at cell-local (u, v): 0 on the shore, about -1.15 in the middle. */
 export function lakeH(u: number, v: number): number {
   const d = Math.hypot(u - 15, v - 15) / LAKE_R;
