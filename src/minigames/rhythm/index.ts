@@ -10,6 +10,7 @@ import { Save } from '@/engine/Save';
 import { t } from '@/i18n';
 import type { Minigame, WorldContext } from '@/game/types';
 import { tapesN, TAPE_IDS } from '@/game/tapes';
+import { best, ORD, points, recs, type Rec, stars, TAPE_SONGS, unlocked, UNL } from './open';
 import { SONGS, type Song } from './songs';
 import { hitScore, makeChart, rankOf, type Built, type Hit } from './chart';
 import './style.css';
@@ -21,20 +22,9 @@ export const LANE_COLORS = ['#ff5a5a', '#5b8fd9', '#f2d14a', '#5bd98f'];
 const LANE_KEYS = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
 const VOL = 1.35;
 const MODES = [{ k: 'rh.m0', sp: 1, mul: 1 }, { k: 'rh.m1', sp: 1.3, mul: 1.3 }, { k: 'rh.m2', sp: 1.6, mul: 1.7 }] as const;
-const TAPE_SONGS = 9;
-const UNL = [0, 0, 0, 0, 0, 0, 0, 0, 0, 160000, 210000, 750000, 270000, 330000, 80000, 400000, 480000, 560000, 110000, 650000, 980000, 1120000, 860000, 1300000, 1800000];
-const ORD = [...Array(SONGS.length).keys()].map((i) => i).sort((a, b) => (a < TAPE_SONGS || b < TAPE_SONGS ? a - b : UNL[a] - UNL[b]));
-const TAPE_BONUS = 25000;
 // FT = seconds a note takes to fall to the hit line: short fall + tall board = wide gaps between notes (no mush)
 const CW = 360, CH = 540, HY = 468, LW = CW / 4, FT = 0.9;
 const RACE = 'rh.race';
-
-type Rec = Record<string, { sc: number; r: string; m: number }>;
-const recs = (): Rec => Save.get('rec.rh', {});
-const best = (i: number) => recs()[i]?.sc ?? 0;
-const points = () => SONGS.reduce((a, _, i) => a + best(i), 0) + tapesN() * TAPE_BONUS;
-const unlocked = (i: number) => (i < TAPE_SONGS ? i < 1 + tapesN() : points() >= UNL[i]);
-const stars = (d: number) => (d > 5 ? '★★★★★💀' : '★'.repeat(d) + '☆'.repeat(Math.max(0, 5 - d)));
 const mf = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 
 export interface RhythmHooks {
@@ -271,10 +261,15 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}, duelStart?: E
     box.append(b, el('small', '', t('rh.duelHint')));
     return box;
   };
+  /** the song came from the lobby, which only offers what may be played */
+  let forced = false;
   const beginDuel = (e: EvStart) => {
     const o = gameData(e).o, d = { i: +o.i, m: +o.m };
     if (!SONGS[d.i]) return;
     cur = d.i; md = d.m;
+    forced = true;
+    // alone it is an ordinary run: records, auto restart
+    if (e.players.length < 2) { begin(); return; }
     duel = true;
     raceStart = parseInt(e.id.split('.')[1] ?? '0', 36) || Date.now();
     racers.clear();
@@ -283,6 +278,7 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}, duelStart?: E
   };
   const showSel = () => {
     if (duel) { duel = false; ctx.events.done(); }
+    forced = false;
     mode = 'select';
     hooks.beat?.(-1);
     clearInterval(timer);
@@ -295,7 +291,7 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}, duelStart?: E
 
   // ---- play ----
   const begin = (delay = 0.6) => {
-    if (!duel && !unlocked(cur)) { ctx.sfx('bad'); ctx.hud.toast('🔒 ' + lockTxt(cur)); return; }
+    if (!duel && !forced && !unlocked(cur)) { ctx.sfx('bad'); ctx.hud.toast('🔒 ' + lockTxt(cur)); return; }
     Audio.unlock();
     A = Audio.ctx;
     if (!ensureBus() || !A) return;

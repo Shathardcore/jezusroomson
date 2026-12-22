@@ -13,6 +13,7 @@
  * `ev.go EvStart` (in = seconds from receipt to the start), `ev.x {id}` (closed).
  */
 import { Audio } from '@/engine/Audio';
+import { Save } from '@/engine/Save';
 import { t, type Key } from '@/i18n';
 import type { NetSession } from '@/net/NetSession';
 import type { Hud } from '@/ui/Hud';
@@ -43,11 +44,10 @@ export interface LobbyState { id: string; host: string; spec: EvSpec; m: Record<
 
 export interface EventsApi {
   /**
-   * A game was started from its place in the world. Alone in the session → `solo()` (or the game itself at once);
-   * with other people around → the lobby opens, with a «play alone» button.
-   * `panel`: open it for one player too (the game has settings to choose).
+   * A game's place in the world was used: its lobby opens (settings, invites, «play alone»), also for one player
+   * offline. `solo(e)`: what «play alone» does here (default: the game itself); `cancel`: closed without a start.
    */
-  play(kind: string, o?: Record<string, OptVal>, solo?: () => void, panel?: boolean): void;
+  play(kind: string, o?: Record<string, OptVal>, solo?: (e: EvStart) => void, cancel?: () => void): void;
   /** Lobby for an activity that is not in games.ts; resolves for the host when it starts (null = cancelled). */
   gather(spec: EvSpec): Promise<EvStart | null>;
   /** «Ещё раз»: a new lobby with the people of the last match (joins theirs if somebody was faster). */
@@ -76,6 +76,19 @@ export class Events implements EventsApi {
   onIdle: () => void = () => {};
   /** Set by the core: is the player free (hub open, not in a game)? Then invites are accepted at once online. */
   isIdle: () => boolean = () => false;
+  /** Set by the core: the world is up and I can be taken somewhere. */
+  isReady: () => boolean = () => true;
+  /** Set by the core: turn a single-player session into a room (for «Позвать друзей»). */
+  openRoom: () => Promise<boolean> = () => Promise.resolve(false);
+  /** Set by the core: invite link of the room (null offline). */
+  link: () => string | null = () => null;
+  /** the lobby was opened from the list of games (not at the game's place): another one can be picked */
+  fromHub = false;
+  /** whoever enters the room while my lobby is open is invited at once (I gave them the link here) */
+  private callAll = false;
+  /** when I entered the room: a guest who came by a link goes straight to the game they were called to */
+  private enteredAt = -1e9;
+  private cancel: (() => void) | null = null;
   private starts = new Map<string, Set<(e: EvStart) => void>>();
   private arrivals = new Map<string, Set<(i: number, data?: unknown) => void>>();
   /** a start that came while the activity was not registered yet (world still loading) */
@@ -85,7 +98,7 @@ export class Events implements EventsApi {
   private readyAt = 0;
   private sentAt = 0;
   private resolve: ((e: EvStart | null) => void) | null = null;
-  private solo: (() => void) | null = null;
+  private solo: ((e: EvStart) => void) | null = null;
   private last: { spec: EvSpec; players: string[] } | null = null;
   private offer: { lb: LobbyState; from: string; close: () => void } | null = null;
   private closePanel: (() => void) | null = null;
@@ -108,6 +121,10 @@ export class Events implements EventsApi {
       const id = (d as { id: string }).id;
       if (this.offer?.lb.id === id) { this.offer.close(); this.offer = null; }
       if (this.lobby?.id === id && this.lobby.host === from && from !== net.myId) this.drop(t('ev.cancelled', { name: net.nameOf(from) }));
+    });
+    net.on('status', (s) => { if (s === 'online') this.enteredAt = Date.now(); });
+    net.on('joined', (p) => {
+      if (this.callAll && this.lobby && this.isHost) setTimeout(() => { if (this.callAll && this.lobby) this.invite([p.id]); }, 1500);
     });
     net.on('left', (p) => {
       if (this.lobby && this.lobby.host === p.id && p.id !== net.myId) this.drop(t('ev.cancelled', { name: p.name }));
@@ -171,23 +188,42 @@ export class Events implements EventsApi {
   /** Spec of a registry game with these options, starting where I stand if the game has no place of its own. */
   specOf(kind: string, o: Record<string, OptVal> = {}): EvSpec {
     const g = gameDef(kind)!, p = this.player.pos;
-    const opts = Object.fromEntries((g.opts ?? []).map((q) => [q.id, o[q.id] ?? q.def]));
+    const was = Save.get<Record<string, OptVal>>('lb.' + kind, {});
+    const opts = Object.fromEntries((g.opts ?? []).map((q) => {
+      const v = was[q.id], ok = v !== undefined && !q.off?.(v) && (q.range ? +v >= q.range.min && +v <= q.range.max : q.vals.some(([x]) => x === v));
+      return [q.id, o[q.id] ?? (ok ? v : q.def)];
+    }));
     return {
       kind, title: t(g.name), data: { o: opts, seed: (Math.random() * 1e9) | 0 } satisfies GameData,
       world: g.world ?? this.worldId() ?? 'room',
       spot: g.spot ?? (g.world ? { x: NaN, z: NaN, yaw: 0 } : { x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: +p.y.toFixed(2), yaw: +this.player.yaw.toFixed(2) }),
     };
   }
-  play(kind: string, o?: Record<string, OptVal>, solo?: () => void, panel = false): void {
-    if (!panel && !this.others.length) { if (solo) solo(); else this.launch(this.alone(this.specOf(kind, o))); return; }
+  play(kind: string, o?: Record<string, OptVal>, solo?: (e: EvStart) => void, cancel?: () => void): void {
+    this.fromHub = false;
     this.open(this.specOf(kind, o), [], solo ?? null, null, false);
+    this.cancel = cancel ?? null;
+  }
+  /** Remember the settings of a game for the next time (never a wager). */
+  private keep(spec: EvSpec): void {
+    const o = (spec.data as GameData | undefined)?.o;
+    if (!gameDef(spec.kind) || !o) return;
+    const { stake: _, ...rest } = o;
+    Save.set('lb.' + spec.kind, rest);
+  }
+  /** «Позвать друзей» in a lobby opened offline: make a room right here, everyone who enters is invited. */
+  async callFriends(): Promise<void> {
+    this.callAll = true;
+    if (!this.net.online) await this.openRoom();
+    this.push();
   }
   /** Host a game for these people (`null` = everyone in the room). */
   host(kind: string, o?: Record<string, OptVal>, invite: string[] | null = null): void {
+    this.fromHub = true;
     this.open(this.specOf(kind, o), invite ?? this.others.map((p) => p.id), null);
   }
   gather(spec: EvSpec): Promise<EvStart | null> {
-    if (!this.others.length) return Promise.resolve(this.alone(spec));
+    this.fromHub = false;
     return new Promise((res) => this.open(spec, [], null, res, false));
   }
   private alone(spec: EvSpec): EvStart {
@@ -195,12 +231,14 @@ export class Events implements EventsApi {
   }
   private newId(): string { return this.net.myId + '.' + Date.now().toString(36); }
 
-  private open(spec: EvSpec, invite: string[], solo: (() => void) | null, resolve: typeof this.resolve = null, go = true): void {
+  private open(spec: EvSpec, invite: string[], solo: ((e: EvStart) => void) | null, resolve: typeof this.resolve = null, go = true): void {
     this.leave();
     this.stopAll();
     this.solo = solo;
     this.resolve = resolve;
     this.readyAt = 0;
+    this.cancel = null;
+    this.callAll = this.net.online;
     this.since.clear();
     this.lobby = { id: this.newId(), host: this.net.myId, spec, m: { [this.net.myId]: 'here' }, p: {}, v: 0 };
     this.show();
@@ -252,6 +290,8 @@ export class Events implements EventsApi {
     if (!lb || !this.isHost || this.lack() > 0) return;
     const players = Object.keys(lb.m).filter((i) => i === this.net.myId || lb.m[i] === 'rdy' || lb.m[i] === 'here');
     if (players.length < 2) { this.playAlone(); return; }
+    this.keep(lb.spec);
+    this.cancel = null;
     const e: EvStart = { id: lb.id, kind: lb.spec.kind, host: lb.host, players, in: lb.spec.intro ?? 5, title: lb.spec.title, data: gameDef(lb.spec.kind) ? { ...(lb.spec.data as GameData), p: lb.p } : lb.spec.data };
     this.net.event('ev.go', e); // fires locally too; repeated once, in case somebody's packet got lost
     setTimeout(() => this.net.event('ev.go', { ...e, in: e.in - 0.6 }), 600);
@@ -262,12 +302,14 @@ export class Events implements EventsApi {
     if (!lb) return;
     this.resolve = null;
     this.net.event('ev.x', { id: lb.id });
+    this.keep(lb.spec);
+    this.cancel = null;
     this.lobby = null;
     this.hide();
     const e = this.alone(lb.spec);
     if (gameDef(e.kind)) e.data = { ...(e.data as GameData), p: lb.p };
     this.last = { spec: lb.spec, players: [this.net.myId] };
-    if (res) res(e); else if (solo) solo(); else this.launch(e);
+    if (res) res(e); else if (solo) solo(e); else this.launch(e);
   }
   /** How many more people the game needs to start at all. */
   lack(): number {
@@ -288,6 +330,9 @@ export class Events implements EventsApi {
     const r = this.resolve;
     this.resolve = null;
     r?.(null);
+    const c = this.cancel;
+    this.cancel = null;
+    c?.();
   }
   private drop(why: string): void {
     this.lobby = null;
@@ -356,9 +401,11 @@ export class Events implements EventsApi {
   }
 
   // ---------------------------------------------------------------- guest
-  private onInvite(d: { lb: LobbyState; to: string[]; come?: 1 }, from: string): void {
+  private onInvite(d: { lb: LobbyState; to: string[]; come?: 1 }, from: string, tries = 0): void {
     const me = this.net.myId;
     if (from === me || !d.to.includes(me)) return;
+    // still loading in: answer when the world is up
+    if (!this.isReady()) { if (tries < 40) setTimeout(() => this.onInvite(d, from, tries + 1), 400); return; }
     if (d.come) {
       Audio.sfx('chat');
       const s = d.lb.spec;
@@ -369,7 +416,7 @@ export class Events implements EventsApi {
     const mine = this.lobby;
     const twin = !!mine && this.isHost && mine.spec.kind === d.lb.spec.kind && !Object.entries(mine.m).some(([i, s]) => i !== me && ['way', 'here', 'rdy'].includes(s));
     if (twin && from > me && d.lb.m[me] !== undefined && mine!.m[from] === 'inv') return;
-    if (twin || (Session.mode === 'online' && !this.lobby && !this.current && this.isIdle())) { void this.accept(d.lb, from); return; }
+    if (twin || (!this.lobby && !this.current && this.isIdle() && (Session.mode === 'online' || Date.now() - this.enteredAt < 15000))) { void this.accept(d.lb, from); return; }
     if (this.lobby && !twin && this.lobby.id !== d.lb.id && Object.keys(this.lobby.m).length > 1) { this.net.event('ev.st', { id: d.lb.id, s: 'no' }); return; }
     this.offer?.close();
     Audio.sfx('chat');
@@ -484,10 +531,10 @@ export class Events implements EventsApi {
       if (was && this.lobby) { this.leave(); this.onIdle(); }
     });
   }
-  /** The «Игры» screen: everything that can be played with this room. */
-  hub(link: string): void {
+  /** The room's home screen: «Мини-игры» = every game, «Свободный» = places to walk around together. */
+  hub(): void {
     if (this.lobby) { this.show(); return; }
-    this.ctx.openPanel((close) => { this.hubOpen = true; return hubPanel(this, this.net, link, close); }, () => { this.hubOpen = false; });
+    this.ctx.openPanel((close) => { this.hubOpen = true; return hubPanel(this, this.net, close); }, () => { this.hubOpen = false; });
   }
   hubOpen = false;
   /** Hub: walk somewhere together: I go there, the others get an offer. */

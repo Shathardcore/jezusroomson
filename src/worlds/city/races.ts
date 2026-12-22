@@ -263,11 +263,11 @@ export class Races {
     return false;
   }
 
-  /** Start pressed at the line: with other players online, invite them first (they get teleported here). */
+  /** Start pressed at the line: the common lobby (track, invites, «play alone»). */
   private start(tr: Track): void {
     const net = this.ctx.net;
     if (tr.custom) this.begin(tr, true, net.roster.length > 1 ? 6 : 3);
-    else this.ctx.events.play('race', { tr: tr.id }, () => this.begin(tr, true, 3));
+    else this.ctx.events.play('race', { tr: tr.id });
   }
   /** Taken away to another start (or another game): drop the current race quietly. */
   abort(): void { if (this.run) this.end(false, t('rc.quit')); }

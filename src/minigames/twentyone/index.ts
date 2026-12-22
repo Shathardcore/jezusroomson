@@ -52,7 +52,7 @@ export function seatAll(ctx: WorldContext, ev: EvStart | undefined, state: () =>
 }
 
 export function twentyOne(ctx: WorldContext, table: T21Table, onWin: () => void, dealerAt: [number, number] = [0, -1.25], ev?: EvStart): Minigame {
-  const deal = seatAll(ctx, ev, () => table.state, () => table.begin(!gameData(ev!).o.dealer));
+  const deal = seatAll(ctx, ev, () => table.state, () => table.begin(!gameData(ev!).o.dealer && ev!.players.length > 1));
   let ui: T21Ui | null = null;
   let off: (() => void) | null = null;
   let tick = 0;
