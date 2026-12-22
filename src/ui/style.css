@@ -440,6 +440,8 @@ body.touch .minimap small { display: none; }
 .meg-btns button.alt { background: rgba(255,255,255,.08); color: #fff; border: 1px solid rgba(255,255,255,.2); }
 .meg-board { position: absolute; right: 16px; top: 70px; min-width: 190px; padding: 10px 12px; border-radius: 14px; background: rgba(12,4,10,.6); font-size: 14px; display: grid; gap: 3px; }
 .meg-board[hidden] { display: none; }
+/* the room's player list would lie over the game's own HUD */
+body:has(> #korr, > #mine, > #meg) #net { display: none; }
 /* shared fights: team list, results, card timer (all three co-op games) */
 .co-m { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; }
 .co-m span { color: #c9c3dc; }

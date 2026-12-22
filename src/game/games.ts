@@ -53,7 +53,7 @@ export const GAMES: GameDef[] = [
     run: async (ctx, e) => { const m = await import('@/minigames/korridor'); ctx.startMinigame(m.korridor(ctx, undefined, e)); },
   },
   {
-    id: 'mine', name: 'pr.r.mine', desc: 'lb.d.mine', icon: '⛏', kind: 'vs', world: null, max: 4,
+    id: 'mine', name: 'pr.r.mine', desc: 'lb.d.mine', icon: '⛏', kind: 'coop', world: null, max: 4,
     run: async (ctx, e) => { const m = await import('@/minigames/mine'); ctx.startMinigame(m.mine(ctx, undefined, e)); },
   },
   {
