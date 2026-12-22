@@ -27,7 +27,10 @@ export function drawFelt(c: CanvasRenderingContext2D, st: T21 | null): void {
     const top = i === 0;
     const cx = top ? W / 2 : W * ((i - 0.5) / Math.max(1, n - 1)) * 0.9 + W * 0.05;
     const cy = top ? 90 : H - 90;
-    cards.forEach((v, k) => card(cx + (k - (cards.length - 1) / 2) * 56, cy, v, top ? Math.PI : 0));
+    // squeeze a long hand so neighbours at a full table don't overlap
+    const room = top ? W * 0.6 : (W * 0.9) / Math.max(1, n - 1) - 74;
+    const gap = Math.min(56, room / Math.max(1, cards.length - 1));
+    cards.forEach((v, k) => card(cx + (k - (cards.length - 1) / 2) * gap, cy, v, top ? Math.PI : 0));
     if (reveal) {
       c.fillStyle = st.winners.includes(i) ? '#ffd24a' : 'rgba(255,255,255,.6)';
       c.font = '700 30px system-ui, sans-serif';

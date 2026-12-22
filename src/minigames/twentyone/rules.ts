@@ -47,6 +47,10 @@ export interface T21 {
   losers: number[];
   /** Players only: the Dealer sits out, the last player with lives wins. */
   noDealer?: boolean;
+  /** Copies of each card 1–11 in the deck (more at a full table, see `deckSets`). */
+  sets?: number;
+  /** Most hearts anybody started with (for drawing the empty ones). */
+  maxLives?: number;
 }
 
 export const MAX_HUMANS = 4;
@@ -63,6 +67,21 @@ const randomTrick = (): TrickId => {
   for (const k of TRICKS) if ((r -= WEIGHT[k]) < 0) return k;
   return 'peek';
 };
+/**
+ * One card of each value is enough for two or three hands, but every seat is dealt two cards a
+ * round: five seats would leave one card to draw. A bigger table plays with two or three sets.
+ */
+export const deckSets = (seats: number) => Math.max(1, Math.ceil((seats * 4.4) / 11));
+/** Cards of value `v` still unseen by a player who sees `seen` (multiset aware). */
+export function unseen(st: T21, seen: number[]): number[] {
+  const left: number[] = [];
+  const n = st.sets ?? 1;
+  for (let v = 1; v <= 11; v++) {
+    const k = n - seen.filter((c) => c === v).length;
+    for (let j = 0; j < k; j++) left.push(v);
+  }
+  return left;
+}
 export const total = (s: Seat) => s.hidden + s.open.reduce((a, b) => a + b, 0);
 export const openSum = (s: Seat) => s.open.reduce((a, b) => a + b, 0);
 export const alive = (st: T21) => st.seats.map((s, i) => (s.out ? -1 : i)).filter((i) => i >= 0);
@@ -82,9 +101,20 @@ export function addSeat(st: T21, id: string, name: string): boolean {
 
 export function startRound(st: T21): void {
   st.round++;
-  if (st.round === 1 && st.noDealer) { st.seats[0].out = true; st.seats[0].lives = 0; }
+  if (st.round === 1) {
+    if (st.noDealer) { st.seats[0].out = true; st.seats[0].lives = 0; }
+    // balance by table size: players get a spare heart at a crowded table (they lose most rounds),
+    // and the Dealer one more per extra player (+1 from three): four players used to beat him 9 times
+    // in 10; with this he wins about half the matches against equally good bots at any table size
+    const humans = st.seats.filter((s) => !s.bot).length;
+    const mine = LIVES + (humans >= 3 ? 1 : 0);
+    for (const s of st.seats) if (!s.bot) s.lives = mine;
+    if (!st.noDealer) st.seats[0].lives = LIVES + (humans - 1) + (humans >= 3 ? 1 : 0);
+    st.maxLives = Math.max(mine, st.noDealer ? 0 : st.seats[0].lives);
+  }
   st.phase = 'play';
-  st.deck = shuffle(Array.from({ length: 11 }, (_, i) => i + 1));
+  st.sets = deckSets(alive(st).length);
+  st.deck = shuffle(Array.from({ length: 11 * st.sets }, (_, i) => (i % 11) + 1));
   st.target = 21;
   st.bet = 1;
   st.stands = 0;
@@ -224,9 +254,8 @@ export function matchOver(st: T21): boolean {
 export function botMove(st: T21, who: number): Act {
   const me = st.seats[who];
   const T = st.target, mine = total(me);
-  const seen = new Set<number>([me.hidden, ...st.seats.flatMap((s) => (s.out ? [] : s.open))]);
-  const unseen = Array.from({ length: 11 }, (_, i) => i + 1).filter((c) => !seen.has(c));
-  const bustP = unseen.length ? unseen.filter((c) => mine + c > T).length / unseen.length : 1;
+  const left = unseen(st, [me.hidden, ...st.seats.flatMap((s) => (s.out ? [] : s.open))]);
+  const bustP = left.length ? left.filter((c) => mine + c > T).length / left.length : 1;
   const opp = alive(st).filter((i) => i !== who).map((i) => st.seats[i]);
   const oppBest = Math.max(...opp.map((s) => openSum(s) + 6)); // guess the hidden card as ~6
   const has = (k: TrickId) => me.tricks.indexOf(k);

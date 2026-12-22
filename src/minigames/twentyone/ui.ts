@@ -4,7 +4,7 @@
  * Player names are user text, so they only ever go through textContent.
  */
 import { t, type Key } from '@/i18n';
-import { TARGETED, total, openSum, type T21, type TrickId } from './rules';
+import { TARGETED, total, openSum, unseen, type T21, type TrickId } from './rules';
 import { banner, rulesCard } from './help';
 import { drawTrickCard, trickIconEl, TRICK_COLOR } from './art';
 
@@ -24,6 +24,12 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: stri
   if (text !== undefined) e.textContent = text;
   return e;
 };
+
+/** Hearts: full ones, then empty ones up to the table's maximum; long rows collapse to «♥ ×n». */
+function hearts(n: number, max: number): string {
+  if (max > 6) return n > 0 ? `♥ ×${n}` : '♡';
+  return '♥'.repeat(n) + '♡'.repeat(Math.max(0, max - n));
+}
 
 function card(v: number | null, small = false, fresh = false): HTMLElement {
   const c = el('div', 'c21' + (v === null ? ' back' : '') + (small ? ' sm' : '') + (fresh ? ' fresh' : ''));
@@ -134,7 +140,7 @@ export class T21Ui {
         p.addEventListener('click', () => { const k = this.pending; this.pending = -1; this.h.trick(k, i); });
       }
       const head = el('div', 'hd');
-      head.append(el('span', 'nm', s.name), el('span', 'lv', '♥'.repeat(s.lives) + '♡'.repeat(Math.max(0, 4 - s.lives))));
+      head.append(el('span', 'nm', s.name), el('span', 'lv', hearts(s.lives, s.bot ? Math.max(s.lives, 4) : Math.max(s.lives, st.maxLives && st.maxLives <= 6 ? st.maxLives : 4))));
       const cards = el('div', 'cards');
       if (st.phase !== 'lobby') {
         const hc = card(reveal || meSeat?.peek ? s.hidden : null, true);
@@ -157,17 +163,22 @@ export class T21Ui {
     pills.append(tgt, bet);
     this.mid.append(pills);
     if (st.phase !== 'lobby') {
-      // every card 1–11 exists once: grey out the ones you can see, the rest may still come
-      const seen = new Set<number>();
-      st.seats.forEach((s, i) => { s.open.forEach((v) => seen.add(v)); if (i === mine || reveal || meSeat?.peek) seen.add(s.hidden); });
+      // every card 1–11 exists once per set: grey out the ones you can see, the rest may still come
+      const seen: number[] = [];
+      st.seats.forEach((s, i) => { if (s.out) return; seen.push(...s.open); if (i === mine || reveal || meSeat?.peek) seen.push(s.hidden); });
+      const left = unseen(st, seen);
       const deck = el('div', 'deck21');
       deck.append(el('small', '', t('t21.deck')));
       const row = el('div', 'dk');
-      for (let v = 1; v <= 11; v++) row.append(el('span', seen.has(v) ? 'gone' : '', String(v)));
+      for (let v = 1; v <= 11; v++) {
+        const k = left.filter((c) => c === v).length;
+        const sp = el('span', k ? '' : 'gone', String(v));
+        if ((st.sets ?? 1) > 1 && k) sp.append(el('sup', '', '×' + k));
+        row.append(sp);
+      }
       deck.append(row);
       this.mid.append(deck);
       if (meSeat && myTurn && !meSeat.stood) {
-        const left = [...Array(11)].map((_, k) => k + 1).filter((v) => !seen.has(v));
         const room = st.target - total(meSeat);
         const safe = left.length ? Math.round((left.filter((v) => v <= room).length / left.length) * 100) : 0;
         deck.append(el('div', 'odds' + (safe >= 60 ? ' ok' : safe <= 30 ? ' bad' : ''), t('t21.safe', { p: safe })));
@@ -212,7 +223,7 @@ export class T21Ui {
     const tt = total(meSeat);
     info.append(
       el('div', 'big' + (st.phase !== 'lobby' && tt > st.target ? ' bust' : tt === st.target ? ' hit' : ''), st.phase === 'lobby' ? '—' : String(tt)),
-      el('div', 'lv' + (this.lastLives > meSeat.lives ? ' hurt' : ''), '♥'.repeat(meSeat.lives) + '♡'.repeat(Math.max(0, 4 - meSeat.lives))),
+      el('div', 'lv' + (this.lastLives > meSeat.lives ? ' hurt' : ''), hearts(meSeat.lives, Math.max(meSeat.lives, Math.min(6, st.maxLives ?? 4)))),
     );
     this.lastLives = meSeat.lives;
     if (meSeat.shield) { const tag = el('div', 'tag'); tag.append(trickIconEl('shield', 16), document.createTextNode(' ' + t('tk.shield'))); info.append(tag); }

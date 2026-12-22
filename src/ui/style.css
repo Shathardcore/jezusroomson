@@ -397,6 +397,8 @@ body.touch .minimap small { display: none; }
 .deck21 small, .tea .odds { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
 .deck21 .dk { display: flex; gap: 3px; }
 .deck21 .dk span { width: 19px; height: 26px; border-radius: 4px; background: linear-gradient(170deg, #fbf5e8, #e8dcc2); color: #1d1826; font: 700 12px/26px Georgia, serif; text-align: center; text-shadow: none; transition: opacity .3s, transform .3s; }
+.deck21 .dk span { position: relative; }
+.deck21 .dk sup { position: absolute; right: -3px; top: -6px; font: 700 8px/1 system-ui, sans-serif; color: #ffd24a; background: #1d1826; border-radius: 4px; padding: 1px 2px; }
 .deck21 .dk span.gone { opacity: .18; transform: scale(.85); }
 .odds { font-weight: 700; font-size: 15px; color: #f0d9a0; }
 .tea .odds { text-transform: none; letter-spacing: 0; font-size: 14px; color: #f0d9a0; }
