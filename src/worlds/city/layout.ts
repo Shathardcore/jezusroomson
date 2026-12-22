@@ -160,13 +160,20 @@ export function buildCity() {
   const groundM = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.7, metalness: 0.05, vertexColors: true });
   const SAMP = [0, 2.5, 5, 5.6, 6.35, 7.1, 7.85, 8.6, 12, 15, 18, 21.4, 22.15, 22.9, 23.65, 24.4, 25, 27.5, 30];
   const NS = SAMP.length;
-  const tileIdx: number[] = [];
-  for (let j = 0; j < NS - 1; j++) for (let i = 0; i < NS - 1; i++) { const a = j * NS + i; tileIdx.push(a, a + NS, a + 1, a + 1, a + NS, a + NS + 1); }
+  // banks (slope between the street and a higher / lower terrace) get real grass, not tinted paving
+  const bankM = new THREE.MeshStandardMaterial({ map: grassTex(), roughness: 1 });
+  bankM.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGW;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvGW = (modelMatrix * vec4(position, 1.)).xz * 0.25;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vGW;')
+      .replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vGW);');
+  };
+  const tileMats = [groundM, bankM];
   const tiles = new Map<string, THREE.Mesh>();
   const tileGroup = new THREE.Group();
   root.add(tileGroup);
   const makeTile = (cx: number, cz: number): THREE.Mesh => {
-    const pos = new Float32Array(NS * NS * 3), uv = new Float32Array(NS * NS * 2), col = new Float32Array(NS * NS * 3), nor = new Float32Array(NS * NS * 3);
+    const bk = new Float32Array(NS * NS), pos = new Float32Array(NS * NS * 3), uv = new Float32Array(NS * NS * 2), col = new Float32Array(NS * NS * 3), nor = new Float32Array(NS * NS * 3);
     const e = 0.35;
     for (let j = 0; j < NS; j++) for (let i = 0; i < NS; i++) {
       const x = cx * CELL + SAMP[i], z = cz * CELL + SAMP[j], k = j * NS + i;
@@ -177,16 +184,26 @@ export function buildCity() {
       nor[k * 3] = nx / nl; nor[k * 3 + 1] = (2 * e) / nl; nor[k * 3 + 2] = nz / nl;
       // the bank between the sidewalk and a higher / lower terrace is grass
       const bank = Math.min(1, Math.abs(y - streetH(x, z)) * 2.5);
+      bk[k] = bank;
       col[k * 3] = 1 - bank * 0.58; col[k * 3 + 1] = 1 - bank * 0.3; col[k * 3 + 2] = 1 - bank * 0.66;
     }
+    // split the quads: paving first, then the grassy bank (its own material group)
+    const pav: number[] = [], grass: number[] = [];
+    for (let j = 0; j < NS - 1; j++) for (let i = 0; i < NS - 1; i++) {
+      const a = j * NS + i, q = [a, a + NS, a + 1, a + 1, a + NS, a + NS + 1];
+      const onBank = SAMP[i] >= 5.6 && SAMP[i + 1] <= 24.4 && SAMP[j] >= 5.6 && SAMP[j + 1] <= 24.4 && (bk[a] + bk[a + 1] + bk[a + NS] + bk[a + NS + 1]) > 0.4;
+      (onBank ? grass : pav).push(...q);
+    }
     const g = new THREE.BufferGeometry();
-    g.setIndex(tileIdx);
+    g.setIndex([...pav, ...grass]);
+    g.addGroup(0, pav.length, 0);
+    if (grass.length) g.addGroup(pav.length, grass.length, 1);
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, groundM);
+    const m = new THREE.Mesh(g, tileMats);
     m.receiveShadow = true;
     return m;
   };
