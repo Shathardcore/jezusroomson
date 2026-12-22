@@ -72,6 +72,18 @@ export function lobbyPanel(ev: Events, net: NetSession): El {
   const p = el('div', 'panel lb');
   let sig = '', choosing = false;
   const optRow = (label: string, q: GameOpt, cur: OptVal, set: ((v: OptVal) => void) | null): El => {
+    if (q.range) {
+      const r = q.range;
+      const inp = el('input', 'lb-range') as HTMLInputElement;
+      inp.type = 'range'; inp.min = String(r.min); inp.max = String(r.max); inp.step = String(r.step); inp.value = String(cur);
+      inp.disabled = !set;
+      const out = el('b', 'lb-rv', r.fmt(Number(cur)));
+      // the label follows the thumb; the setting is sent once, on release (not on every pixel)
+      inp.oninput = () => { out.textContent = r.fmt(Number(inp.value)); };
+      inp.onchange = () => set?.(Number(inp.value));
+      inp.onkeydown = (e) => e.stopPropagation();
+      return el('div', 'lb-opt', el('label', '', label), inp, out);
+    }
     if (q.vals.length > 6) {
       const s = el('select', 'field');
       for (const [v, name] of q.vals) { const o = el('option', '', name()); o.value = String(v); o.selected = v === cur; s.append(o); }
