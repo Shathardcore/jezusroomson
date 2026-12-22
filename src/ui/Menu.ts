@@ -6,6 +6,7 @@ import type { Input } from '@/engine/Input';
 import { BINDS, RESERVED, bindName, captureNextKey, keyName, resetBinds, setBind, type Bind } from '@/engine/Keys';
 import { Save } from '@/engine/Save';
 import { OUTFITS } from '@/game/outfits';
+import { Session } from '@/game/session';
 import { ACHIEVEMENTS, GROUPS, RECORDS, achieved, fmtRecord, fromScore, type AchDef, type RecordDef } from '@/game/progress';
 import { Boards, type BoardRow } from '@/net/Boards';
 import { Account } from '@/net/Account';
@@ -18,7 +19,7 @@ import { LANGS, getLang, setLang, t, type Key } from '@/i18n';
 
 export interface MenuHandlers {
   play(): void;
-  host(nick: string, mode: 'online' | 'coop'): void;
+  host(nick: string, mode: 'free' | 'coop' | 'online'): void;
   /** Pause menu → «Игры» (null when offline). */
   games: (() => void) | null;
   join(code: string, nick: string): void;
@@ -93,8 +94,7 @@ export class Menu {
     const col = h('div', { class: 'col' },
       btn('menu.play', () => (hasStory() ? this.on.play() : this.guestGate(() => this.on.play())), 'primary'),
       ...(hasStory() ? [this.newGameBtn()] : []),
-      btn('menu.online', () => this.lobby('online')),
-      btn('menu.coop', () => this.lobby('coop')),
+      btn('menu.friends', () => this.friends()),
       btn('menu.character', () => this.wardrobe(() => this.main())),
       btn('menu.progress', () => this.progress(() => this.main())),
       btn('menu.settings', () => this.settings(() => this.main())),
@@ -105,7 +105,7 @@ export class Menu {
     const logo = h('h1', { class: 'logo-wrap' }, makeLogo());
     this.show(h('div', {}, logo, h('p', { class: 'tag' }, t('title.tag')), col));
     this.cur = 'main';
-    if (invite) this.lobby('join', invite);
+    if (invite) this.join(invite);
   }
 
   /** «Новая игра»: second press confirms; resets the story (items, quest flags), keeps outfits/records/achievements. */
@@ -160,21 +160,38 @@ export class Menu {
     this.cur = 'acc';
   }
 
-  /** Make or join a room. 'join' = came by an invite link (the room itself knows its mode). */
-  lobby(mode: 'online' | 'coop' | 'join', code = ''): void {
-    const nick = h('input', { class: 'field', value: Save.get('nick', '') || 'Player' + Math.floor(Math.random() * 900 + 100), maxLength: 16 });
-    const codeIn = h('input', { class: 'field code', value: code.toUpperCase(), maxLength: 6, placeholder: 'ABCD' });
-    const save = () => { const n = nick.value.trim().slice(0, 16) || 'Player'; Save.set('nick', n); return n; };
-    const joinRow = h('div', { class: 'row' }, codeIn, btn('mp.join', () => codeIn.value.trim() && this.on.join(codeIn.value.trim().toUpperCase(), save()), mode === 'join' ? 'primary small' : 'small'));
-    const panel = h('div', { class: 'panel' },
-      h('h2', {}, t(mode === 'join' ? 'mp.title' : `menu.${mode}`)),
-      h('p', { class: 'hint' }, t(`mp.about.${mode}`)),
-      h('div', { class: 'row' }, h('label', {}, t('mp.nick')), nick),
-      ...(mode === 'join' ? [joinRow] : [btn('mp.create', () => this.on.host(save(), mode), 'primary'), h('p', { class: 'hint' }, t('mp.orJoin')), joinRow]),
+  private nickField(): { row: El; field: HTMLInputElement; save(): string } {
+    const field = h('input', { class: 'field', value: Save.get('nick', '') || 'Player' + Math.floor(Math.random() * 900 + 100), maxLength: 16 });
+    const save = () => { const n = field.value.trim().slice(0, 16) || 'Player'; Save.set('nick', n); return n; };
+    return { row: h('div', { class: 'row' }, h('label', {}, t('mp.nick')), field), field, save };
+  }
+  private codeRow(code: string, save: () => string, cls: string): { row: El; field: HTMLInputElement } {
+    const field = h('input', { class: 'field code', value: code.toUpperCase(), maxLength: 6, placeholder: 'ABCD' });
+    const go = () => { const c = field.value.trim().toUpperCase(); if (c) this.on.join(c, save()); };
+    field.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    return { row: h('div', { class: 'row' }, field, btn('mp.join', go, cls)), field };
+  }
+
+  /** «Играть с друзьями»: what to play together (a press makes the room), or a friend's code. */
+  friends(): void {
+    const nick = this.nickField(), code = this.codeRow('', nick.save, 'small');
+    const modes = h('div', { class: 'fr-modes' });
+    for (const [mode, icon] of [['free', '🏙'], ['coop', '🗝'], ['online', '🎮']] as const) {
+      modes.append(h('button', { class: 'lb-game fr-mode', onclick: () => { Audio.unlock(); Audio.sfx('ui'); this.on.host(nick.save(), mode); } },
+        h('span', { class: 'pico' }, icon), h('b', {}, t(`fr.${mode}`)), h('small', {}, t(`fr.d.${mode}`))));
+    }
+    this.show(h('div', { class: 'panel fr' },
+      h('h2', {}, t('menu.friends')), nick.row, modes,
+      h('p', { class: 'hint' }, t('mp.orJoin')), code.row,
       btn('menu.back', () => this.main(), 'ghost small'),
-    );
-    this.show(panel, true);
-    (code ? nick : codeIn).focus();
+    ), true);
+  }
+
+  /** Came by an invite link: the room itself knows its mode. */
+  private join(code: string): void {
+    const nick = this.nickField(), row = this.codeRow(code, nick.save, 'primary small');
+    this.show(h('div', { class: 'panel' }, h('h2', {}, t('menu.friends')), h('p', { class: 'hint' }, t('mp.about.join')), nick.row, row.row, btn('menu.back', () => this.main(), 'ghost small')), true);
+    nick.field.focus();
   }
 
   connecting(): void {
@@ -360,7 +377,7 @@ export class Menu {
 
   pause(): void {
     const items: El[] = [btn('menu.resume', () => this.on.resume(), 'primary')];
-    if (this.on.games) items.push(btn('menu.games', this.on.games));
+    if (this.on.games) items.push(btn(Session.mode === 'free' ? 'lb.where' : 'fr.online', this.on.games));
     const link = this.on.copyLink();
     if (link) items.push(btn('mp.copy', () => { void navigator.clipboard?.writeText(link); this.toastInPlace(t('mp.copied')); }));
     items.push(btn('menu.character', () => this.wardrobe(() => this.pause())), btn('menu.progress', () => this.progress(() => this.pause())), btn('menu.settings', () => this.settings(() => this.pause())), btn('menu.controls', () => this.controls(() => this.pause())), btn('menu.leave', () => this.on.leave(), 'ghost'));

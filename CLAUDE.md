@@ -21,7 +21,8 @@ The code is split so a task touches 1–3 files. Start from this map, not from a
 | Menus | `src/ui/Menu.ts`; HUD in `src/ui/Hud.ts`; CSS in `src/ui/style.css` |
 | Records / achievements shown in the menu | `src/game/progress.ts` (one line per entry); online boards `src/game/boards.ts` + `supabase/boards.sql` |
 | Key bindings | `src/engine/Keys.ts` |
-| Online / co-op / solo modes | `src/game/session.ts` |
+| Modes (story, «Играть с друзьями»: free / co-op story / mini-games) | `src/game/session.ts`, screen `Menu.friends()` |
+| Shared co-op fights (megalodon, Kotoridor, mine) | `src/game/coop.ts` (packets, lead, down/revive), then `src/minigames/<name>/net.ts` |
 | Multiplayer games list, their settings | `src/game/games.ts` (one entry per game) |
 | Common lobby (invites, ready, rematch) | `src/game/events.ts`, panels `src/ui/lobby.ts` |
 | Netcode | `src/net/NetSession.ts`, wire format `src/net/protocol.ts` |

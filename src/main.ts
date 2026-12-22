@@ -67,15 +67,25 @@ function boot() {
   // Prank: ?p=CODE silently joins room CODE when «Играть» is pressed (no lobby, no URL change).
   const prank = new URLSearchParams(location.search).get('p')?.trim().toUpperCase() || '';
   if (prank) { const u = new URL(location.href); u.searchParams.delete('p'); history.replaceState(null, '', u); }
-  const goOnline = async (code: string, nick: string, silent = false, mode: Mode | null = null) => {
+  /** Join (or make) a room under this name; the page address becomes its invite link. */
+  const enterRoom = async (code: string, nick: string) => {
     net.me.name = nick;
     net.me.outfit = Save.get('outfit', 'default');
     net.me.look = Save.get('look', lookToStr(DEFAULT_LOOK));
     net.me.uid = Account.user?.id ?? '';
+    await net.connect(code, await transportFor());
+    engine.keepAlive = true; // others keep seeing me (and my enemies keep moving) while this tab is in the background
+  };
+  const showRoom = (code: string) => {
+    const url = new URL(location.href);
+    url.searchParams.set('room', code);
+    history.replaceState(null, '', url);
+    refreshRoster();
+  };
+  const goOnline = async (code: string, nick: string, silent = false, mode: Mode | null = null) => {
     if (!silent) menu.connecting();
     try {
-      await net.connect(code, await transportFor());
-      engine.keepAlive = true; // others keep seeing me (and my enemies keep moving) while this tab is in the background
+      await enterRoom(code, nick);
       if (silent) { refreshRoster(); await start(); return; }
       if (mode) net.set(MODE_KEY, mode);
       else {
@@ -83,26 +93,37 @@ function boot() {
         for (let i = 0; i < 30 && !net.get<string>(MODE_KEY, ''); i++) await new Promise((r) => setTimeout(r, 100));
         mode = net.get<Mode>(MODE_KEY, 'coop');
       }
-      const url = new URL(location.href);
-      url.searchParams.set('room', code);
-      history.replaceState(null, '', url);
-      refreshRoster();
+      showRoom(code);
     } catch {
       if (!silent) { hud.toast(t('mp.offline')); menu.main(); return; }
     }
-    if (mode === 'online') {
-      // games only: a clean room of its own, the story save stays untouched
-      Session.set('online');
+    if (mode === 'online' || mode === 'free') {
+      // no story: a clean room of its own, the save stays untouched
+      Session.set(mode);
       await game.goTo('room');
       await start();
-      hub();
+      if (!game.events.lobby) hub();
       return;
     }
     if (mode) Session.set(mode);
     await start();
   };
-  const hub = () => game.events.hub(link() ?? '');
+  const hub = () => game.events.hub();
   const link = () => (net.online ? `${location.origin}${location.pathname}?room=${net.room}` : null);
+  game.events.link = link;
+  game.events.isReady = () => game.running && !!game.world;
+  // «Позвать друзей» in the middle of a single-player story: it goes on as a co-op room
+  game.events.openRoom = async () => {
+    const code = roomCode();
+    try {
+      await enterRoom(code, Save.get('nick', '') || Account.user?.name || 'Player' + Math.floor(Math.random() * 900 + 100));
+    } catch { hud.toast(t('mp.offline')); return false; }
+    net.set(MODE_KEY, 'coop');
+    Session.set('coop');
+    engine.paused = false;
+    showRoom(code);
+    return true;
+  };
   // online mode: between games everybody is back at the list of games
   game.events.isIdle = () => game.events.hubOpen || (!game.playing && !menu.open);
   game.events.onIdle = () => {
@@ -124,7 +145,7 @@ function boot() {
       engine.keepAlive = false;
       const was = Session.mode;
       Session.set('solo');
-      if (was === 'online') void game.goTo('room');
+      if (was === 'online' || was === 'free') void game.goTo('room');
       hud.show(false);
       const url = new URL(location.href);
       url.searchParams.delete('room');
@@ -168,7 +189,7 @@ function boot() {
     // the lock was granted after a panel had already opened: give the mouse back
     if (locked && menu.open) { input.unlock(); return; }
     // losing pointer lock on desktop (Esc) opens the pause menu unless an overlay took it
-    if (!locked && !input.touch && game.running && !input.blocked && !game.overlay && !game.freeMouse) pause();
+    if (!locked && !input.touch && game.running && !input.blocked && !game.overlay && !game.freeMouse && performance.now() - game.endedAt > 800) pause();
   });
   Account.on((u) => { if (net.online) net.setUid(u?.id ?? ''); });
   onLang(() => menu.open && !game.running && menu.main());

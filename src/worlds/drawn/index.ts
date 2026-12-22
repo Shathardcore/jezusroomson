@@ -12,12 +12,9 @@
  */
 import * as THREE from 'three';
 import { t } from '@/i18n';
-import type { Interactable, Minigame, World, WorldContext, WorldFactory } from '@/game/types';
+import type { Interactable, World, WorldFactory } from '@/game/types';
 import { CRAYONS, mixCss } from './art';
 import { BED, BOOTHS, buildDrawn, DOOR, EASEL, FIELD, PENCIL, PLATE_A, PLATE_B, RING, RIVER } from './layout';
-
-type SideMod = { default: (ctx: WorldContext) => Minigame };
-const SIDE = import.meta.glob<SideMod>('../../minigames/{monopoly,crocodile,alias}/index.ts');
 
 interface ColRound { on: 1; left: number; need: number[][]; fill: number; slots: string[] }
 interface ErRound { on: 1; x: number; z: number; left: number; out: string[]; slots: string[] }
@@ -255,14 +252,10 @@ const factory: WorldFactory = (ctx) => {
 
   // ---- side games ----
   const side = (k: keyof typeof BOOTHS): Interactable => {
-    const path = `../../minigames/${k}/index.ts`;
     return {
       id: 'dw.' + k, label: () => t(('dw.side.' + k) as never), at: new THREE.Vector3(BOOTHS[k].x, 1.2, BOOTHS[k].z), radius: 2.4,
       use: () => {
-        const load = SIDE[path];
-        if (!load) return void hud.toast(t('dw.soon'));
-        // with people around: the common lobby; alone: bots or «one screen» at the table itself
-        ctx.events.play({ monopoly: 'mono', crocodile: 'croc', alias: 'alias' }[k], undefined, () => void load().then((m) => ctx.startMinigame(m.default(ctx))));
+        ctx.events.play({ monopoly: 'mono', crocodile: 'croc', alias: 'alias' }[k]);
       },
     };
   };

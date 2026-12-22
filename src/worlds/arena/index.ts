@@ -759,7 +759,7 @@ const factory: WorldFactory = (ctx) => {
   offs.push(ctx.events.on('arena', fromLobby));
   const openLobby = () => {
     const l = Save.get<{ mode: Mode; size: number; stake: number; bots: boolean }>('arena', { mode: 'ffa', size: 2, stake: 0, bots: true });
-    ctx.events.play('arena', { mode: l.mode, size: l.size, stake: 0, bots: l.bots ? 1 : 0 }, undefined, true);
+    ctx.events.play('arena', { mode: l.mode, size: l.size, stake: 0, bots: l.bots ? 1 : 0 });
   };
 
   // ------------------------------------------------------------------ the world
