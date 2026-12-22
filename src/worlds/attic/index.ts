@@ -12,6 +12,7 @@ import { t } from '@/i18n';
 import { Avatar } from '@/game/Avatar';
 import { candles, jarShelf, ringRug } from '@/game/props/den';
 import { chair, chips, cobweb, crate, garland, gramophone, hangingLamp, neonSign, painting, sheetChair, throne, trunk } from '@/game/props/furniture';
+import type { EvStart } from '@/game/events';
 import type { World, WorldFactory } from '@/game/types';
 import { blackjackSurface } from '@/minigames/blackjack';
 import { CHAIRS, seatXZ, T21Table, twentyOne } from '@/minigames/twentyone';
@@ -294,6 +295,13 @@ const factory: WorldFactory = (ctx) => {
   col.addC(-1.9, -2.05, 0.9, 0.9);
   col.addC(1.9, -2.05, 0.7, 0.7);
 
+  // both tables start from the common lobby (game/events.ts); alone you just sit down
+  const scrap = () => { if (!ctx.items.has('hammer') && ctx.items.give('scrap')) ctx.hud.toast(t('at.scrap'), true, 5000); };
+  const play21 = (e?: EvStart) => ctx.startMinigame(twentyOne(ctx, table, () => { if (Save.get('rec.t21.wins', 0) >= 3) giveTape(ctx, 'attic'); scrap(); }, undefined, e));
+  const playTea = (e?: EvStart) => ctx.startMinigame(teaParty(ctx, tea, scrap, undefined, e));
+  const busy = (st: { phase: string; seats: { id: string; bot: boolean; out?: boolean }[] } | null) => !!st && st.phase !== 'over' && st.seats.some((s) => !s.bot && !s.out && s.id !== ctx.net.myId);
+  const offPlay = [ctx.events.on('t21', play21), ctx.events.on('tea', playTea)];
+
   let kick = 0;
   const world: World = {
     id: 'attic',
@@ -304,11 +312,11 @@ const factory: WorldFactory = (ctx) => {
     interactables: [
       {
         id: 'bj', label: () => t('it.t21') + (ctx.items.has('scrap') || ctx.items.has('hammer') ? ' ✓' : ''), at: new THREE.Vector3(0, 0.95, 0), radius: 2.5,
-        use: () => ctx.startMinigame(twentyOne(ctx, table, () => { if (Save.get('rec.t21.wins', 0) >= 3) giveTape(ctx, 'attic'); if (!ctx.items.has('hammer') && ctx.items.give('scrap')) ctx.hud.toast(t('at.scrap'), true, 5000); })),
+        use: () => (busy(table.state) ? play21() : ctx.events.play('t21')),
       },
       {
         id: 'tea', label: () => t('it.tea') + (ctx.flag('ach.tea') ? ' ✓' : ''), at: new THREE.Vector3(2.85, 0.85, -1.6), radius: 1.6,
-        use: () => ctx.startMinigame(teaParty(ctx, tea, () => { if (!ctx.items.has('hammer') && ctx.items.give('scrap')) ctx.hud.toast(t('at.scrap'), true, 5000); })),
+        use: () => (busy(tea.state) ? playTea() : ctx.events.play('tea')),
       },
       { id: 'hatch', label: 'it.down', at: new THREE.Vector3(0.8, 0.05, 1.95), radius: 1.2, use: () => ctx.goTo('room', { x: 0.8, z: 1.2, yaw: Math.PI }) },
     ],
@@ -339,6 +347,7 @@ const factory: WorldFactory = (ctx) => {
       ctx.net.setPlacer(null);
       dealer.dispose();
       offFelt();
+      offPlay.forEach((f) => f());
       fx.dispose();
       table.dispose();
       tea.dispose();

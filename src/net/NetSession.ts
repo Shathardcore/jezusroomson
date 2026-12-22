@@ -88,6 +88,7 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
     for (const r of this.remotes.values()) this.removeRemote(r);
     this.remotes.clear();
     this.peers = [];
+    this.state.clear(); // a finished session must not leak into the next one
     this.emit('status', 'offline');
     this.emit('peers', this.roster);
   }

@@ -4,14 +4,16 @@
  */
 import { Save } from '@/engine/Save';
 import { t } from '@/i18n';
+import type { EvStart } from '@/game/events';
 import type { Minigame, WorldContext } from '@/game/types';
 import type { TeaTable } from './table';
 import { TeaUi } from './ui';
-import { CHAIRS, standUp } from '../twentyone';
+import { CHAIRS, seatAll, standUp } from '../twentyone';
 
 export { TeaTable } from './table';
 
-export function teaParty(ctx: WorldContext, table: TeaTable, onWin: () => void, dealerAt: [number, number] = [0, -1.25]): Minigame {
+export function teaParty(ctx: WorldContext, table: TeaTable, onWin: () => void, dealerAt: [number, number] = [0, -1.25], ev?: EvStart): Minigame {
+  const deal = seatAll(ctx, ev, () => table.state, () => table.begin());
   let ui: TeaUi | null = null;
   let off: (() => void) | null = null;
   let tick = 0;
@@ -62,6 +64,7 @@ export function teaParty(ctx: WorldContext, table: TeaTable, onWin: () => void, 
         serve: (to) => table.send({ a: 'serve', to }),
         item: (i, to) => table.send({ a: 'item', i, to }),
         leave: () => ctx.stopMinigame(),
+        again: ev && ev.players.length > 1 ? () => ctx.events.again() : null,
       });
       lastN = table.state?.last?.n ?? 0;
       off = table.onChange(() => { react(); render(); });
@@ -82,6 +85,7 @@ export function teaParty(ctx: WorldContext, table: TeaTable, onWin: () => void, 
         if (a === 'up' || a === 'use' || a === 'jump') { ui.aimFire(st, me); render(); return true; }
         if (a === 'quit' || a === 'down') { ui.cancel(); render(); return true; }
       }
+      if (a === 'use' && st.phase === 'over' && ev && ev.players.length > 1) { ctx.events.again(); return true; }
       if (a === 'use') { table.send({ a: 'self' }); return true; }
       if (a === 'jump') { ui?.serve(st, me); return true; }
       if (a === 'left' || a === 'right') { if (ui && n) { ui.sel = (ui.sel + (a === 'left' ? n - 1 : 1)) % n; render(); } return true; }
@@ -90,6 +94,7 @@ export function teaParty(ctx: WorldContext, table: TeaTable, onWin: () => void, 
       return false;
     },
     update(dt) {
+      deal();
       if ((tick += dt) > 0.5) { tick = 0; if (table.state?.phase === 'lobby') render(); }
     },
     stop() {

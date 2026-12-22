@@ -8,8 +8,9 @@ import { canvasTex, cyl, mat } from '@/engine/build';
 import { Save } from '@/engine/Save';
 import { t } from '@/i18n';
 import type { WorldContext } from './types';
+import { TAPE_IDS } from './tapeIds';
 
-export const TAPE_IDS = ['room', 'nether', 'city', 'flight', 'pool', 'island', 'table', 'attic'] as const;
+export { TAPE_IDS };
 export type TapeId = (typeof TAPE_IDS)[number];
 
 const got = (): Partial<Record<TapeId, 1>> => Save.get('tapes', {});

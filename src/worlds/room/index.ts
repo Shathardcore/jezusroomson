@@ -100,8 +100,9 @@ const factory: WorldFactory = (ctx) => {
     lane: (l: number) => { (R.pads[l].material as THREE.MeshStandardMaterial).emissiveIntensity = 2.4; },
     beat: (lv: number) => (rhBeat = lv),
     fly: (l: number, small: boolean) => notes.fly(l, small),
-  };  // invited to a rhythm duel: the start comes here, open the game straight into the song
-  const offRh = ctx.events.on('rh', (e) => ctx.startMinigame(rhythm(ctx, rhHooks, e)));
+  };
+  // invited to a rhythm duel: the start comes here, open the game straight into the song
+  offs.push(ctx.events.on('rh', (e) => ctx.startMinigame(rhythm(ctx, rhHooks, e))));
 
   const tape = tapeSpot(ctx, 'room', R.root, v3(1.55, 0.64, -2.45));
   // NG+ cycles: the room is falling apart
@@ -362,7 +363,7 @@ const factory: WorldFactory = (ctx) => {
       vista.update(time);
     },
     dispose() {
-      offRh();
+      
       vista.dispose();
       kids.dispose();
       offs.forEach((f) => f());

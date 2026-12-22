@@ -29,6 +29,7 @@ import { Pets, cleanPetName, petToStr, type PetOwner, type PetStyle } from './pe
 import type { PetId } from './economy';
 import { Social } from './social';
 import { Events } from './events';
+import { Session } from './session';
 
 export class Game {
   readonly player: Player;
@@ -37,6 +38,7 @@ export class Game {
   readonly pets: Pets;
   readonly social: Social;
   readonly credit: Credit;
+  readonly events: Events;
   private myPet = Save.get('pet', '');
   private petStyles = Save.get<Partial<Record<PetId, PetStyle>>>('petStyle', {});
   private petStr = '';
@@ -86,7 +88,8 @@ export class Game {
       items: {
         has: (id) => Items.has(id),
         give: (id) => {
-          if (!Items.give(id)) return false;
+          // online mode is only games: no quest items there
+          if (Session.mode === 'online' || !Items.give(id)) return false;
           this.credit.share('i', id);
           Audio.sfx('pickup');
           hud.toast(`${ITEMS[id].icon} ${ITEMS[id].name}`, true);
@@ -118,7 +121,8 @@ export class Game {
       lastBal = Wallet.bal;
       this.hud.coins(fmtTok(Wallet.bal), this.coinsPinned(), d < 0 ? d : 0);
     });
-    this.ctx.events = new Events(net, hud, this.player, () => this.world?.id ?? null, (w, sp) => this.goTo(w, sp), (b, c) => this.onPanel(b, c), () => { this.focus = this.findFocus(); this.focus?.use(); });
+    this.events = new Events(this.ctx, net, hud, this.player, () => this.world?.id ?? null, (w, sp) => this.goTo(w, sp), () => this.stopMinigame());
+    this.ctx.events = this.events;
     this.credit = new Credit(net, () => this.world?.id ?? null);
     this.credit.apply = {
       f: (n) => { if (this.ctx.flag(n)) return false; this.ctx.flag(n, true); this.world?.onCredit?.(n); return true; },
@@ -195,7 +199,7 @@ export class Game {
   }
 
   startMinigame(g: Minigame): void {
-    this.stopMinigame();
+    this.endMinigame();
     this.minigame = g;
     this.player.frozen = !!g.wantsDirs;
     this.input.dirActions = !!g.wantsDirs;
@@ -204,7 +208,13 @@ export class Game {
     if (g.freeMouse) { this.noLockBefore = this.input.noLock; this.input.noLock = true; this.input.unlock(); }
     g.start();
   }
+  get playing(): boolean { return !!this.minigame; }
   stopMinigame(): void {
+    if (!this.minigame) return;
+    this.endMinigame();
+    this.events.done();
+  }
+  private endMinigame(): void {
     if (!this.minigame) return;
     const g = this.minigame;
     this.minigame = null;

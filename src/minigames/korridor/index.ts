@@ -6,6 +6,8 @@
  */
 import { Save } from '@/engine/Save';
 import { t, type Key } from '@/i18n';
+import { gameData } from '@/game/games';
+import type { EvStart } from '@/game/events';
 import type { Minigame, WorldContext } from '@/game/types';
 import { HW, RUNES, STAGES, leakMax, needXp, Sim, type RKey, type SKey, type WKind } from './sim';
 import { KScene } from './scene';
@@ -14,9 +16,9 @@ import { KSfx } from './sfx';
 import { badgeUrl, iconUrl, img } from './art';
 
 interface Racer { name: string; score: number; st: number; hp: number; over: string }
-const RACE = 'korr.race';
 
-export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void): Minigame {
+export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvStart): Minigame {
+  const mp = !!e && e.players.length > 1;
   const root = document.createElement('div');
   root.id = 'korr';
   const hud = el('div', 'kr-hud'), bossBar = el('div', 'kr-boss'), msg = el('div', 'kr-msg'), hurtEl = el('div', 'kr-hurt'), tip = el('div', 'kr-tip', t('kr.tip'));
@@ -33,7 +35,7 @@ export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void): Mi
   let dropSeen = 0;
   let sim: Sim | null = null;
   let mode: 'pick' | 'play' | 'card' | 'pause' | 'end' = 'pick';
-  let seed = (Math.random() * 1e9) | 0, raceStart = 0, sendT = 0, raf = 0, last = 0, won = false;
+  let seed = mp ? gameData(e!).seed : (Math.random() * 1e9) | 0, raceStart = mp ? gameData(e!).seed : 0, sendT = 0, raf = 0, last = 0, won = false;
   const keys = new Set<string>();
   let ptr: number | null = null;
   const racers = new Map<string, Racer>();
@@ -127,20 +129,14 @@ export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void): Mi
       el('div', 'meg-big', String(fin)), el('div', 'meg-s', fin > best ? t('meg.newBest') : t('meg.best', { n: Math.max(best, fin) })));
     const row = el('div', 'meg-btns');
     if (win) { const e = el('button', '', t('kr.endless')); e.addEventListener('click', () => { s.goEndless(); closeCard(); }); row.append(e); }
-    const a = el('button', win ? 'alt' : '', t('meg.again')); a.addEventListener('click', () => { seed = (Math.random() * 1e9) | 0; racers.clear(); joinRace(); firstPick(); });
+    const a = el('button', win ? 'alt' : '', t('meg.again')); a.addEventListener('click', () => { if (mp) { ctx.events.again(); return; } seed = (Math.random() * 1e9) | 0; firstPick(); });
     const q = el('button', 'alt', t('meg.quit')); q.addEventListener('click', () => ctx.stopMinigame());
     row.append(a, q); card.append(row); card.hidden = false;
   };
 
   // ---------- versus ----------
-  const joinRace = () => {
-    if (!ctx.net.online) return;
-    const r = ctx.shared.get<{ seed: number; at: number } | null>(RACE, null);
-    if (r && Date.now() - r.at < 20000) { seed = r.seed; raceStart = r.at; }
-    else { raceStart = Date.now(); ctx.shared.set(RACE, { seed, at: raceStart }); ctx.net.event('korr.open', { name: ctx.net.nameOf(ctx.net.myId) }); ctx.events.open(t('pr.r.korr')); }
-  };
   const sendStatus = () => {
-    if (!ctx.net.online || !sim) return;
+    if (!mp || !sim) return;
     ctx.net.event('korr.st', { s: raceStart, score: sim.final(), st: sim.endless ? 4 : sim.stage, hp: sim.hp, over: sim.over });
   };
   offs.push(
@@ -148,7 +144,6 @@ export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void): Mi
       const v = d as { s: number; score: number; st: number; hp: number; over: string };
       if (v.s === raceStart) racers.set(from, { name: ctx.net.nameOf(from), score: v.score, st: v.st, hp: v.hp, over: v.over });
     }),
-    ctx.net.onEvent('korr.open', (d, from) => { if (from !== ctx.net.myId) ctx.hud.toast(t('kr.raceOpen', { p: String((d as { name?: string }).name ?? '') }), false, 5000); }),
   );
   const drawBoard = () => {
     if (!ctx.net.online || racers.size < 2) { board.hidden = true; return; }
@@ -283,7 +278,6 @@ export function korridor(ctx: WorldContext, onExit?: (won: boolean) => void): Mi
       addEventListener('keydown', kd, true);
       addEventListener('keyup', ku, true);
       document.addEventListener('visibilitychange', onVis);
-      joinRace();
       firstPick();
       // idle stage behind the weapon pick
       sim = null;

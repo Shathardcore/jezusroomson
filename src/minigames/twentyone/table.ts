@@ -24,7 +24,7 @@ export class T21Table {
       ctx.net.onEvent('t21.join', (d, from) => this.master() && this.onJoin(from, String((d as { name?: string })?.name ?? '?'))),
       ctx.net.onEvent('t21.leave', (_d, from) => this.master() && this.onLeave(from)),
       ctx.net.onEvent('t21.act', (d, from) => this.master() && this.onAct(from, d as Act)),
-      ctx.net.onEvent('t21.mode', (d, from) => this.master() && this.onMode(from, !!(d as { off?: boolean })?.off)),
+      ctx.net.onEvent('t21.begin', (d, from) => this.master() && this.onBegin(from, !!(d as { off?: boolean })?.off)),
     );
   }
   onChange(fn: (s: T21 | null) => void): () => void { this.fns.add(fn); return () => this.fns.delete(fn); }
@@ -33,8 +33,8 @@ export class T21Table {
   join(name: string): void { this.ctx.net.event('t21.join', { name }); }
   leave(): void { this.ctx.net.event('t21.leave'); }
   send(a: Act): void { this.ctx.net.event('t21.act', a); }
-  /** In the lobby: play with (false) or without (true) the Dealer. */
-  setNoDealer(off: boolean): void { this.ctx.net.event('t21.mode', { off }); }
+  /** Everybody from the common lobby sits: deal now, with or without the Dealer. */
+  begin(noDealer: boolean): void { this.ctx.net.event('t21.begin', { off: noDealer }); }
 
   private master(): boolean {
     const ids = this.ctx.net.playersIn(this.world).slice().sort();
@@ -54,12 +54,11 @@ export class T21Table {
     st.until = Date.now() + (this.ctx.net.online && this.ctx.net.playersIn(this.world).length > 1 ? 10000 : 900);
     this.commit(st);
   }
-  private onMode(id: string, off: boolean): void {
+  private onBegin(id: string, off: boolean): void {
     const st = this.clone();
     if (!st || st.phase !== 'lobby' || !st.seats.some((s) => s.id === id)) return;
     st.noDealer = off;
-    // give everyone a moment to see the switch
-    st.until = Math.max(st.until, Date.now() + 3000);
+    st.until = Date.now() + 600;
     this.commit(st);
   }
   private onLeave(id: string): void {

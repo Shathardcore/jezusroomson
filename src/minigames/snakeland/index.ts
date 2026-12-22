@@ -1,8 +1,6 @@
 /**
  * «Змеиный край» shell: opens from the PC snake at 20 points with the lamp off. Choose a snake and a
  * weapon, buy meta upgrades with scales, clear three nests and the boss in each of five lands.
- * Versus: everyone who starts within 20 s shares the seed (same lands); destroying a nest sends
- * shades to the rivals, a boss kill sends a bigger pack; a 1 Hz status feeds the scoreboard.
  */
 import { Save } from '@/engine/Save';
 import { t, type Key } from '@/i18n';
@@ -12,8 +10,6 @@ import { LandDraw } from './draw';
 import { SnakeLand, type Card } from './sim';
 import { setRich } from '@/ui/rich';
 
-interface Racer { name: string; score: number; land: number; hp: number; over: string; at: number }
-const RACE = 'sl.race';
 const SND: Record<string, Parameters<WorldContext['sfx']>[0]> = {
   spit: 'spit', fan: 'swish', fang: 'swish', egg: 'lob', bolt: 'spark', kill: 'pop', hurt: 'hurt', die: 'over', boom: 'boom', nest: 'boom', boss: 'roar',
   bossDown: 'fix', coin: 'coin', apple: 'eat', chest: 'door', shrine: 'portal', lvl: 'ui', pick: 'ui', jump: 'jump', land: 'land', splash: 'water', hood: 'ui', ring: 'whoosh', cursed: 'bad',
@@ -38,8 +34,7 @@ export function snakeLand(ctx: WorldContext): Minigame {
   const hint = setRich(el('div', 'sl-hint'), t('sl.hint'));
   const tj = el('button', 'sl-tj', '⤴');
   const card = el('div', 'meg-card');
-  const board = el('div', 'meg-board');
-  root.append(cv, mm, obj, hud, wbox, bossEl, msgEl, hint, tj, board, card);
+  root.append(cv, mm, obj, hud, wbox, bossEl, msgEl, hint, tj, card);
   const X = cv.getContext('2d')!;
   const draw = new LandDraw(mm);
   let W = 0, H = 0, DPR = 1, S = 36;
@@ -52,8 +47,7 @@ export function snakeLand(ctx: WorldContext): Minigame {
   const mouse = { x: 0, y: 0, on: false };
   let touch = matchMedia('(pointer:coarse)').matches;
   let stick: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
-  const racers = new Map<string, Racer>();
-  let raceStart = 0, sendT = 0, raf = 0, last = 0, hudSig = '', hintT = 0;
+  let raf = 0, last = 0, hudSig = '', hintT = 0;
   const lastSnd: Record<string, number> = {};
   const offs: (() => void)[] = [];
   const saveMeta = () => Save.set('sl.meta', meta);
@@ -124,57 +118,19 @@ export function snakeLand(ctx: WorldContext): Minigame {
       up.append(b);
     }
     card.append(gc, gw, desc, up);
-    if (ctx.net.online) card.append(el('div', 'meg-s', t(raceOn() ? 'sl.vsOn' : 'sl.vsHint')));
     card.append(btns([t('sl.go'), () => run()], [t('meg.quit'), () => ctx.stopMinigame(), true]));
     show();
   };
-  const raceOn = () => { const r = ctx.shared.get<{ seed: number; at: number } | null>(RACE, null); return !!r && Date.now() - r.at < 20000; };
 
   // ---------- run ----------
   const run = () => {
-    joinRace();
-    sim = new SnakeLand(seed, meta.ch as CId, meta.wp, meta, ctx.net.online);
+    seed = (Math.random() * 1e9) | 0;
+    sim = new SnakeLand(seed, meta.ch as CId, meta.wp, meta);
     root.classList.remove('sel');
     mode = 'play'; hide(); hudSig = '';
     hint.classList.remove('off'); hintT = 12;
-    sendStatus(true);
+   
   };
-  const joinRace = () => {
-    if (!ctx.net.online) return;
-    const r = ctx.shared.get<{ seed: number; at: number } | null>(RACE, null);
-    if (r && Date.now() - r.at < 20000) { seed = r.seed; raceStart = r.at; }
-    else { seed = (Math.random() * 1e9) | 0; raceStart = Date.now(); ctx.shared.set(RACE, { seed, at: raceStart }); ctx.net.event('sl.open', { name: ctx.net.nameOf(ctx.net.myId) }); }
-    racers.clear();
-  };
-  const sendStatus = (force = false) => {
-    if (!ctx.net.online || !sim) return;
-    ctx.net.event('sl.st', { s: raceStart, score: sim.final(), land: sim.lv + 1, hp: Math.round(sim.p.hp), over: sim.over, f: force ? 1 : 0 });
-    racers.set(ctx.net.myId, { name: ctx.net.nameOf(ctx.net.myId), score: sim.final(), land: sim.lv + 1, hp: Math.round(sim.p.hp), over: sim.over, at: Date.now() });
-  };
-  offs.push(
-    ctx.net.onEvent('sl.st', (d, from) => {
-      const v = d as { s: number; score: number; land: number; hp: number; over: string };
-      if (v.s !== raceStart || from === ctx.net.myId) return;
-      racers.set(from, { name: ctx.net.nameOf(from), score: v.score, land: v.land, hp: v.hp, over: v.over, at: Date.now() });
-    }),
-    ctx.net.onEvent('sl.open', (d, from) => { if (from !== ctx.net.myId && mode === 'sel') ctx.hud.toast(t('sl.raceOpen', { p: String((d as { name?: string }).name ?? '') }), false, 5000); }),
-    ctx.net.onEvent('sl.curse', (d, from) => {
-      const v = d as { s: number; n: number };
-      if (from === ctx.net.myId || v.s !== raceStart || !sim || sim.over) return;
-      sim.curse(v.n); sim.msgArg = { p: ctx.net.nameOf(from) };
-    }),
-  );
-  const drawBoard = () => {
-    if (!ctx.net.online || racers.size < 2) { board.hidden = true; return; }
-    board.hidden = false; board.replaceChildren(el('div', 'meg-bt', t('sl.race')));
-    const now = Date.now();
-    [...racers.entries()].filter(([, r]) => now - r.at < 8000 || r.over).sort((a, b) => b[1].score - a[1].score).forEach(([id, r], i) => {
-      const row = el('div', 'meg-br' + (id === ctx.net.myId ? ' me' : '') + (r.over === 'dead' ? ' dead' : ''));
-      row.append(el('b', '', `${i + 1}. ${r.name}`), document.createTextNode(` ${r.score} · ${t('sl.landN', { n: r.land })}`));
-      board.append(row);
-    });
-  };
-
   // ---------- cards / end ----------
   const showCard = (c: Card) => {
     mode = 'card';
@@ -210,18 +166,18 @@ export function snakeLand(ctx: WorldContext): Minigame {
     mode = 'card'; bank();
     card.replaceChildren(el('div', 'meg-t', t('sl.cleared')), stat(`${t('sl.score')}: ${s.final()}`, `◆ ${meta.sc}`, `🐍 ${s.p.lv}`), el('div', 'meg-s', t('sl.next', { b: tk('sl.bi.' + ((s.lv + 1) % BI.length)) })));
     card.append(btns([t('sl.fwd'), () => { s.nextLand(); mode = 'play'; hide(); }]));
-    show(); sendStatus(true);
+    show();
   };
   const win = () => {
     const s = sim!;
     bank(); mode = 'end'; ctx.sfx('win');
     card.replaceChildren(el('div', 'meg-t', t('sl.win')), stat(`${t('sl.score')}: ${s.final()}`, `${t('sl.kills')}: ${s.kills}`, `🏆 ${Save.get('rec.snakeland', 0)}`), el('div', 'meg-s', t('sl.winS')));
     card.append(btns([t('sl.night'), () => { s.endless = true; s.nextLand(); mode = 'play'; hide(); }], [t('sl.menu'), select, true], [t('meg.quit'), () => ctx.stopMinigame(), true]));
-    show(); sendStatus(true);
+    show();
   };
   const dead = () => {
     const s = sim!;
-    bank(); mode = 'end'; sendStatus(true);
+    bank(); mode = 'end';
     setTimeout(() => {
       if (sim !== s) return;
       card.replaceChildren(el('div', 'meg-t', t('sl.dead')), stat(`${t('sl.score')}: ${s.final()}`, t('sl.landN', { n: s.lv + 1 }), `${t('sl.kills')}: ${s.kills}`, `🏆 ${Save.get('rec.snakeland', 0)}`), el('div', 'meg-s', t('sl.deadS')));
@@ -307,14 +263,11 @@ export function snakeLand(ctx: WorldContext): Minigame {
       const r = mode === 'play' ? s.step(dt, ix, iy, aim) : (s.step(dt, 0, 0, null), '');
       for (const e of s.ev) {
         sound(e);
-        if (e === 'nest' && ctx.net.online) ctx.net.event('sl.curse', { s: raceStart, n: 2 });
-        if (e === 'bossDown' && ctx.net.online) ctx.net.event('sl.curse', { s: raceStart, n: 4 });
       }
       s.ev.length = 0;
       if (!wasOver && s.over === 'dead') dead();
       else if (r === 'portal') landDone();
       else if (mode === 'play' && s.cards.length) showCard(s.cards[0]);
-      if ((sendT += dt) > 1) { sendT = 0; sendStatus(); drawBoard(); }
       if (hintT > 0 && (hintT -= dt) <= 0) hint.classList.add('off');
     }
     if (s) { draw.render(s, { X, w: cv.width, h: cv.height, DPR, S, mouse, label }); updHud(s); }

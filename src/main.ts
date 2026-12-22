@@ -10,6 +10,7 @@ import { Input } from '@/engine/Input';
 import { Save } from '@/engine/Save';
 import { onLang, t } from '@/i18n';
 import { Game } from '@/game/Game';
+import { MODE_KEY, Session, type Mode } from '@/game/session';
 import { Avatar, DEFAULT_LOOK, lookToStr } from '@/game/Avatar';
 import { Account } from '@/net/Account';
 import { Boards } from '@/net/Boards';
@@ -66,7 +67,7 @@ function boot() {
   // Prank: ?p=CODE silently joins room CODE when «Играть» is pressed (no lobby, no URL change).
   const prank = new URLSearchParams(location.search).get('p')?.trim().toUpperCase() || '';
   if (prank) { const u = new URL(location.href); u.searchParams.delete('p'); history.replaceState(null, '', u); }
-  const goOnline = async (code: string, nick: string, silent = false) => {
+  const goOnline = async (code: string, nick: string, silent = false, mode: Mode | null = null) => {
     net.me.name = nick;
     net.me.outfit = Save.get('outfit', 'default');
     net.me.look = Save.get('look', lookToStr(DEFAULT_LOOK));
@@ -74,26 +75,56 @@ function boot() {
     if (!silent) menu.connecting();
     try {
       await net.connect(code, await transportFor());
+      engine.keepAlive = true; // others keep seeing me (and my enemies keep moving) while this tab is in the background
       if (silent) { refreshRoster(); await start(); return; }
+      if (mode) net.set(MODE_KEY, mode);
+      else {
+        // the room tells what it is for (its host answers within a moment)
+        for (let i = 0; i < 30 && !net.get<string>(MODE_KEY, ''); i++) await new Promise((r) => setTimeout(r, 100));
+        mode = net.get<Mode>(MODE_KEY, 'coop');
+      }
       const url = new URL(location.href);
       url.searchParams.set('room', code);
       history.replaceState(null, '', url);
       refreshRoster();
     } catch {
-      if (!silent) hud.toast(t('mp.offline'));
+      if (!silent) { hud.toast(t('mp.offline')); menu.main(); return; }
     }
+    if (mode === 'online') {
+      // games only: a clean room of its own, the story save stays untouched
+      Session.set('online');
+      await game.goTo('room');
+      await start();
+      hub();
+      return;
+    }
+    if (mode) Session.set(mode);
     await start();
+  };
+  const hub = () => game.events.hub(link() ?? '');
+  const link = () => (net.online ? `${location.origin}${location.pathname}?room=${net.room}` : null);
+  // online mode: between games everybody is back at the list of games
+  game.events.isIdle = () => game.events.hubOpen || (!game.playing && !menu.open);
+  game.events.onIdle = () => {
+    if (Session.mode !== 'online') return;
+    setTimeout(() => { if (game.running && net.online && !game.events.current && !game.events.lobby && !menu.open && !game.playing) hub(); }, game.world?.id === 'city' || game.world?.id === 'arena' ? 5000 : 500);
   };
 
   const menu = new Menu(engine, input, {
     play: () => void (prank && !net.online ? goOnline(prank, Save.get('nick', '') || 'Player' + Math.floor(Math.random() * 900 + 100), true) : start()),
-    host: (nick) => void goOnline(roomCode(), nick),
+    host: (nick, mode) => void goOnline(roomCode(), nick, false, mode),
+    get games() { return net.online ? () => { void start(); hub(); } : null; },
     join: (code, nick) => void goOnline(code, nick),
     resume: () => void start(),
     leave: () => {
       game.running = false;
       game.stopMinigame();
+      game.events.leave();
       net.disconnect();
+      engine.keepAlive = false;
+      const was = Session.mode;
+      Session.set('solo');
+      if (was === 'online') void game.goTo('room');
       hud.show(false);
       const url = new URL(location.href);
       url.searchParams.delete('room');
@@ -102,10 +133,9 @@ function boot() {
     },
     quick: (id) => void (async () => {
       await start();
-      if (id === 'mine') { await game.goTo('nether'); const { mine } = await import('@/minigames/mine'); game.ctx.startMinigame(mine(game.ctx)); return; }
+      // the snakes are for one player
       if (id === 'snakeland') { const { snakeLand } = await import('@/minigames/snakeland'); game.ctx.startMinigame(snakeLand(game.ctx)); return; }
-      const make = id === 'megalodon' ? (await import('@/minigames/megalodon')).megalodon : (await import('@/minigames/korridor')).korridor;
-      game.ctx.startMinigame(make(game.ctx));
+      game.events.play({ megalodon: 'meg', korridor: 'korr' }[id] ?? id);
     })(),
     pet: game.ctx.pet,
     dress: (look, fit) => {
@@ -116,7 +146,7 @@ function boot() {
       net.setLook(look);
       net.setOutfit(fit);
     },
-    copyLink: () => (net.online ? `${location.origin}${location.pathname}?room=${net.room}` : null),
+    copyLink: () => link(),
   });
 
   game.onWardrobe = () => {
@@ -127,7 +157,7 @@ function boot() {
     menu.wardrobe(() => void start());
   };
   game.onPanel = (build, onClose) => {
-    if (menu.open || !game.running) return;
+    if (!game.running) return;
     input.unlock();
     input.blocked = true;
     if (!net.online) engine.paused = true;
@@ -135,6 +165,8 @@ function boot() {
   };
   input.on('action', (a) => a === 'menu' && (menu.open && game.running ? void start() : pause()));
   input.on('lock', (locked) => {
+    // the lock was granted after a panel had already opened: give the mouse back
+    if (locked && menu.open) { input.unlock(); return; }
     // losing pointer lock on desktop (Esc) opens the pause menu unless an overlay took it
     if (!locked && !input.touch && game.running && !input.blocked && !game.overlay && !game.freeMouse) pause();
   });

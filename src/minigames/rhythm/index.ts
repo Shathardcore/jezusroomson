@@ -14,7 +14,8 @@ import { SONGS, type Song } from './songs';
 import { hitScore, makeChart, rankOf, type Built, type Hit } from './chart';
 import './style.css';
 import { setRich } from '@/ui/rich';
-import { lobbyRows, type EvStart, type Lobby } from '@/game/events';
+import { gameData } from '@/game/games';
+import type { EvStart } from '@/game/events';
 
 export const LANE_COLORS = ['#ff5a5a', '#5b8fd9', '#f2d14a', '#5bd98f'];
 const LANE_KEYS = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
@@ -46,9 +47,6 @@ export interface RhythmHooks {
   /** A song was finished. */
   done?(rank: string, score: number): void;
 }
-
-/** Duel payload: song index + mode. */
-interface Duel { i: number; m: number }
 
 export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}, duelStart?: EvStart): Minigame {
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: string) => {
@@ -166,7 +164,7 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}, duelStart?: E
   // ---- versus ----
   let raceStart = 0, sendT = 0;
   /** in a duel (invited, same start for everyone): no auto-restart, combo attacks fog the rivals' boards */
-  let duel = false, fog = 0, lobby: Lobby | null = null;
+  let duel = false, fog = 0;
   const FOG_EVERY = 25, FOG_T = 3;
   const racers = new Map<string, { name: string; sc: number; acc: number; hp: number; done: number }>();
   const joinRace = () => {
@@ -266,33 +264,16 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}, duelStart?: E
     sel.children[1].append(ls, dt);
     ls.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
   };
-  /** «Дуэль»: invite players right from the song screen; the start comes to everyone at once. */
+  /** «Дуэль»: the common lobby with this song picked; the start comes to everyone at once. */
   const duelBox = (): HTMLElement => {
-    const box = el('div', 'rh-duel');
-    if (!lobby) {
-      const b = el('button', 'rh-dbtn', t('rh.duel'));
-      b.addEventListener('click', () => {
-        const spec = { kind: 'rh', title: `${SONGS[cur].n} · ${t(MODES[md].k)}`, world: 'room', spot: { x: 0.2, z: -1.35, yaw: 0 }, data: { i: cur, m: md } satisfies Duel, intro: 7 };
-        lobby = ctx.events.lobby(spec, () => { if (mode === 'select') renderSel(); });
-        lobby.invite(lobby.others().map((p) => p.id));
-        renderSel();
-      });
-      box.append(b, el('small', '', t('rh.duelHint')));
-      return box;
-    }
-    const L = lobby;
-    const list = el('div', 'ev-list');
-    list.append(...lobbyRows(L));
-    const go = el('button', 'rh-dbtn on', t('rh.duelGo'));
-    go.addEventListener('click', () => { lobby = null; const e = L.start(); if (e.players.length > 1) beginDuel(e); else begin(); });
-    const x = el('button', 'rh-dbtn', t('ev.cancel'));
-    x.addEventListener('click', () => { L.cancel(); lobby = null; renderSel(); });
-    box.append(list, go, x);
+    const box = el('div', 'rh-duel'), b = el('button', 'rh-dbtn', t('rh.duel'));
+    b.addEventListener('click', () => ctx.events.play('rh', { i: cur, m: md }));
+    box.append(b, el('small', '', t('rh.duelHint')));
     return box;
   };
   const beginDuel = (e: EvStart) => {
-    const d = e.data as Duel;
-    if (!d || !SONGS[d.i]) return;
+    const o = gameData(e).o, d = { i: +o.i, m: +o.m };
+    if (!SONGS[d.i]) return;
     cur = d.i; md = d.m;
     duel = true;
     raceStart = parseInt(e.id.split('.')[1] ?? '0', 36) || Date.now();
@@ -542,7 +523,6 @@ export function rhythm(ctx: WorldContext, hooks: RhythmHooks = {}, duelStart?: E
     },
     action: () => true,
     stop() {
-      lobby?.cancel();
       if (duel) ctx.events.done();
       cancelAnimationFrame(raf);
       clearInterval(timer);

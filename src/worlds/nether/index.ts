@@ -265,18 +265,15 @@ const factory: WorldFactory = (ctx) => {
       torches.push({ l, f, s: r() * 9 });
     }
   }
-  let mineBusy = false, mineWant = false;
-  /** Climb out next to the pit, then open the mine (from the pit itself or from an invite). */
+  let mineBusy = false;
+  /** Climb out next to the pit, then open the mine (with people around: the common lobby first). */
   const enterMine = () => {
     if (!HOLE) return;
-    mineBusy = true;
-    mineWant = false;
     ctx.player.pos.set(HOLE.x - 1.2, nh(HOLE.x - 1, HOLE.z), HOLE.z);
     ctx.player.vy = 0;
-    ctx.startMinigame(mine(ctx, (won) => { mineBusy = false; ctx.hud.toast(t(won || ctx.flag('ach.mine') ? 'ne.mineBack' : 'ne.mineLeft'), false, 2200); }));
+    mineBusy = false;
+    ctx.events.play('mine', undefined, () => ctx.startMinigame(mine(ctx, (won) => ctx.hud.toast(t(won || ctx.flag('ach.mine') ? 'ne.mineBack' : 'ne.mineLeft'), false, 2200))));
   };
-  // invited to the mine: straight into its lobby (after the ghast chase if one is on)
-  const offMine = ctx.events.arrive('mine', () => { if (!mineBusy) mineWant = true; });
 
   // ---- ghast ----
   const ghast = new THREE.Group();
@@ -366,7 +363,7 @@ const factory: WorldFactory = (ctx) => {
     env: { background: 0x1c0408, fog: { color: 0x1c0408, density: 0.05 }, envIntensity: 0.2 },
     dev: { 'Шахта ▶': () => ctx.startMinigame(mine(ctx)), 'Погоня гастов ▶': () => chase.start() },
     get customControl() { return chase.active; },
-    dispose() { chase.dispose(); offMine(); },
+    dispose() { chase.dispose(); },
     interactables: [
       {
         id: 'anvil', label: 'it.anvil', at: new THREE.Vector3(ANVIL.x, 0.9, ANVIL.z), radius: 2.6,
@@ -409,7 +406,6 @@ const factory: WorldFactory = (ctx) => {
         return;
       }
       ghast.visible = true;
-      if (mineWant) enterMine();
       tape.update(time);
       gemTick(time);
       const p = ctx.player.pos;

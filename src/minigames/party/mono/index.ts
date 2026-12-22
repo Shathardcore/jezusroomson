@@ -5,6 +5,8 @@
  */
 import { Save } from '@/engine/Save';
 import { t, type Key } from '@/i18n';
+import { gameData } from '@/game/games';
+import type { EvStart } from '@/game/events';
 import type { Minigame, WorldContext } from '@/game/types';
 import { PartyTable } from '../table';
 import { holdInput, btn, chips, el, PCOL, Shell } from '../shell';
@@ -20,8 +22,9 @@ const lk = (k: string, v?: Record<string, string | number>) => {
   return t(k as Key, vv);
 };
 
-export function boardGame(ctx: WorldContext, world: string): Minigame {
-  const table = new PartyTable<Mono, MAct>(ctx, world, makeRules(ctx.net.online));
+export function boardGame(ctx: WorldContext, world: string, e?: EvStart): Minigame {
+  const mp = !!e && e.players.length > 1, O = e ? gameData(e).o : {};
+  const table = new PartyTable<Mono, MAct>(ctx, world, makeRules(ctx.net.online), e, (mp ? [{ a: 'rounds', v: O.rounds }, ...Array.from({ length: +O.bots }, () => ({ a: 'bot' }))] : []) as MAct[]);
   let shell: Shell | null = null;
   let off: (() => void) | null = null;
   let mode: 'lobby' | 'game' = 'lobby';
@@ -268,12 +271,12 @@ export function boardGame(ctx: WorldContext, world: string): Minigame {
   function render(): void {
     const s = st();
     if (!shell) return;
-    shell.ended(s?.phase === 'over', () => table.join(), () => ctx.stopMinigame());
+    shell.ended(s?.phase === 'over', () => (mp ? ctx.events.again() : table.join()), () => ctx.stopMinigame());
     if (!s || s.phase === 'lobby') {
       mode = 'lobby';
       maxGroups = 0;
       shell.status(t('pg.mono.sub'));
-      shell.lobby(s, table, {
+      shell.lobby(table.gathered ? null : s, table, {
         canStart: (x) => x.seats.length >= 2,
         bot: () => table.setup({ a: 'bot' }),
         note: (x) => (x.seats.length < 2 ? t('mo.needTwo') : ''),
@@ -309,7 +312,7 @@ export function boardGame(ctx: WorldContext, world: string): Minigame {
       render();
     },
     action(a) {
-      if (a === 'use' && shell?.isEnded) { table.join(); return true; }
+      if (a === 'use' && shell?.isEnded) { if (mp) ctx.events.again(); else table.join(); return true; }
       if (a === 'use' || a === 'jump') { primary(); return true; }
       return a !== 'quit' && a !== 'menu';
     },

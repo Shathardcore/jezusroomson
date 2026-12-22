@@ -6,14 +6,17 @@
  */
 import { Save } from '@/engine/Save';
 import { getLang, t, type Key } from '@/i18n';
+import { gameData } from '@/game/games';
+import type { EvStart } from '@/game/events';
 import type { Minigame, WorldContext } from '@/game/types';
 import { PartyTable } from '../table';
 import { holdInput, btn, chatBox, chips, defaultTeam, el, PCOL, Shell, teamsEditor } from '../shell';
 import { word } from '../words';
 import { canTeams, makeRules, mayGuess, wordOf, type AAct, type Alias } from './rules';
 
-export function wordGame(ctx: WorldContext, world: string): Minigame {
-  const table = new PartyTable<Alias, AAct>(ctx, world, makeRules(getLang));
+export function wordGame(ctx: WorldContext, world: string, e?: EvStart): Minigame {
+  const mp = !!e && e.players.length > 1, O = e ? gameData(e).o : {};
+  const table = new PartyTable<Alias, AAct>(ctx, world, makeRules(getLang), e, (mp ? [{ a: 'goal', v: O.goal }, { a: 'secs', v: O.secs }, { a: 'diff', v: O.diff }, { a: 'pen', v: !!O.pen }, { a: 'lang', v: O.lang }, { a: 'mode', v: O.mode }] : []) as AAct[]);
   let shell: Shell | null = null;
   const offs: (() => void)[] = [];
   let mode: 'lobby' | 'game' = 'lobby';
@@ -205,12 +208,12 @@ export function wordGame(ctx: WorldContext, world: string): Minigame {
   function render(): void {
     const s = table.state;
     if (!shell) return;
-    shell.ended(s?.phase === 'over', () => table.join(), () => ctx.stopMinigame());
+    shell.ended(s?.phase === 'over', () => (mp ? ctx.events.again() : table.join()), () => ctx.stopMinigame());
     if (!s || s.phase === 'lobby') {
       mode = 'lobby';
       shell.status(t('pg.alias.sub'));
       const alone = !!s && s.seats.filter((x) => !x.bot).length === 1;
-      shell.lobby(s, table, {
+      shell.lobby(table.gathered ? null : s, table, {
         canStart: (x) => makeRulesCan(x),
         note: (x) => (x.seats.length < 2 ? t('cr.needTwo') : x.mode === 'teams' && !x.local && !makeRulesCan(x) ? t('al.needPairs') : ''),
         local: alone && !s?.local ? () => table.setup({ a: 'local', names: [defaultTeam(0), defaultTeam(1)] }) : undefined,
@@ -270,7 +273,7 @@ export function wordGame(ctx: WorldContext, world: string): Minigame {
       render();
     },
     action(a) {
-      if (a === 'use' && shell?.isEnded) { table.join(); return true; }
+      if (a === 'use' && shell?.isEnded) { if (mp) ctx.events.again(); else table.join(); return true; }
       const s = table.state;
       if (s && s.phase === 'play' && amExplainer(s)) {
         if (a === 'use' && s.stage === 'ready') { table.send({ a: 'go' }); return true; }

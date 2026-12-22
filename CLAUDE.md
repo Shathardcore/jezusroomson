@@ -21,6 +21,9 @@ The code is split so a task touches 1–3 files. Start from this map, not from a
 | Menus | `src/ui/Menu.ts`; HUD in `src/ui/Hud.ts`; CSS in `src/ui/style.css` |
 | Records / achievements shown in the menu | `src/game/progress.ts` (one line per entry); online boards `src/game/boards.ts` + `supabase/boards.sql` |
 | Key bindings | `src/engine/Keys.ts` |
+| Online / co-op / solo modes | `src/game/session.ts` |
+| Multiplayer games list, their settings | `src/game/games.ts` (one entry per game) |
+| Common lobby (invites, ready, rematch) | `src/game/events.ts`, panels `src/ui/lobby.ts` |
 | Netcode | `src/net/NetSession.ts`, wire format `src/net/protocol.ts` |
 | Login / player account | `src/net/Account.ts` (Supabase Auth), panel `src/ui/account.ts` |
 | City terrain zones, ramps/bridges/banners kit | `src/worlds/city/kit.ts` (colliders in `gen.ts`) |

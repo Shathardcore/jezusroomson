@@ -8,6 +8,8 @@
  */
 import { Save } from '@/engine/Save';
 import { getLang, t } from '@/i18n';
+import { gameData } from '@/game/games';
+import type { EvStart } from '@/game/events';
 import type { Minigame, WorldContext } from '@/game/types';
 import { PartyTable } from '../table';
 import { holdInput, btn, chatBox, chips, defaultTeam, el, PCOL, Shell, teamsEditor } from '../shell';
@@ -22,8 +24,9 @@ const FLUSH = 0.12;
 interface Stroke { by: string; c: number; w: number; p: number[] }
 interface Ink { r: number; m: string; id?: string; c?: number; w?: number; p?: number[]; s?: 1; undo?: string; clear?: 1 }
 
-export function drawingGame(ctx: WorldContext, world: string): Minigame {
-  const table = new PartyTable<Croc, CAct>(ctx, world, makeRules(getLang));
+export function drawingGame(ctx: WorldContext, world: string, e?: EvStart): Minigame {
+  const mp = !!e && e.players.length > 1, O = e ? gameData(e).o : {};
+  const table = new PartyTable<Croc, CAct>(ctx, world, makeRules(getLang), e, (mp ? [{ a: 'laps', v: O.laps }, { a: 'secs', v: O.secs }, { a: 'lang', v: O.lang }] : []) as CAct[]);
   let shell: Shell | null = null;
   const offs: (() => void)[] = [];
   let mode: 'lobby' | 'game' = 'lobby';
@@ -309,12 +312,12 @@ export function drawingGame(ctx: WorldContext, world: string): Minigame {
   function render(): void {
     const s = table.state;
     if (!shell) return;
-    shell.ended(s?.phase === 'over', () => table.join(), () => ctx.stopMinigame());
+    shell.ended(s?.phase === 'over', () => (mp ? ctx.events.again() : table.join()), () => ctx.stopMinigame());
     if (!s || s.phase === 'lobby') {
       mode = 'lobby';
       shell.status(t('pg.croc.sub'));
       const alone = !!s && s.seats.filter((x) => !x.bot).length === 1;
-      shell.lobby(s, table, {
+      shell.lobby(table.gathered ? null : s, table, {
         canStart: (x) => x.seats.length >= 2,
         note: (x) => (x.seats.length < 2 ? t('cr.needTwo') : ''),
         local: alone && !s?.local ? () => table.setup({ a: 'local', names: [defaultTeam(0), defaultTeam(1)] }) : undefined,
@@ -357,7 +360,7 @@ export function drawingGame(ctx: WorldContext, world: string): Minigame {
       render();
     },
     action(a) {
-      if (a === 'use' && shell?.isEnded) { table.join(); return true; }
+      if (a === 'use' && shell?.isEnded) { if (mp) ctx.events.again(); else table.join(); return true; }
       const s = table.state;
       if (a === 'use' && s?.local && s.stage === 'draw') { table.send({ a: 'ok' }); return true; }
       return a !== 'quit' && a !== 'menu';
