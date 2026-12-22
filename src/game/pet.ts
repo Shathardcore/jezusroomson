@@ -2,10 +2,11 @@
  * Pets from the city pet shop: procedural cartoon animals that follow their owner in every world,
  * hop in the car's pet seat when the owner drives (World.petSeat) and wait (hidden) while the owner flies.
  * Everyone simulates everyone's pet locally from the owner's interpolated avatar, so pets cost no traffic:
- * only the pet kind travels (PeerInfo.pet + 'pet' message).
+ * only the pet string travels (PeerInfo.pet + 'pet' message): "kind|colour index|nickname", see petToStr.
  */
 import * as THREE from 'three';
 import { mat } from '@/engine/build';
+import { textSprite } from './Avatar';
 import type { PetId } from './economy';
 import type { World } from './types';
 
@@ -13,6 +14,25 @@ export const PETS: PetId[] = ['cat', 'dog', 'bunny', 'fox', 'duck'];
 export const PET_ICON: Record<PetId, string> = { cat: '🐈', dog: '🐕', bunny: '🐇', fox: '🦊', duck: '🦆' };
 /** Stats for the shop card (cosmetic flavour): speed, cuteness, noise. */
 export const PET_STATS: Record<PetId, [number, number, number]> = { cat: [0.7, 0.9, 0.4], dog: [0.85, 0.85, 0.8], bunny: [0.95, 1, 0.1], fox: [0.9, 0.8, 0.5], duck: [0.5, 0.95, 0.9] };
+
+/** Fur colours. 0 = the animal's own colour; the rest are shared by all kinds. Only the index is saved and sent, so append, never reorder. */
+export const PET_COLORS = [0, 0xf6f1ea, 0x8d8a96, 0x45404f, 0x7a4a2c, 0xe9c48a, 0xf08a3c, 0xe5484d, 0xff7fb6, 0x9a6bff, 0x4f8dff, 0x4fd0c0, 0x7ed957, 0xffd84a] as const;
+const NATURAL: Record<PetId, number> = { cat: 0xf0a050, dog: 0xb07840, bunny: 0xf4f0f0, fox: 0xe2662a, duck: 0xffd84a };
+export const petColor = (kind: PetId, c: number): number => (c > 0 && PET_COLORS[c]) || NATURAL[kind];
+export const PET_NAME_MAX = 14;
+
+/** What the owner chose for one pet: colour index in PET_COLORS and nickname ('' = none). */
+export interface PetStyle { c: number; n: string }
+/** Trailing space is kept so it can run on every keystroke; petToStr trims. */
+export const cleanPetName = (s: string): string => [...s.replace(/[|\p{C}]/gu, '').replace(/\s+/g, ' ').trimStart()].slice(0, PET_NAME_MAX).join('');
+export const petToStr = (kind: string, s: PetStyle): string => (kind ? `${kind}|${s.c}|${cleanPetName(s.n).trim()}` : '');
+/** Parse a pet string from the net (untrusted); null = no pet. */
+export function petFromStr(str: string): { kind: PetId; c: number; n: string } | null {
+  const [kind, c, n] = str.split('|');
+  if (!PETS.includes(kind as PetId)) return null;
+  const i = Number(c);
+  return { kind: kind as PetId, c: Number.isInteger(i) && i > 0 && i < PET_COLORS.length ? i : 0, n: cleanPetName(n ?? '').trim() };
+}
 
 export interface PetMesh {
   root: THREE.Group;
@@ -63,7 +83,10 @@ const eyes = (head: THREE.Object3D, r: number, y: number, z: number, sep: number
   }
 };
 
-export function buildPet(kind: PetId): PetMesh {
+export function buildPet(kind: PetId, c = 0): PetMesh {
+  const base = petColor(kind, c);
+  /** Darker shade of a custom fur colour for stripes and ears. */
+  const shade = (own: number, k: number) => (c > 0 ? new THREE.Color(base).multiplyScalar(k).getHex() : own);
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
@@ -74,7 +97,7 @@ export function buildPet(kind: PetId): PetMesh {
   switch (kind) {
     case 'cat':
     case 'fox': {
-      const fur = M(kind === 'cat' ? 0xf0a050 : 0xe2662a), light = M(0xfff4e8), dark = M(kind === 'cat' ? 0xc06a28 : 0x2a1a16);
+      const fur = M(base), light = M(0xfff4e8), dark = M(kind === 'cat' ? shade(0xc06a28, 0.5) : 0x2a1a16);
       h = 0.26;
       sph(0.15, fur, body, 0, h, 0.02, 1, 0.9, 1.5);
       sph(0.1, light, body, 0, h - 0.05, -0.1, 1, 0.8, 1);
@@ -99,7 +122,7 @@ export function buildPet(kind: PetId): PetMesh {
       break;
     }
     case 'dog': {
-      const fur = M(0xb07840), light = M(0xf2e2c8), dark = M(0x5a3a22);
+      const fur = M(base), light = M(0xf2e2c8), dark = M(shade(0x5a3a22, 0.35));
       h = 0.3;
       sph(0.17, fur, body, 0, h, 0.02, 1, 0.9, 1.45);
       sph(0.11, light, body, 0, h - 0.06, -0.1, 1, 0.8, 1);
@@ -121,7 +144,7 @@ export function buildPet(kind: PetId): PetMesh {
       break;
     }
     case 'bunny': {
-      const fur = M(0xf4f0f0), pink = M(0xffb0c8);
+      const fur = M(base), pink = M(0xffb0c8);
       h = 0.2;
       sph(0.15, fur, body, 0, h, 0.04, 1, 0.95, 1.15);
       head.position.set(0, h + 0.14, -0.13);
@@ -143,7 +166,7 @@ export function buildPet(kind: PetId): PetMesh {
       break;
     }
     case 'duck': {
-      const y = M(0xffd84a, 0.6), o = M(0xff9a2a, 0.5);
+      const y = M(base, 0.6), o = M(0xff9a2a, 0.5);
       h = 0.2;
       sph(0.15, y, body, 0, h, 0.02, 1, 0.85, 1.3);
       head.position.set(0, h + 0.17, -0.12);
@@ -192,10 +215,10 @@ export function animatePet(p: PetMesh, sp: number, t: number, ph: number, hop: n
   p.head.rotation.x = -sit * 0.2;
 }
 
-interface Live { mesh: PetMesh; pos: THREE.Vector3; yaw: number; ph: number; hop: number; sit: number; idle: number; hidden: boolean; world: string }
+interface Live { mesh: PetMesh; c: number; name: string; tag: THREE.Sprite | null; pos: THREE.Vector3; yaw: number; ph: number; hop: number; sit: number; idle: number; hidden: boolean; world: string }
 
-/** Owner snapshot each frame. */
-export interface PetOwner { id: string; kind: string; root: THREE.Object3D; mount: string; world: string }
+/** Owner snapshot each frame (`pet` = petToStr string). */
+export interface PetOwner { id: string; pet: string; root: THREE.Object3D; mount: string; world: string }
 
 /** All pets in the current world (mine + other players'). */
 export class Pets {
@@ -210,18 +233,29 @@ export class Pets {
     this.time += dt;
     const seen = new Set<string>();
     for (const o of owners) {
-      if (!PETS.includes(o.kind as PetId) || !world || o.world !== world.id) continue;
+      const want = petFromStr(o.pet);
+      if (!want || !world || o.world !== world.id) continue;
       seen.add(o.id);
       let l = this.live.get(o.id);
-      if (l && l.mesh.kind !== o.kind) { this.drop(o.id); l = undefined; }
+      if (l && l.mesh.kind !== want.kind) { this.drop(o.id); l = undefined; }
+      if (l && l.c !== want.c) {
+        // new coat: swap the mesh, keep the pet where it is
+        this.dropMesh(l);
+        l.mesh = buildPet(want.kind, want.c);
+        l.c = want.c;
+        l.name = '';
+        this.scene.add(l.mesh.root);
+      }
       if (!l) {
-        const mesh = buildPet(o.kind as PetId);
+        const mesh = buildPet(want.kind, want.c);
         this.scene.add(mesh.root);
-        l = { mesh, pos: o.root.position.clone().add(new THREE.Vector3(0.8, 0, 0.8)), yaw: o.root.rotation.y, ph: 0, hop: 0, sit: 0, idle: 0, hidden: false, world: world.id };
+        l = { mesh, c: want.c, name: '', tag: null, pos: o.root.position.clone().add(new THREE.Vector3(0.8, 0, 0.8)), yaw: o.root.rotation.y, ph: 0, hop: 0, sit: 0, idle: 0, hidden: false, world: world.id };
         this.live.set(o.id, l);
       }
       if (l.world !== world.id) { l.world = world.id; l.pos.copy(o.root.position); }
+      if (l.name !== want.n) this.setTag(l, want.n);
       this.step(l, o, world, dt);
+      if (l.tag) l.tag.visible = !o.mount; // in the car the tag would stick through the roof
     }
     for (const id of [...this.live.keys()]) if (!seen.has(id)) this.drop(id);
   }
@@ -286,11 +320,23 @@ export class Pets {
     animatePet(l.mesh, sp, this.time, l.ph, hopY, l.sit);
   }
 
+  private setTag(l: Live, name: string): void {
+    if (l.tag) { l.mesh.root.remove(l.tag); l.tag.material.map?.dispose(); l.tag.material.dispose(); }
+    l.name = name;
+    l.tag = name ? textSprite(name, '#ffe9b8', 'rgba(15,12,25,.6)', 0.6) : null;
+    if (l.tag) { l.tag.position.y = l.mesh.kind === 'bunny' ? 0.8 : l.mesh.h + 0.5; l.mesh.root.add(l.tag); }
+  }
+
+  private dropMesh(l: Live): void {
+    this.setTag(l, '');
+    this.scene.remove(l.mesh.root);
+    l.mesh.root.traverse((q) => (q as THREE.Mesh).geometry?.dispose());
+  }
+
   private drop(id: string): void {
     const l = this.live.get(id);
     if (!l) return;
-    this.scene.remove(l.mesh.root);
-    l.mesh.root.traverse((q) => (q as THREE.Mesh).geometry?.dispose());
+    this.dropMesh(l);
     this.live.delete(id);
   }
   clear(): void { for (const id of [...this.live.keys()]) this.drop(id); }

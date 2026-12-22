@@ -13,6 +13,7 @@ import { accountPanel } from './account';
 import { makeLogo } from './logo';
 import { wardrobePanel } from './Wardrobe';
 import { DEFAULT_LOOK, lookToStr } from '@/game/Avatar';
+import type { WorldContext } from '@/game/types';
 import { LANGS, getLang, setLang, t, type Key } from '@/i18n';
 
 export interface MenuHandlers {
@@ -26,6 +27,7 @@ export interface MenuHandlers {
   quick(id: string): void;
   /** Character screen saved: look + fit wire strings. */
   dress(look: string, fit: string): void;
+  pet: WorldContext['pet'];
 }
 
 type El = HTMLElement;
@@ -214,6 +216,7 @@ export class Menu {
     this.show(wardrobePanel({
       look: Save.get('look', lookToStr(DEFAULT_LOOK)),
       fit: Save.get('outfit', 'default'),
+      pet: this.on.pet,
       apply: (l, f) => this.on.dress(l, f),
       back,
     }), true);

@@ -691,6 +691,8 @@ body:has(#mine) #net { display: none; }
 .shop-item small { color: var(--gold); font-size: 12px; }
 .shop-item.own small { color: var(--accent); }
 .shop-item.act { box-shadow: inset 0 0 0 1px rgba(91,227,168,.5); }
+.shop-pet { display: grid; gap: 8px; }
+.shop-pet .ed-input { width: 100%; box-sizing: border-box; }
 .shop-sw { display: flex; flex-wrap: wrap; gap: 4px; }
 .shop-sw button { width: 24px; height: 24px; border-radius: 7px; border: 2px solid transparent; cursor: pointer; }
 .shop-sw button[aria-pressed='true'] { border-color: #fff; }

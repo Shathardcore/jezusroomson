@@ -1,7 +1,8 @@
 /**
  * What the four city shops sell (the panel itself is ui/shop.ts):
  * - clothes: shop-only hats/accessories + the achievement pieces as an expensive shortcut + neon glow;
- * - pets: five animals; the active one follows you everywhere and rides in your car's pet seat;
+ * - pets: five animals; the active one follows you everywhere and rides in your car's pet seat.
+ *   Colour and nickname of an owned pet are free and can be changed any time;
  * - cars: dealer (buy), garage (pick and deliver an owned car to the lot) and tuning (engine, handling,
  *   nitro levels; paint; rims). Tuning only applies to your own cars, not to stolen ones;
  * - weapons: five guns, each with its own job (see game/weapons.ts). Owned guns: keys 1–5 in the city.
@@ -12,10 +13,11 @@ import { Save } from '@/engine/Save';
 import { Avatar } from '@/game/Avatar';
 import { CAR_PRICE, CLOTH_PRICE, PAINT_PRICE, PET_PRICE, PRICE, RIMS, TUNE_PARTS, WEAPON_PRICE, fmtTok, type PetId, type Rim, type TunePart, type WeaponId } from '@/game/economy';
 import { fitFromStr, fitToStr } from '@/game/outfits';
-import { PETS, PET_ICON, PET_STATS, animatePet, buildPet } from '@/game/pet';
+import { PETS, PET_COLORS, PET_ICON, PET_STATS, animatePet, buildPet, petColor } from '@/game/pet';
 import type { WorldContext } from '@/game/types';
 import { WEAPONS, WEAPON_IDS, buildGun, weaponBars } from '@/game/weapons';
 import { t, type Key } from '@/i18n';
+import { petNameInput } from '@/ui/petName';
 import { shopPanel, type ShopItemView, type ShopTab } from '@/ui/shop';
 import type { ShopId } from './shops';
 import { COLORS, VDEFS, VKINDS, buildVehicle, type VKind } from './vehicles';
@@ -116,11 +118,14 @@ function petTabs(ctx: WorldContext, own: (i: string) => boolean): ShopTab[] {
   return [{
     id: 'pets', label: t('sh.pets'), hint: t('st.petHint'),
     items: () => PETS.map((p): ShopItemView => ({
-      id: 'pet.' + p, icon: PET_ICON[p], name: t(('st.pet.' + p) as Key), desc: t(('st.petD.' + p) as Key),
+      id: 'pet.' + p, icon: PET_ICON[p],
+      name: own('pet.' + p) && ctx.pet.style(p).n.trim() ? `${ctx.pet.style(p).n.trim()} · ${t(('st.pet.' + p) as Key)}` : t(('st.pet.' + p) as Key), desc: t(('st.petD.' + p) as Key),
       price: PET_PRICE[p], owned: own('pet.' + p), active: ctx.pet.get() === p,
-      stats: PET_STATS[p].map((v, i) => ({ label: S[i], v })),
+      stats: own('pet.' + p) ? undefined : PET_STATS[p].map((v, i) => ({ label: S[i], v })), // bought: the nickname and colours take their place
+      extra: own('pet.' + p) ? (redraw) => petStyler(ctx, p, redraw) : undefined,
+      modelKey: String(ctx.pet.style(p).c),
       model: () => {
-        const m = buildPet(p as PetId);
+        const m = buildPet(p, ctx.pet.style(p).c);
         let tm = 0;
         m.root.userData.tick = (dt: number) => { tm += dt; animatePet(m, 1.4 + Math.sin(tm * 0.6) * 1.4, tm, tm * 8, 0, 0); };
         return m.root;
@@ -131,6 +136,27 @@ function petTabs(ctx: WorldContext, own: (i: string) => boolean): ShopTab[] {
       unuseLabel: t('st.petLeave'),
     })),
   }];
+}
+
+/** Nickname field + fur colour chips of an owned pet. */
+function petStyler(ctx: WorldContext, p: PetId, redraw: () => void): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'shop-pet';
+  // saved on every keystroke, so closing the shop never loses the name; the list is redrawn on Enter
+  const name = petNameInput(ctx.pet.style(p).n, (n) => ctx.pet.restyle(p, { n }), () => { ctx.sfx('pickup'); redraw(); });
+  const sw = document.createElement('div');
+  sw.className = 'shop-sw';
+  PET_COLORS.forEach((_, i) => {
+    const b = document.createElement('button');
+    b.style.background = hex(petColor(p, i));
+    b.title = i ? t('st.petColor') : t('st.petNatural');
+    b.setAttribute('aria-label', b.title);
+    b.setAttribute('aria-pressed', String(ctx.pet.style(p).c === i));
+    b.onclick = () => { ctx.sfx('ui'); ctx.pet.restyle(p, { c: i }); redraw(); };
+    sw.append(b);
+  });
+  box.append(name, sw);
+  return box;
 }
 
 // ---------------------------------------------------------------- weapons

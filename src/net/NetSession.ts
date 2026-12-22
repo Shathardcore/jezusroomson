@@ -177,13 +177,13 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
         if (!r) { this.pendingInfo.set(from, msg); break; }
         if (typeof msg.o === 'string' && msg.o !== r.info.outfit) { r.info.outfit = msg.o; r.avatar.setOutfit(msg.o); }
         if (typeof msg.l === 'string' && msg.l !== r.info.look) { r.info.look = msg.l.slice(0, 24); r.avatar.setLook(r.info.look); }
-        if (typeof msg.p === 'string') r.info.pet = msg.p.slice(0, 12);
+        if (typeof msg.p === 'string') r.info.pet = msg.p.slice(0, 40);
         if (typeof msg.u === 'string') r.info.uid = msg.u.slice(0, 40);
         break;
       }
       case 'pet': {
         const r = this.remote(from);
-        if (r && typeof msg.p === 'string') r.info.pet = msg.p.slice(0, 12);
+        if (r && typeof msg.p === 'string') r.info.pet = msg.p.slice(0, 40);
         break;
       }
       case 'uid': {

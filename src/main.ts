@@ -107,6 +107,7 @@ function boot() {
       const make = id === 'megalodon' ? (await import('@/minigames/megalodon')).megalodon : (await import('@/minigames/korridor')).korridor;
       game.ctx.startMinigame(make(game.ctx));
     })(),
+    pet: game.ctx.pet,
     dress: (look, fit) => {
       Save.set('look', look);
       Save.set('outfit', fit);

@@ -8,7 +8,7 @@ export interface PeerInfo {
   outfit: string;
   /** Body look "style:body%" (see Avatar.lookToStr). Optional for older clients. */
   look?: string;
-  /** Pet kind following this player ('' = none). */
+  /** Pet following this player: "kind|colour|nickname" (game/pet.ts petToStr), '' = none. */
   pet?: string;
   /** Supabase account id when signed in (self-declared; the server re-checks stakes). */
   uid?: string;
