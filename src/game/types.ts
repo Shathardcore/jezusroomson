@@ -108,6 +108,11 @@ export interface Minigame {
   id: string;
   /** Camera FOV while playing (zoom in on a screen etc). */
   fov?: number;
+  /**
+   * Card-table style UI driven by the mouse: the cursor stays free while it runs (no pointer lock,
+   * clicks on the canvas don't grab it, losing the lock doesn't open the pause menu).
+   */
+  freeMouse?: boolean;
   /** Enables WASD as direction actions while playing. */
   wantsDirs?: boolean;
   /** Background music while playing: 'fight' for action games, null if it has its own. Default: keep the world's. */

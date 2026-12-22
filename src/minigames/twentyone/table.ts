@@ -51,7 +51,7 @@ export class T21Table {
     if (!st || st.phase === 'over') st = lobby(this.dealerName);
     if (st.phase !== 'lobby') return; // seated players only between matches
     if (!addSeat(st, id, name)) return;
-    st.until = Date.now() + (this.ctx.net.online && this.ctx.net.playersIn(this.world).length > 1 ? 6000 : 900);
+    st.until = Date.now() + (this.ctx.net.online && this.ctx.net.playersIn(this.world).length > 1 ? 10000 : 900);
     this.commit(st);
   }
   private onMode(id: string, off: boolean): void {

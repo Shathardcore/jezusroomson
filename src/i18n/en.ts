@@ -483,4 +483,10 @@ export const en: Partial<Dict> = {
   'pg.again': 'Another match',
   'ev.w.drawn': 'in the drawn world', 'ev.w.workshop': 'in the workshop',
   'ar.call': 'Invite everyone online', 'ar.called': 'Invites sent: {n}',
+  'ar.team': 'Your team',
+  'ar.teamA': 'Blue',
+  'ar.teamB': 'Red',
+  'ar.teamAny': 'Any',
+  'ar.you': 'you',
+  'ar.teamFull': 'More than {n} want this team: the extra players go to the other one.',
 };

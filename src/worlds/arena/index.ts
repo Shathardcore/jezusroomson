@@ -77,6 +77,9 @@ const factory: WorldFactory = (ctx) => {
 
   const meIn = () => M.players.includes(net.myId);
   const arenaHost = () => [...net.playersIn('arena')].sort()[0] ?? net.myId;
+  /** capture mode: team each player asked for in the lobby ('' = any); kept by the arena host in `ar.tp` */
+  let TP: Record<string, 'a' | 'b'> = ctx.shared.get<Record<string, 'a' | 'b'>>('ar.tp', {});
+  let redrawLobby: (() => void) | null = null;
   const amHost = () => arenaHost() === net.myId;
   /** the player who runs the match: its starter, or whoever took over when it left */
   const isHost = (id: string) => id === arenaHost() || (!!M.host && id === M.host);
@@ -505,6 +508,17 @@ const factory: WorldFactory = (ctx) => {
     const i = (d as { i?: number })?.i;
     if (typeof i === 'number' && PK[i] && !PK[i][4]) takePick(i, from);
   }));
+  offs.push(ctx.shared.watch('ar.tp', (v) => { TP = (v as Record<string, 'a' | 'b'>) ?? {}; redrawLobby?.(); }));
+  offs.push(net.onEvent('ar.tm', (d, from) => {
+    if (!amHost()) return;
+    const tm = (d as { t?: string })?.t;
+    const next = { ...TP };
+    for (const id of Object.keys(next)) if (!net.playersIn('arena').includes(id)) delete next[id];
+    if (tm === 'a' || tm === 'b') next[from] = tm; else delete next[from];
+    ctx.shared.set('ar.tp', next);
+  }));
+  // my saved wish goes to the host on arrival (the host may have changed since)
+  { const mine = Save.get<string>('arenaTeam', ''); if (mine) setTimeout(() => { if (!disposed) net.event('ar.tm', { t: mine }); }, 1200); }
   offs.push(net.onEvent('ar.go', (d, from) => { if (amHost() && M.phase === 'lobby') void startMatch(d as GoOpts, from); }));
   offs.push(net.onEvent('ar.up', () => { /* respawned: nothing to do, positions come with poses */ }));
 
@@ -621,8 +635,15 @@ const factory: WorldFactory = (ctx) => {
     const team: Record<string, 'a' | 'b'> = {};
     const teamsForBots: ('a' | 'b')[] = [];
     if (mode === 'cap') {
-      humans.forEach((id, i) => { team[id] = i % 2 ? 'b' : 'a'; });
-      let a = humans.filter((_, i) => i % 2 === 0).length, b = humans.length - a;
+      // wishes first (a full team sends the rest to the other side), then the others even the teams out
+      const cnt = { a: 0, b: 0 };
+      const free: string[] = [];
+      for (const id of humans) {
+        const w = TP[id];
+        if (w && cnt[w] < size) { team[id] = w; cnt[w]++; } else free.push(id);
+      }
+      for (const id of free) { const tm = cnt.a <= cnt.b ? 'a' : 'b'; team[id] = tm; cnt[tm]++; }
+      let a = cnt.a, b = cnt.b;
       for (let i = 0; i < nb; i++) { const tm = a <= b ? 'a' : 'b'; teamsForBots.push(tm); if (tm === 'a') a++; else b++; }
     }
     const seed = Math.floor(Math.random() * 1000);
@@ -787,7 +808,32 @@ const factory: WorldFactory = (ctx) => {
           r.append(l, seg);
           p.append(r);
         };
-        if (o.mode === 'cap') row(t('ar.size'), [['2 × 2', o.size === 2, () => { o.size = 2; }], ['3 × 3', o.size === 3, () => { o.size = 3; }]]);
+        if (o.mode === 'cap') {
+          row(t('ar.size'), [['2 × 2', o.size === 2, () => { o.size = 2; }], ['3 × 3', o.size === 3, () => { o.size = 3; }]]);
+          // team choice: every player picks their own side, everyone sees the line-up
+          const mine = TP[net.myId] ?? '';
+          const pick = (tm: '' | 'a' | 'b') => () => { Save.set('arenaTeam', tm); TP = { ...TP }; if (tm) TP[net.myId] = tm; else delete TP[net.myId]; net.event('ar.tm', { t: tm }); };
+          row(t('ar.team'), [[t('ar.teamA'), mine === 'a', pick('a')], [t('ar.teamAny'), !mine, pick('')], [t('ar.teamB'), mine === 'b', pick('b')]]);
+          const here = net.playersIn('arena');
+          const cols = document.createElement('div');
+          cols.className = 'ar-teams';
+          for (const tm of ['a', '', 'b'] as const) {
+            const c = document.createElement('div');
+            c.className = 'ar-tcol ' + (tm === 'a' ? 'tmA' : tm === 'b' ? 'tmB' : 'tmN');
+            const h = document.createElement('b');
+            h.textContent = tm === 'a' ? t('ar.teamA') : tm === 'b' ? t('ar.teamB') : t('ar.teamAny');
+            c.append(h);
+            for (const id of here.filter((x) => (TP[x] ?? '') === tm)) {
+              const li = document.createElement('span');
+              li.textContent = net.nameOf(id) + (id === net.myId ? ` (${t('ar.you')})` : '');
+              c.append(li);
+            }
+            cols.append(c);
+          }
+          p.append(cols);
+          const full = (['a', 'b'] as const).find((tm) => here.filter((x) => TP[x] === tm).length > o.size);
+          if (full) { const w = document.createElement('p'); w.className = 'hint'; w.textContent = t('ar.teamFull', { n: o.size }); p.append(w); }
+        }
         else row(t('ar.bots'), [[t('ar.botsOn'), o.bots, () => { o.bots = true; }], [t('ar.botsOff'), !o.bots, () => { o.bots = false; }]]);
         row(t('ar.stake'), STAKES.map((s) => [s ? fmtTok(s) : t('ar.noBet'), o.stake === s, () => { o.stake = s; }, s > 0 && (!wallet.canStake || wallet.bal < s)] as [string, boolean, () => void, boolean]));
         const note = document.createElement('p');
@@ -821,6 +867,7 @@ const factory: WorldFactory = (ctx) => {
         p.append(act);
       };
       draw();
+      redrawLobby = () => { if (p.isConnected) draw(); else redrawLobby = null; };
       return p;
     });
   };
