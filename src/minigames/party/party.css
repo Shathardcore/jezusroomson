@@ -85,7 +85,13 @@
 .mn-log div:first-child { color: var(--text); }
 .mn-card { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-2deg) scale(.6); opacity: 0; pointer-events: none; width: min(320px, 70%); padding: 18px 20px; border-radius: 16px; background: #fffaf0; color: #2b1d3a; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,.6); transition: transform .35s cubic-bezier(.2,1.5,.4,1), opacity .25s; font-weight: 700; font-size: 17px; }
 .mn-card small { display: block; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: #b0408a; margin-bottom: 6px; }
-.mn-card.show { opacity: 1; transform: translate(-50%, -50%) rotate(-2deg) scale(1); }
+.mn-card.show { opacity: 1; transform: translate(-50%, -50%) rotate(-2deg) scale(1); animation: mn-draw .55s cubic-bezier(.2,1.3,.4,1); }
+/* the card comes off the deck (lower middle of the board) and turns over */
+@keyframes mn-draw {
+  0% { opacity: .6; transform: translate(-50%, 40%) rotateY(180deg) scale(.3); }
+  60% { opacity: 1; transform: translate(-50%, -55%) rotateY(20deg) scale(1.05); }
+  100% { transform: translate(-50%, -50%) rotate(-2deg) scale(1); }
+}
 .mn-trade { display: grid; gap: 8px; }
 .mn-trade .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .mn-trade .col { display: grid; gap: 4px; align-content: start; max-height: 180px; overflow: auto; }

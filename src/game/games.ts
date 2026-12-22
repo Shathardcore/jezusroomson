@@ -80,7 +80,12 @@ export const GAMES: GameDef[] = [
   { id: 'tea', name: 'pr.r.tea', desc: 'lb.d.tea', icon: '🫖', kind: 'vs', world: 'attic', spot: { x: 2, z: 0.6, yaw: -0.6 }, max: 4 },
   {
     id: 'mono', name: 'pg.mono', desc: 'lb.d.mono', icon: '🎲', kind: 'party', world: 'drawn', spot: DRAWN, max: 6,
-    opts: [num('rounds', 'mo.rounds', [15, 25, 40], 25, (v) => t('mo.roundsN', { n: v })), num('bots', 'ar.bots', [0, 1, 2, 3], 0, String)],
+    opts: [
+      num('mode', 'mo.mode', [0, 1], 0, (v) => t(v ? 'mo.m.quick' : 'mo.m.normal')),
+      num('teams', 'mo.teams', [0, 1], 0, (v) => t(v ? 'mo.tm.on' : 'mo.tm.off')),
+      num('rounds', 'mo.rounds', [15, 25, 40, 0], 25, (v) => (v ? t('mo.roundsN', { n: v }) : t('mo.noLimit'))),
+      num('bots', 'ar.bots', [0, 1, 2, 3], 0, String),
+    ],
     run: async (ctx, e) => { const m = await import('@/minigames/party/mono'); ctx.startMinigame(m.boardGame(ctx, 'drawn', e)); },
   },
   {

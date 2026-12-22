@@ -26,7 +26,7 @@ interface Ink { r: number; m: string; id?: string; c?: number; w?: number; p?: n
 
 export function drawingGame(ctx: WorldContext, world: string, e?: EvStart): Minigame {
   const mp = !!e && e.players.length > 1, O = e ? gameData(e).o : {};
-  const table = new PartyTable<Croc, CAct>(ctx, world, makeRules(getLang), e, (mp ? [{ a: 'laps', v: O.laps }, { a: 'secs', v: O.secs }, { a: 'lang', v: O.lang }] : []) as CAct[]);
+  const table = new PartyTable<Croc, CAct>(ctx, world, makeRules(getLang), e, (e ? [...(mp ? [] : [{ a: 'local', names: [defaultTeam(0), defaultTeam(1)] }]), { a: 'laps', v: +O.laps }, { a: 'secs', v: +O.secs }, { a: 'lang', v: O.lang }] : []) as CAct[]);
   let shell: Shell | null = null;
   const offs: (() => void)[] = [];
   let mode: 'lobby' | 'game' = 'lobby';

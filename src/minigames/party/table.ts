@@ -67,7 +67,6 @@ export class PartyTable<S extends PState, A> {
    * settings (`setup` actions, in order) and starts as soon as everyone from the lobby sits.
    */
   constructor(private ctx: WorldContext, private world: string, private rules: PRules<S, A>, private ev?: EvStart, private setups: A[] = []) {
-    if (ev && ev.players.length < 2) this.ev = undefined;
     this.born = performance.now();
     const k = rules.key;
     this.take(ctx.shared.get<S | null>(k, null));
@@ -103,7 +102,13 @@ export class PartyTable<S extends PState, A> {
   join(): void {
     this.wantJoin = this.ctx.net.nameOf(this.myId);
     this.joinT = performance.now();
-    if (this.ev) { this.joinT -= 9000; if (this.ev.host === this.myId && this.state?.phase === 'over') this.ctx.net.event(this.rules.key + '.join', { name: this.wantJoin }); return; }
+    if (this.ev) {
+      this.joinT -= 9000;
+      // the same match again (one player, or rematch without the common lobby): apply the settings once more
+      if (this.state?.phase === 'over') this.applied = false;
+      if (this.ev.host === this.myId && this.state?.phase === 'over') this.ctx.net.event(this.rules.key + '.join', { name: this.wantJoin });
+      return;
+    }
     if (this.state?.phase === 'lobby' || this.state?.phase === 'play') this.ctx.net.event(this.rules.key + '.join', { name: this.wantJoin });
   }
   /** Stand up. The master handles its own leave right away (its table is about to close). */
