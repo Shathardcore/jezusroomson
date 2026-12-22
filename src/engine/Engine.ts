@@ -14,6 +14,7 @@ import {
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { GradeEffect } from './grade';
+import { onHiddenTick } from './ticker';
 import { Save } from './Save';
 
 export type Quality = 'low' | 'medium' | 'high';
@@ -117,8 +118,18 @@ export class Engine {
     return () => this.updaters.delete(fn);
   }
 
+  /** Online: keep updating (without drawing) while the tab is in the background, so nobody waits for me. */
+  set keepAlive(on: boolean) {
+    this.offHidden?.();
+    this.offHidden = on ? onHiddenTick(() => this.step(performance.now(), false)) : null;
+  }
+  private offHidden: (() => void) | null = null;
+
   private frame = (now: number) => {
     requestAnimationFrame(this.frame);
+    this.step(now, true);
+  };
+  private step(now: number, draw: boolean): void {
     // cap at 60–72 fps: on 120/144 Hz screens rendering every vsync doubled the GPU load for no visible gain
     if (now - this.last < 1000 / 75) return;
     const dt = Math.min(0.05, (now - this.last) / 1000);
@@ -128,12 +139,12 @@ export class Engine {
       this.elapsed += dt;
       this.updaters.forEach((f) => f(dt, this.elapsed));
     }
-    if (this.hidden) return;
+    if (this.hidden || !draw) return;
     const [bs, bt] = this.grade.tick(dt, now / 1000, this.quality === 'low' ? 0.02 : 0.035);
     this.bloom.intensity = this.quality === 'low' ? 0 : bs;
     this.bloom.luminanceMaterial.threshold = bt;
     this.composer.render(dt);
-  };
+  }
 }
 
 export function webglAvailable(): boolean {
