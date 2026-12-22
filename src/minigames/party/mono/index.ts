@@ -268,6 +268,7 @@ export function boardGame(ctx: WorldContext, world: string): Minigame {
   function render(): void {
     const s = st();
     if (!shell) return;
+    shell.ended(s?.phase === 'over', () => table.join(), () => ctx.stopMinigame());
     if (!s || s.phase === 'lobby') {
       mode = 'lobby';
       maxGroups = 0;
@@ -308,6 +309,7 @@ export function boardGame(ctx: WorldContext, world: string): Minigame {
       render();
     },
     action(a) {
+      if (a === 'use' && shell?.isEnded) { table.join(); return true; }
       if (a === 'use' || a === 'jump') { primary(); return true; }
       return a !== 'quit' && a !== 'menu';
     },

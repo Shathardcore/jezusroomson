@@ -330,7 +330,7 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
       if (!this.prePlace?.(r.mount, root)) this.placer?.(r.info.id, r.mount, root, r.pitch);
       r.avatar.update(dt);
       // don't render a head right inside the camera
-      if (camPos && Math.hypot(root.position.x - camPos.x, root.position.z - camPos.z) < 0.7 && Math.abs(root.position.y + 1.6 - camPos.y) < 0.6) root.visible = false;
+      if (camPos && Math.hypot(root.position.x - camPos.x, root.position.z - camPos.z) < 0.3 && Math.abs(root.position.y + 1.6 - camPos.y) < 0.6) root.visible = false;
     }
   }
 }

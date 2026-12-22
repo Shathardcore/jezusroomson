@@ -61,7 +61,14 @@ export class PartyTable<S extends PState, A> {
     const k = rules.key;
     this.take(ctx.shared.get<S | null>(k, null));
     this.offs.push(
-      ctx.shared.watch(k, (v) => { this.take(v as S | null); this.fns.forEach((f) => f(this.state)); }),
+      ctx.shared.watch(k, (v) => {
+        const prev = this.state;
+        this.take(v as S | null);
+        // a seatmate started another match: everyone from the last one is brought back to the new lobby
+        const nx = this.state;
+        if (prev?.phase === 'over' && nx?.phase === 'lobby' && prev.seats.some((q) => q.id === this.myId && !q.out) && this.mySeat() < 0 && !this.wantJoin) this.join();
+        this.fns.forEach((f) => f(this.state));
+      }),
       ctx.net.onEvent(k + '.join', (d, from) => this.master() && this.onJoin(from, String((d as { name?: string })?.name ?? '?').slice(0, 24))),
       ctx.net.onEvent(k + '.leave', (_d, from) => this.master() && this.onLeave(from)),
       ctx.net.onEvent(k + '.act', (d, from) => this.master() && this.onAct(from, d as A)),

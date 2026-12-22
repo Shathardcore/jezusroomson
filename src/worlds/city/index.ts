@@ -160,7 +160,7 @@ const factory: WorldFactory = (ctx) => {
   const races = new Races(ctx, C.root, { web, plane, car: () => drive?.v ?? null, fleet, busy: (): boolean => missions.active, layout: (pc) => (pc ? kit.addLayout('lvl', pc) : kit.removeLayout('lvl')) });
   const offs: (() => void)[] = [];
   // invited racers arrive ready to go: a car beside the line, the plane on the pad, or at the bone
-  for (const tr of races.tracks) offs.push(ctx.events.arrive('race.' + tr.id, (i) => {
+  const readyAt = (tr: (typeof races.tracks)[number], i: number) => {
     if (tr.kind === 'car') {
       if (drive) leaveWheel();
       const s = Math.sin(tr.startH), c = Math.cos(tr.startH);
@@ -173,6 +173,12 @@ const factory: WorldFactory = (ctx) => {
       player.pos.set(F.pad.x, F.b.h, F.pad.z);
       plane.board();
     }
+  };
+  for (const tr of races.tracks) offs.push(ctx.events.arrive('race.' + tr.id, (i) => readyAt(tr, i)));
+  // a friend's workshop level: build it here first, then line up like on a city track
+  offs.push(ctx.events.arrive('race.lvl', (i, data) => {
+    const lv = (data as { lvl?: AnyLevel } | undefined)?.lvl;
+    if (lv) readyAt(races.prepCustom(lv), i);
   }));
   const shops = new Shops(ctx, C.root, (id) => openStore(ctx, id, {
     deliver: (k) => deliver(k),

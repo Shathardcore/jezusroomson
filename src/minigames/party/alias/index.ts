@@ -205,6 +205,7 @@ export function wordGame(ctx: WorldContext, world: string): Minigame {
   function render(): void {
     const s = table.state;
     if (!shell) return;
+    shell.ended(s?.phase === 'over', () => table.join(), () => ctx.stopMinigame());
     if (!s || s.phase === 'lobby') {
       mode = 'lobby';
       shell.status(t('pg.alias.sub'));
@@ -269,6 +270,7 @@ export function wordGame(ctx: WorldContext, world: string): Minigame {
       render();
     },
     action(a) {
+      if (a === 'use' && shell?.isEnded) { table.join(); return true; }
       const s = table.state;
       if (s && s.phase === 'play' && amExplainer(s)) {
         if (a === 'use' && s.stage === 'ready') { table.send({ a: 'go' }); return true; }

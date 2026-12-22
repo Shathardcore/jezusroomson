@@ -157,3 +157,6 @@
 .pg .rules21 { top: 58px; z-index: 5; }
 .cr.local, .al.local { grid-template-columns: 240px minmax(0, 1fr); }
 .cr.local .cr-right, .al.local .al-right { display: none; }
+
+/* match over: another match / leave */
+.pg-end { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; gap: 10px; z-index: 75; padding: 10px 12px; border-radius: 16px; background: rgba(12,8,20,.78); backdrop-filter: blur(6px); animation: tin .4s ease; }

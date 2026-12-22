@@ -805,7 +805,19 @@ const factory: WorldFactory = (ctx) => {
         back.className = 'btn ghost small';
         back.textContent = t('ar.close');
         back.onclick = () => { ctx.sfx('ui'); close(); };
-        act.append(back, go);
+        act.append(back);
+        if (net.online && net.roster.length > net.playersIn('arena').length) {
+          const call = document.createElement('button');
+          call.className = 'btn ghost small';
+          call.textContent = t('ar.call');
+          call.onclick = () => {
+            ctx.sfx('ui');
+            const n = ctx.events.call(t('ar.title'), 'arena', { x: -23, z: 2.5, yaw: -Math.PI / 2 });
+            ctx.hud.toast(t('ar.called', { n }));
+          };
+          act.append(call);
+        }
+        act.append(go);
         p.append(act);
       };
       draw();
