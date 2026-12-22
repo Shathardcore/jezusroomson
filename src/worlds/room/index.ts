@@ -160,7 +160,7 @@ const factory: WorldFactory = (ctx) => {
       onGate: () => void import('@/minigames/bigsnake').then((m) => ctx.startMinigame(m.bigSnake(ctx, R.screen))),
       onDark: () => void import('@/minigames/snakeland').then((m) => ctx.startMinigame(m.snakeLand(ctx))),
     })) },
-    { id: 'simon', label: 'it.simon', at: v3(0.2, 0.7, -2.6), radius: 1.9, use: () => ctx.startMinigame(rhythm(ctx, rhHooks)) },
+    { id: 'simon', label: 'it.simon', at: v3(0.2, 0.7, -2.6), radius: 1.9, use: () => ctx.events.play('rh') },
     { id: 'rack', label: 'it.rack', at: v3(3.2, 1.4, -1.95), radius: 1.9, use: () => ctx.startMinigame(rack.minigame()) },
     { id: 'lamp', label: 'it.lamp', at: v3(-3.5, 1.4, -0.8), radius: 1.5, use: () => { ctx.sfx('click'); shared.set('room.lamp', !shared.get('room.lamp', true)); } },
     { id: 'rgb', label: 'it.rgb', at: v3(-2.89, 0.6, -2.2), radius: 1.5, use: () => { ctx.sfx('click'); shared.set('room.rgb', (shared.get('room.rgb', 0) + 1) % RGB_SETS.length); } },

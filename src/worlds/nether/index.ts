@@ -266,7 +266,7 @@ const factory: WorldFactory = (ctx) => {
     }
   }
   let mineBusy = false;
-  /** Climb out next to the pit, then open the mine (with people around: the common lobby first). */
+  /** Climb out next to the pit, then open the mine (the common lobby first). */
   const enterMine = () => {
     if (!HOLE) return;
     ctx.player.pos.set(HOLE.x - 1.2, nh(HOLE.x - 1, HOLE.z), HOLE.z);

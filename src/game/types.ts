@@ -67,6 +67,8 @@ export interface World {
   onEmote?(e: string): void;
   /** A co-op partner's story step was credited to me (flag name, or `item.<id>`): refresh visuals. */
   onCredit?(what: string): void;
+  /** A mini-game played from here has ended and the player is back. */
+  onGameOver?(): void;
   dispose?(): void;
 }
 

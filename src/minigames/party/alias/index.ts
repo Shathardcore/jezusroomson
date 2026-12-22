@@ -16,7 +16,7 @@ import { canTeams, makeRules, mayGuess, wordOf, type AAct, type Alias } from './
 
 export function wordGame(ctx: WorldContext, world: string, e?: EvStart): Minigame {
   const mp = !!e && e.players.length > 1, O = e ? gameData(e).o : {};
-  const table = new PartyTable<Alias, AAct>(ctx, world, makeRules(getLang), e, (mp ? [{ a: 'goal', v: O.goal }, { a: 'secs', v: O.secs }, { a: 'diff', v: O.diff }, { a: 'pen', v: !!O.pen }, { a: 'lang', v: O.lang }, { a: 'mode', v: O.mode }] : []) as AAct[]);
+  const table = new PartyTable<Alias, AAct>(ctx, world, makeRules(getLang), e, (e ? [...(mp ? [] : [{ a: 'local', names: [defaultTeam(0), defaultTeam(1)] }]), { a: 'goal', v: +O.goal }, { a: 'secs', v: +O.secs }, { a: 'diff', v: +O.diff }, { a: 'pen', v: !!+O.pen }, { a: 'lang', v: O.lang }, ...(mp ? [{ a: 'mode', v: O.mode }] : [])] : []) as AAct[]);
   let shell: Shell | null = null;
   const offs: (() => void)[] = [];
   let mode: 'lobby' | 'game' = 'lobby';

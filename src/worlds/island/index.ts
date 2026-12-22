@@ -173,7 +173,8 @@ const factory: WorldFactory = (ctx) => {
   resist.addEventListener('click', () => {
     endEl.style.opacity = '0';
     endEl.style.pointerEvents = 'none';
-    ctx.events.play('meg');
+    // changed my mind: back to the choice
+    ctx.events.play('meg', undefined, undefined, showEnd);
   });
   endEl.append(title, sub, resist, again);
   document.body.appendChild(endEl);
@@ -275,6 +276,7 @@ const factory: WorldFactory = (ctx) => {
       },
     ],
     get customControl() { return endT >= 0; },
+    onGameOver() { if (F.end) showEnd(); },
     update(dt, time) {
       tape.update(time);
       sea.tick(time);
