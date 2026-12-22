@@ -45,6 +45,10 @@ export interface Tea {
   maxHearts: number;
   /** Last effect for the client animation: who drank and what. */
   last: { who: number; by: number; bitter: boolean; dmg: number; n: number } | null;
+  /** Last pantry item played, for the animation: `to` = victim (-1 none), `bitter` = what a saucer threw away. */
+  ev?: { n: number; id: ItemId; by: number; to: number; bitter?: boolean } | null;
+  /** A skipped turn (jam), for the animation. */
+  skip?: { n: number; who: number } | null;
 }
 
 export const MAX_HUMANS = 4;
@@ -105,7 +109,7 @@ function nextTurn(st: Tea, fromCurrent = true): void {
     i = (i + 1) % st.seats.length;
     const s = st.seats[i];
     if (s.out) continue;
-    if (s.stuck && fromCurrent) { s.stuck = false; log(st, 'tr.stuck', { p: s.name }); continue; }
+    if (s.stuck && fromCurrent) { s.stuck = false; log(st, 'tr.stuck', { p: s.name }); st.skip = { n: (st.skip?.n ?? 0) + 1, who: i }; continue; }
     break;
   }
   st.turn = i;
@@ -130,34 +134,41 @@ export function act(st: Tea, who: number, x: TAct): boolean {
   if (x.a === 'item') {
     const id = me.items[x.i];
     if (!id) return false;
+    const mark = (to: number, bitter?: boolean) => { st.ev = { n: (st.ev?.n ?? 0) + 1, id, by: who, to, bitter }; };
     if (id === 'jam' || id === 'honey') {
       const to = x.to ?? aliveIdx(st).find((k) => k !== who);
       if (to === undefined || to === who || st.seats[to]?.out) return false;
       if (id === 'jam') { if (st.seats[to].stuck) return false; st.seats[to].stuck = true; }
       else { if (st.seats[to].honey) return false; st.seats[to].honey = true; }
       log(st, 'tr.itemTo', { p: me.name, t: id, to: st.seats[to].name });
+      mark(to);
     } else if (id === 'lemon') {
       st.peek = { by: who, bitter: st.cups[0] };
       log(st, 'tr.item', { p: me.name, t: id });
+      mark(-1);
     } else if (id === 'sugar') {
       if (st.sugar) return false;
       st.sugar = true;
       log(st, 'tr.item', { p: me.name, t: id });
+      mark(-1);
     } else if (id === 'saucer') {
       const c = st.cups.shift()!;
       if (c) st.bitterLeft--; else st.fineLeft--;
       st.peek = null;
       log(st, c ? 'tr.saucerB' : 'tr.saucerF', { p: me.name });
+      mark(-1, c);
       if (!st.cups.length) { me.items.splice(x.i, 1); startRound(st); return true; }
     } else if (id === 'spoon') {
       st.cups[0] = !st.cups[0];
       if (st.cups[0]) { st.bitterLeft++; st.fineLeft--; } else { st.bitterLeft--; st.fineLeft++; }
       if (st.peek) st.peek.bitter = st.cups[0];
       log(st, 'tr.item', { p: me.name, t: id });
+      mark(-1);
     } else if (id === 'mint') {
       if (me.hearts >= st.maxHearts) return false;
       me.hearts++;
       log(st, 'tr.item', { p: me.name, t: id });
+      mark(-1);
     }
     me.items.splice(x.i, 1);
     return true;

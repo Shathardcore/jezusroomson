@@ -7,6 +7,7 @@
 import { t, type Key } from '@/i18n';
 import { TARGETED_ITEMS, type ItemId, type Tea } from './rules';
 import { banner, rulesCard } from '../twentyone/help';
+import { iconEl } from '@/ui/icons';
 
 export interface TeaHandlers { self(): void; serve(to: number): void; item(i: number, to?: number): void; leave(): void; /** «Another match» with the same people (null when alone). */ again: (() => void) | null }
 
@@ -16,6 +17,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: stri
   if (text !== undefined) e.textContent = text;
   return e;
 };
+export const ITEM_COLOR: Record<ItemId, string> = { lemon: '#ffe14a', sugar: '#f4f0ff', saucer: '#9ad8ff', spoon: '#c8d0e0', mint: '#5be3a8', honey: '#ffb02e', jam: '#ff4a6e' };
 export const ITEM_ICON: Record<ItemId, string> = { lemon: '🍋', sugar: '🧂', saucer: '🍽', spoon: '🥄', mint: '🌿', honey: '🍯', jam: '🫙' };
 const hearts = (n: number, max: number) => '♥'.repeat(n) + '♡'.repeat(Math.max(0, max - n));
 
@@ -25,6 +27,8 @@ export class TeaUi {
   private mid = el('div', 't21-mid');
   private me = el('div', 't21-me');
   private pop = el('div', 'tea-pop');
+  private slamEl = el('div', 'slam21 teaslam');
+  private lastEv = 0;
   /** -1 none, -2 = picking whom to serve, i ≥ 0 = targeted item index. */
   pending = -1;
   sel = 0;
@@ -37,12 +41,33 @@ export class TeaUi {
   constructor(private h: TeaHandlers) {
     this.root.id = 't21';
     this.root.classList.add('tea');
-    this.root.append(this.top, this.mid, this.me, this.pop);
+    this.root.append(this.top, this.mid, this.me, this.pop, this.slamEl);
     document.body.append(this.root);
     this.show = banner(this.root);
     this.rules = rulesCard(this.root, 'tea', 'tea.rules', ['tea.r1', 'tea.r2', 'tea.r3', 'tea.r4', 'tea.r5']);
   }
-  dispose(): void { this.root.remove(); }
+  dispose(): void { this.root.remove(); clearTimeout(this.fxT); }
+  private fxT = 0;
+  /** Let the table show through the hand panel while a scene plays. */
+  private fx(ms: number): void {
+    this.root.classList.add('fx');
+    clearTimeout(this.fxT);
+    this.fxT = window.setTimeout(() => this.root.classList.remove('fx'), ms);
+  }
+  /** Item card: what was played, by whom, on whom, and what it does. */
+  private slam(st: Tea, id: ItemId, by: number, to: number, mine: number): void {
+    const nm = (i: number) => (i === mine ? t('tea.you') : st.seats[i]?.name ?? '');
+    const card = el('div', 'tcard');
+    card.append(iconEl(ITEM_ICON[id]), el('span', '', t(('ti.' + id) as Key)));
+    const cap = el('b', '', nm(by));
+    if (to >= 0) cap.append(el('i', '', ' → '), document.createTextNode(nm(to)));
+    this.slamEl.replaceChildren(card, cap, el('small', '', t(('tid.' + id) as Key)));
+    this.slamEl.style.setProperty('--c', ITEM_COLOR[id]);
+    this.slamEl.className = 'slam21 teaslam';
+    void this.slamEl.offsetWidth;
+    this.slamEl.className = 'slam21 teaslam show';
+    this.fx(2300);
+  }
   cancel(): boolean { if (this.pending === -1) return false; this.pending = -1; return true; }
   /** Opponent highlighted while picking (A/D move it, W/E confirm; a click works too). */
   aim = -1;
@@ -150,13 +175,22 @@ export class TeaUi {
     // ---- pour animation text ----
     if (st.last && st.last.n !== this.lastN) {
       if (this.lastN) {
-        const who = st.last.who === mine ? t('tea.you') : st.seats[st.last.who]?.name ?? '';
-        this.pop.textContent = `${who}: ${st.last.bitter ? t('tea.popBitter', { d: st.last.dmg }) : t('tea.popFine')}`;
+        const nm = (i: number) => (i === mine ? t('tea.you') : st.seats[i]?.name ?? '');
+        const L = st.last;
+        const who = L.by >= 0 && L.by !== L.who ? t('tea.popServe', { a: nm(L.by), b: nm(L.who) }) : nm(L.who);
+        this.pop.replaceChildren(el('small', '', who), document.createTextNode(L.bitter ? t('tea.popBitter', { d: L.dmg }) : t('tea.popFine')));
         this.pop.className = 'tea-pop';
         void this.pop.offsetWidth;
-        this.pop.className = 'tea-pop show ' + (st.last.bitter ? 'bad' : 'ok');
+        // timed to the 3D cup: it reaches the drinker and is sipped first (a served cup travels twice)
+        this.pop.style.animationDelay = (L.by >= 0 && L.by !== L.who ? 1.3 : 0.9) + 's';
+        this.pop.className = 'tea-pop show ' + (L.bitter ? 'bad' : 'ok');
+        this.fx(2600);
       }
       this.lastN = st.last.n;
+    }
+    if (st.ev && st.ev.n !== this.lastEv) {
+      if (this.lastEv) this.slam(st, st.ev.id, st.ev.by, st.ev.to, mine);
+      this.lastEv = st.ev.n;
     }
     if (st.phase === 'over' && this.lastPhase === 'play') {
       if (mine >= 0 && st.winners.includes(mine)) this.show(t('t21.resWin'), t('t21.over'), 'ok');

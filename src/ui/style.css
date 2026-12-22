@@ -381,8 +381,8 @@ body.touch .minimap small { display: none; }
 .tea .cup.sugar { box-shadow: 0 0 16px rgba(255,90,122,.7); }
 .tea .tag { color: #f0d9a0; font-size: 14px; }
 .tea .big-h { font-size: 30px; letter-spacing: 3px; }
-.tea-pop { position: fixed; left: 50%; top: 34%; transform: translate(-50%, -50%); font: 800 40px/1.1 'Bricolage Grotesque', system-ui, sans-serif; opacity: 0; pointer-events: none; text-shadow: 0 4px 20px rgba(0,0,0,.7); }
-.tea-pop.show { animation: teaPop 1.6s ease-out; }
+.tea-pop { position: fixed; left: 50%; top: 22%; transform: translate(-50%, -50%); font: 800 40px/1.1 'Bricolage Grotesque', system-ui, sans-serif; opacity: 0; pointer-events: none; text-shadow: 0 4px 20px rgba(0,0,0,.7); }
+.tea-pop.show { animation: teaPop 2s ease-out; }
 .tea-pop.bad { color: #ff5a7a; }
 .tea-pop.ok { color: #5be3a8; }
 @keyframes teaPop { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.8); } 15% { opacity: 1; transform: translate(-50%, -50%) scale(1.05); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -70%); } }
@@ -885,3 +885,10 @@ body:has(.ng-badge:not([hidden])) #net { top: 52px; }
 .citymap-legend div { display: flex; gap: 10px; align-items: center; font-size: 14px; }
 .citymap-legend b { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: rgba(14,12,24,.9); border: 1.5px solid currentColor; font-weight: 400; }
 .citymap-side small { color: var(--muted, #a9a3b8); font-size: 12px; line-height: 1.4; }
+/* tea: item card + who-drank pop */
+.teaslam .tcard { width: 116px; height: 150px; border-radius: 14px; display: grid; place-items: center; align-content: center; gap: 8px; background: linear-gradient(160deg, #2b1a3e, #160c22); border: 2px solid var(--c); box-shadow: 0 0 24px var(--c), 0 12px 24px rgba(0,0,0,.6); color: var(--c); font: 800 15px/1 'Bricolage Grotesque', system-ui, sans-serif; }
+.teaslam .tcard .ico { width: 56px; height: 56px; margin: 0; }
+.teaslam.show { animation-delay: .05s; }
+.tea-pop { display: grid; justify-items: center; gap: 4px; text-align: center; }
+.tea-pop small { font-size: 17px; font-weight: 700; color: #f2e6d4; }
+.tea-pop.show { animation-fill-mode: both; }

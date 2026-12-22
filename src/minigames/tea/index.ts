@@ -35,7 +35,9 @@ export function teaParty(ctx: WorldContext, table: TeaTable, onWin: () => void, 
     const st = table.state, me = table.mySeat();
     if (!st) return;
     if (st.last && st.last.n !== lastN) {
-      if (lastN) ctx.sfx(st.last.bitter ? (st.last.who === me ? 'hurt' : 'bad') : 'pop');
+      // in time with the 3D cup being sipped (a served cup travels to the server first)
+      const L = st.last, k = L.by >= 0 && L.by !== L.who ? 1.3 : 0.9;
+      if (lastN) window.setTimeout(() => ctx.sfx(L.bitter ? (L.who === me ? 'hurt' : 'bad') : 'pop'), k * 1000);
       lastN = st.last.n;
     }
     if (st.phase === 'over' && me >= 0 && st.winners.includes(me) && rewarded !== st.match) {

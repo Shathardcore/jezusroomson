@@ -20,6 +20,7 @@ import { drawFelt } from '@/minigames/twentyone/felt';
 import { TrickFx } from '@/minigames/twentyone/fx';
 import type { TrickId } from '@/minigames/twentyone/rules';
 import { TeaTable, teaParty } from '@/minigames/tea';
+import { TeaFx } from '@/minigames/tea/fx';
 
 const TOP = 0.8; // table top
 const DEALER: [number, number] = [0, -1.5];
@@ -261,6 +262,17 @@ const factory: WorldFactory = (ctx) => {
   sphere(0.05, porcelain, { ...P, x: 2.8, y: 0.92, z: -1.65 }, 10);
   for (const [x, z] of [[3.05, -1.45], [2.65, -1.4], [3.12, -1.75]]) cyl(0.04, 0.03, 0.06, porcelain, { ...P, x, y: 0.73, z }, 10);
   const tea = new TeaTable(ctx, 'attic', t('t21.dealer'));
+  const teaFx = new TeaFx(ctx, root, TOP + 0.005, edge);
+  let lastTeaEv = tea.state?.ev?.n ?? 0, lastTeaLast = tea.state?.last?.n ?? 0;
+  const offTea = tea.onChange((st) => {
+    const ev = st?.ev, last = st?.last;
+    teaFx.sync(st);
+    // the Dealer slams a jar down / reacts to a bitter cup like he does in 21
+    if (ev && ev.by === 0 && ev.n !== lastTeaEv) dealer.slam(true);
+    if (last && last.who === 0 && last.bitter && last.n !== lastTeaLast) dealer.slam(false);
+    lastTeaEv = ev?.n ?? 0; lastTeaLast = last?.n ?? 0;
+  });
+  teaFx.sync(tea.state);
 
   // other players seated at either game are drawn sitting on their chair
   const seatedIds = new Set<string>();
@@ -326,6 +338,7 @@ const factory: WorldFactory = (ctx) => {
       tea.update(dt);
       dealer.update(dt);
       fx.update(dt);
+      teaFx.update(dt);
       flicker(time);
       // the lamp swings when a card is slapped down
       if (lamp.g.userData.kick) { kick = 1; lamp.g.userData.kick = 0; }
@@ -347,6 +360,8 @@ const factory: WorldFactory = (ctx) => {
       ctx.net.setPlacer(null);
       dealer.dispose();
       offFelt();
+      offTea();
+      teaFx.dispose();
       offPlay.forEach((f) => f());
       fx.dispose();
       table.dispose();
