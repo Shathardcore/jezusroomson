@@ -16,7 +16,7 @@ export interface MapDot {
 }
 /** POI labels that are ids (the city passes ids for a few places) → text keys. */
 const LABELS: Record<string, Key> = { workshop: 'mm.k.workshop', church: 'mm.k.church', booth: 'mm.k.booth', repair: 'mm.k.repair' };
-const ZONE_FILL: Record<Zone, string> = { park: 'rgba(70,150,80,.6)', lake: 'rgba(60,120,200,.65)', dirt: 'rgba(150,110,70,.6)', skate: 'rgba(120,110,150,.6)' };
+const ZONE_FILL: Record<Zone, string> = { park: 'rgba(70,150,80,.6)', lake: 'rgba(60,120,200,.65)', dirt: 'rgba(150,110,70,.6)', skate: 'rgba(120,110,150,.6)', blvd: 'rgba(90,120,96,.6)' };
 
 const SIZE = 172;
 const NEAR = 95; // metres from the centre of the map to its rim
