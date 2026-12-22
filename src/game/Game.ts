@@ -88,8 +88,8 @@ export class Game {
       items: {
         has: (id) => Items.has(id),
         give: (id) => {
-          // online mode is only games: no quest items there
-          if (Session.mode === 'online' || !Items.give(id)) return false;
+          // no story there: no quest items either
+          if (Session.open || !Items.give(id)) return false;
           this.credit.share('i', id);
           Audio.sfx('pickup');
           hud.toast(`${ITEMS[id].icon} ${ITEMS[id].name}`, true);
@@ -208,16 +208,22 @@ export class Game {
     if (g.freeMouse) { this.noLockBefore = this.input.noLock; this.input.noLock = true; this.input.unlock(); }
     g.start();
   }
+  /** when the last mini-game ended (it may let go of a mouse it had grabbed: that is not a pause) */
+  endedAt = -1e9;
   get playing(): boolean { return !!this.minigame; }
   stopMinigame(): void {
     if (!this.minigame) return;
     this.endMinigame();
     this.events.done();
+    // back in the place it was started from (unless another game or world is next)
+    const w = this.world;
+    setTimeout(() => { if (this.world === w && !this.switching && !this.minigame && !this.events.lobby && !this.events.current) w?.onGameOver?.(); }, 300);
   }
   private endMinigame(): void {
     if (!this.minigame) return;
     const g = this.minigame;
     this.minigame = null;
+    this.endedAt = performance.now();
     g.stop();
     // back to walking: grab the mouse again (Q / the leave button are user gestures, so this is allowed)
     if (g.freeMouse) { this.input.noLock = this.noLockBefore; if (this.running && !this.input.touch) this.input.lock(); }

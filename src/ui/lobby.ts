@@ -1,11 +1,12 @@
 /**
  * The two multiplayer screens every game shares (logic: game/events.ts, list of games: game/games.ts):
- *  - `hubPanel`   «Игры»: the room code, who is here, every game as a tile, places to walk around together;
+ *  - `hubPanel`   the room's home: the code, who is here, and every game («Мини-игры») or places to go («Свободный»);
  *  - `lobbyPanel` one game before the start: its settings, invites, who is ready.
  */
 import { Audio } from '@/engine/Audio';
 import type { Events, St } from '@/game/events';
 import { GAMES, gameDef, type GameDef, type GameOpt, type OptVal } from '@/game/games';
+import { Session } from '@/game/session';
 import { t, type Key } from '@/i18n';
 import type { NetSession } from '@/net/NetSession';
 
@@ -22,7 +23,7 @@ const button = (text: string, cls: string, on: () => void): HTMLButtonElement =>
   return b;
 };
 const KINDS = ['coop', 'vs', 'party'] as const;
-const PLACES = ['city', 'room', 'arena', 'workshop', 'drawn'];
+const PLACES = [['room', '🪟'], ['city', '🏙'], ['arena', '🎯'], ['workshop', '⚒'], ['drawn', '🖍'], ['attic', '🃏'], ['pool', '💧'], ['nether', '🔥'], ['island', '🏝']] as const;
 
 function tiles(pick: (g: GameDef) => void, cur = ''): El {
   const box = el('div', 'lb-kinds');
@@ -41,24 +42,39 @@ function tiles(pick: (g: GameDef) => void, cur = ''): El {
 }
 const nameOf = (g: GameDef): string => t(g.name);
 
-export function hubPanel(ev: Events, net: NetSession, link: string, close: () => void): El {
+/** Room code + «copy the link», the same in the hub and in every lobby. */
+function codeChip(ev: Events, net: NetSession): El[] {
+  const copy = button(t('mp.copy'), 'btn small', () => { void navigator.clipboard?.writeText(ev.link() ?? ''); copy.textContent = t('mp.copied'); });
+  return [el('div', 'lb-code', el('small', '', t('mp.code')), el('b', '', net.room)), copy];
+}
+
+export function hubPanel(ev: Events, net: NetSession, close: () => void): El {
   const p = el('div', 'panel lb');
-  let sig = '';
+  let sig = '', games = Session.mode !== 'free';
   const draw = () => {
-    const s = net.roster.map((q) => q.id + q.name + ev.whereOf(q.id)).join();
+    const s = games + net.roster.map((q) => q.id + q.name + ev.whereOf(q.id)).join();
     if (s === sig) return;
     sig = s;
-    const copy = button(t('mp.copy'), 'btn small', () => { void navigator.clipboard?.writeText(link); copy.textContent = t('mp.copied'); });
     const who = el('div', 'lb-who');
     for (const q of net.roster) who.append(el('span', 'lb-man', el('b', '', q.name), el('small', '', q.id === net.myId ? t('pr.lb.you') : ev.whereOf(q.id))));
-    const places = el('div', 'lb-places', el('span', '', t('lb.stroll')));
-    for (const w of PLACES) places.append(button(t(`lb.w.${w}` as Key), 'chip', () => { close(); ev.stroll(w); }));
-    const head = el('div', 'lb-head', el('h2', '', t('menu.games')), el('div', 'lb-code', el('small', '', t('mp.code')), el('b', '', net.room)), copy);
+    const tabs = el('div', 'seg tabs');
+    for (const [on, key] of [[false, 'lb.where'], [true, 'fr.online']] as const) {
+      const b = button(t(key), '', () => { games = on; draw(); });
+      b.setAttribute('aria-pressed', String(on === games));
+      tabs.append(b);
+    }
+    const places = el('div', 'lb-grid');
+    for (const [w, icon] of PLACES) {
+      const b = el('button', 'lb-game', el('span', 'pico', icon), el('b', '', t(`lb.w.${w}` as Key)));
+      b.onclick = () => { Audio.unlock(); Audio.sfx('ui'); close(); ev.stroll(w); };
+      places.append(b);
+    }
+    const head = el('div', 'lb-head', el('h2', '', t(`fr.${Session.mode === 'solo' ? 'coop' : Session.mode}` as Key)), ...codeChip(ev, net));
     const foot = el('div', 'row');
     if (ev.hasCompany) foot.append(button(t('lb.again'), 'btn primary small', () => ev.again()));
     foot.append(button(t('lb.walk'), 'btn ghost small', close));
     const top = p.scrollTop;
-    p.replaceChildren(head, who, ...(net.roster.length < 2 ? [el('p', 'hint', t('lb.alone'))] : []), tiles((g) => ev.host(g.id)), places, foot);
+    p.replaceChildren(head, who, ...(net.roster.length < 2 ? [el('p', 'hint', t('lb.alone'))] : []), tabs, ...(games ? [tiles((g) => ev.host(g.id))] : [el('p', 'hint', t('lb.whereHint')), places]), foot);
     p.scrollTop = top;
   };
   draw();
@@ -70,11 +86,27 @@ const CLS: Record<St, string> = { inv: 'inv', way: 'way', here: 'here', rdy: 'rd
 
 export function lobbyPanel(ev: Events, net: NetSession): El {
   const p = el('div', 'panel lb');
-  let sig = '', choosing = false;
+  let sig = '', choosing = false, calling = false;
+  // Enter = the main button
+  p.tabIndex = -1;
+  p.onkeydown = (e) => { if (e.key === 'Enter' && e.target === p) { e.preventDefault(); p.querySelector<HTMLButtonElement>('.lb-act .btn.primary')?.click(); } };
+  setTimeout(() => p.focus({ preventScroll: true }));
   const optRow = (label: string, q: GameOpt, cur: OptVal, set: ((v: OptVal) => void) | null): El => {
+    if (q.range) {
+      const r = q.range;
+      const inp = el('input', 'lb-range') as HTMLInputElement;
+      inp.type = 'range'; inp.min = String(r.min); inp.max = String(r.max); inp.step = String(r.step); inp.value = String(cur);
+      inp.disabled = !set;
+      const out = el('b', 'lb-rv', r.fmt(Number(cur)));
+      // the label follows the thumb; the setting is sent once, on release (not on every pixel)
+      inp.oninput = () => { out.textContent = r.fmt(Number(inp.value)); };
+      inp.onchange = () => set?.(Number(inp.value));
+      inp.onkeydown = (e) => e.stopPropagation();
+      return el('div', 'lb-opt', el('label', '', label), inp, out);
+    }
     if (q.vals.length > 6) {
       const s = el('select', 'field');
-      for (const [v, name] of q.vals) { const o = el('option', '', name()); o.value = String(v); o.selected = v === cur; s.append(o); }
+      for (const [v, name] of q.vals) { const o = el('option', '', (q.off?.(v) ? '🔒 ' : '') + name()); o.value = String(v); o.selected = v === cur; o.disabled = !!q.off?.(v); s.append(o); }
       s.disabled = !set;
       s.onchange = () => set?.(q.vals[s.selectedIndex][0]);
       return el('div', 'lb-opt', el('label', '', label), s);
@@ -92,14 +124,14 @@ export function lobbyPanel(ev: Events, net: NetSession): El {
   const draw = () => {
     const lb = ev.lobby;
     if (!lb) return;
-    const others = ev.others, s = JSON.stringify([lb.spec, lb.m, lb.p, choosing, others.map((q) => [q.id, q.name, ev.whereOf(q.id)])]);
+    const others = ev.others, s = JSON.stringify([lb.spec, lb.m, lb.p, choosing, calling, net.online, others.map((q) => [q.id, q.name, ev.whereOf(q.id)])]);
     if (s === sig) return;
     sig = s;
     const g = gameDef(lb.spec.kind), host = ev.isHost, me = net.myId;
     const o = (lb.spec.data as { o?: Record<string, OptVal> } | undefined)?.o ?? {};
     const out: El[] = [];
     const head = el('div', 'lb-head', el('span', 'pico', g?.icon ?? '🏁'), el('h2', '', lb.spec.title));
-    if (host && g) head.append(button(t(choosing ? 'menu.back' : 'lb.other'), 'btn ghost small', () => { choosing = !choosing; draw(); }));
+    if (host && g && ev.fromHub) head.append(button(t(choosing ? 'menu.back' : 'lb.other'), 'btn ghost small', () => { choosing = !choosing; draw(); }));
     out.push(head);
     if (choosing && host) {
       out.push(tiles((q) => { choosing = false; ev.change(q.id, {}); draw(); }, lb.spec.kind));
@@ -118,8 +150,14 @@ export function lobbyPanel(ev: Events, net: NetSession): El {
       const note = g?.note?.(o);
       if (note) out.push(el('p', 'hint', note));
     }
-    // people
-    if (others.length) {
+    // people: the same block for every game, also for one player offline
+    const team = el('div', 'lb-team', el('div', 'lb-head', el('b', 'lb-t', t('lb.friends')), ...(net.online ? codeChip(ev, net) : [])));
+    out.push(team);
+    if (!net.online) {
+      const b = button(t(calling ? 'mp.connecting' : 'lb.call'), 'btn small', () => { calling = true; draw(); void ev.callFriends().finally(() => { calling = false; draw(); }); });
+      b.disabled = calling;
+      team.append(el('p', 'hint', t('lb.callHint')), b);
+    } else if (others.length) {
       const list = el('div', 'ev-list');
       const row = (id: string, st: St | null) => {
         const r = el('div', 'ev-row', el('b', '', net.nameOf(id)));
@@ -133,10 +171,10 @@ export function lobbyPanel(ev: Events, net: NetSession): El {
       for (const id of inside) list.append(row(id, lb.m[id]));
       const free = others.filter((q) => !(q.id in lb.m));
       for (const q of free) list.append(row(q.id, null));
-      out.push(list);
+      team.append(list);
       const ask = others.filter((q) => !lb.m[q.id] || lb.m[q.id] === 'no');
-      if (host && ask.length > 1) out.push(button(t('ev.inviteAll'), 'btn small', () => ev.invite(ask.map((q) => q.id))));
-    } else if (net.online) out.push(el('p', 'hint', t('lb.alone')));
+      if (host && ask.length > 1) team.append(button(t('ev.inviteAll'), 'btn small', () => ev.invite(ask.map((q) => q.id))));
+    } else team.append(el('p', 'hint', t('lb.waitLink')));
 
     const row = el('div', 'row lb-act');
     const st = lb.m[me], wait = Object.keys(lb.m).filter((i) => i !== me && ['inv', 'way', 'here'].includes(lb.m[i]));
@@ -147,7 +185,7 @@ export function lobbyPanel(ev: Events, net: NetSession): El {
       row.append(b);
       if (host && joined) { const n = button(t('lb.now'), 'btn small', () => ev.startNow()); n.disabled = ev.lack() > 0; row.append(n); }
     }
-    if (host && !joined) row.append(button(t(others.length ? 'lb.solo' : 'lb.play'), others.length ? 'btn small' : 'btn primary', () => ev.playAlone()));
+    if (host && !joined) row.append(button(t(g?.one ?? (others.length ? 'lb.solo' : 'lb.play')), others.length ? 'btn small' : 'btn primary', () => ev.playAlone()));
     row.append(button(t(host ? 'ev.cancel' : 'lb.leave'), 'btn ghost small', () => ev.quit()));
     out.push(row);
     const lack = ev.lack();

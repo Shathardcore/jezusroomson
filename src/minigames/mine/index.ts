@@ -1,8 +1,7 @@
 /**
- * «Глубинный тир» shell: start / pause / end cards, HUD, input (pointer-lock aim, lean, reload),
- * sounds, score pops and the versus mode. Versus: the ride starts from the
- * common lobby (game/events.ts) for everyone at once (same seed, shared 3-2-1); every 8-kill streak sends bats into the
- * rivals' tunnels; a 1 Hz status event feeds the scoreboard and the results table. The 3D stage goes through the engine's post chain via engine.setView().
+ * «Глубинный тир» shell: start / pause / end cards, HUD, input (pointer-lock aim, lean, reload), sounds, score pops.
+ * With company everyone rides in one cart (`net.ts`): the common lobby starts it, a shared 3-2-1, no pause, a results
+ * table at the end. The 3D stage goes through the engine's post chain via engine.setView().
  */
 import { Save } from '@/engine/Save';
 import { t, type Key } from '@/i18n';
@@ -11,16 +10,15 @@ import { BOSS_U, MineSim, SEC, WEAP, type Input, type WKind } from './sim';
 import { MineScene } from './scene';
 import { Rumble, mineSfx } from './sfx';
 import { setRich } from '@/ui/rich';
+import { COOP_COL } from '@/game/coop';
 import type { EvStart } from '@/game/events';
-import { gameData } from '@/game/games';
+import { gameLoop } from '@/engine/ticker';
+import { Crew } from './net';
 
-/** over: '' = still riding, 'win' | 'dead', 'left' = quit or dropped */
-interface Racer { name: string; score: number; u: number; over: string; kills: number; acc: number; combo: number }
-type Status = Omit<Racer, 'name'> & { s: string };
 const SHOT_SND: Record<WKind, string> = { rev: 'shot', shot: 'shotgun', mini: 'rapid', rail: 'rail', gl: 'gl', tesla: 'tesla' };
 
 export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvStart): Minigame {
-  const mp = !!e && e.players.length > 1;
+  const crew = e && e.players.length > 1 ? new Crew(ctx, e) : null;
   const root = el('div'); root.id = 'mine';
   const hud = el('div', 'mn-hud'), hpEl = el('span', 'mn-hp'), scEl = el('span', 'mn-sc'), cbEl = el('span', 'mn-cb');
   const mid = el('div', 'mn-mid'), secEl = el('div', 'mn-sec'), bar = el('div', 'mn-bar'), barI = el('i');
@@ -41,21 +39,18 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
   root.append(vig, hurtEl, hud, wpn, boss, ban, key, pops, xh, board, touch, card, cd);
   boss.hidden = true; board.hidden = true;
 
-  const scn = new MineScene();
+  const scn = new MineScene((id) => ctx.net.lookOf(id));
   const rum = new Rumble();
-  let sim: MineSim | null = null, seed = (Math.random() * 1e9) | 0, versus = false;
+  let sim: MineSim | null = null, seed = crew?.seed ?? (Math.random() * 1e9) | 0;
   let mode: 'ready' | 'count' | 'play' | 'pause' | 'end' = 'ready';
-  let raf = 0, last = 0, sendT = 0, raceId = '', won = false, prevGrade = 'room', keyT = 0, beamsShown = 0, dripT = 1;
+  let last = 0, boardT = 0, won = false, prevGrade = 'room', keyT = 0, beamsShown = 0, dripT = 1;
+  let stopLoop = () => {};
   const keys = new Set<string>();
   const inp: Input = { fire: false, lean: 0, ax: 0, ay: 0, reload: false };
   let touchLean = 0, touchAim: { id: number; x: number; y: number } | null = null;
-  /** everyone in the current ride, me included */
-  const racers = new Map<string, Racer>();
-
   let countAt = 0, countN = 0, fin = { score: 0, best: 0, isNew: false };
   /** what Enter does on the open card */
   let primary: (() => void) | null = null, cardSig = '';
-  const offs: (() => void)[] = [];
 
   function el(tag: string, cls = '', text?: string): HTMLElement { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   const size = () => scn.resize(innerWidth, innerHeight);
@@ -64,7 +59,8 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
 
   // ---------------------------------------------------------------- run lifecycle
   const newRun = () => {
-    sim = new MineSim(seed, versus);
+    sim = new MineSim(seed, crew?.n);
+    crew?.board(sim);
     scn.build(sim);
     inp.ax = inp.ay = 0;
     inp.fire = false;
@@ -74,7 +70,7 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
     card.hidden = true;
     cd.textContent = '';
     mode = 'play';
-
+    if (crew) crew.on = true;
     last = performance.now();
     rum.on();
     lock();
@@ -91,18 +87,13 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
   /** Start (or restart) a ride alone: no countdown. */
   const soloRun = () => {
     if (mode !== 'ready' && mode !== 'end') return;
-    seed = newSeed(); versus = false; raceId = ctx.net.myId + '.' + Date.now().toString(36);
-    racers.clear();
+    seed = newSeed();
     newRun();
     go();
   };
   /** The ride gathered in the common lobby (game/events.ts): same start for everyone in it. */
   const mpRun = (g: EvStart) => {
     countAt = performance.now() + g.in * 1000;
-    seed = gameData(g).seed; raceId = g.id; versus = true;
-    racers.clear();
-    for (const id of g.players) racers.set(id, { name: ctx.net.nameOf(id), score: 0, u: 0, over: '', kills: 0, acc: 0, combo: 0 });
-    newRun();
     mode = 'count'; countN = 0;
     card.hidden = true; primary = null;
     drawBoard();
@@ -110,7 +101,7 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
   };
   const startRow = (again: boolean): HTMLElement => {
     const row = el('div', 'meg-btns');
-    primary = mp ? () => ctx.events.again() : soloRun;
+    primary = crew ? () => ctx.events.again() : soloRun;
     row.append(btn(t(again ? 'mn.again' : 'mn.go'), primary));
     return row;
   };
@@ -124,7 +115,6 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
     card.replaceChildren(...kids);
     card.hidden = false;
   };
-  const refresh = () => { if (mode === 'ready') startCard(); else if (mode === 'end') endCard(); };
   const startCard = () => {
     mode = 'ready';
     const kids = [el('div', 'meg-t', t('mn.title')), el('div', 'meg-s', t('mn.sub')), setRich(el('div', 'meg-s mn-keys'), t('mn.keys'))];
@@ -136,8 +126,9 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
   };
   const pause = (on: boolean) => {
     if (on && mode === 'play') {
-      mode = 'pause'; inp.fire = false; unlockPtr(); rum.off();
-      card.replaceChildren(el('div', 'meg-t', t('kr.pause')));
+      mode = 'pause'; inp.fire = false; unlockPtr();
+      if (!crew) rum.off();
+      card.replaceChildren(el('div', 'meg-t', t(crew ? 'meg.menu' : 'kr.pause')), ...(crew ? [el('div', 'meg-s', t('meg.noPause'))] : []));
       const row = el('div', 'meg-btns');
       const r = el('button', '', t('meg.resume')); r.addEventListener('click', () => pause(false));
       const q = el('button', 'alt', t('meg.quit')); q.addEventListener('click', () => ctx.stopMinigame());
@@ -152,18 +143,15 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
     if (score > best) Save.set('rec.mine', score);
     void ctx.wallet.earn('rec.mine', score); ctx.wallet.track('mini');
     if (win) { won = true; if (!ctx.flag('ach.mine')) { ctx.flag('ach.mine', true); ctx.hud.toast('🏆 ' + t('mn.ach'), true, 4500); } }
-    sendStatus();
+    crew?.coop.send();
     board.hidden = true;
-
     endCard();
   };
   const endCard = () => {
     const s = sim!, win = s.over === 'win';
     const kids: HTMLElement[] = [];
-    if (racers.size > 1) {
-      const rank = standings(), done = rank.every(([, r]) => r.over);
-      kids.push(el('div', 'meg-t', done ? (rank[0][0] === ctx.net.myId ? t('mn.youWin') : t('mn.pWin', { p: rank[0][1].name })) : t(win ? 'mn.win' : 'mn.dead')),
-        el('div', 'meg-s', done ? t('mn.results') : t('mn.stillRide', { p: rank.filter(([, r]) => !r.over).map(([, r]) => r.name).join(', ') })), resultTable(rank, done));
+    if (crew) {
+      kids.push(el('div', 'meg-t', t(win ? 'mn.win' : 'mn.dead')), el('div', 'meg-s', `${t('mn.st.dist')}: ${Math.round(Math.min(1, s.u / BOSS_U) * 100)}%`), resultTable());
     } else {
       const gr = el('div', 'mn-gr');
       const rows: [Key, string | number][] = [['mn.st.score', fin.score], ['mn.st.kills', s.kills], ['mn.st.acc', accOf(s) + '%'], ['mn.st.combo', s.bestC], ['mn.st.dist', Math.round(Math.min(1, s.u / BOSS_U) * 100) + '%']];
@@ -176,55 +164,34 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
     show([...kids, row]);
   };
   const accOf = (s: MineSim) => (s.shots ? Math.round((s.hits / s.shots) * 100) : 0);
-  /** Best score first; those who quit go last. */
-  const standings = () => [...racers.entries()].sort((a, b) => +(a[1].over === 'left') - +(b[1].over === 'left') || b[1].score - a[1].score || a[0].localeCompare(b[0]));
-  const pct = (r: { u: number }) => Math.round(Math.min(1, r.u / BOSS_U) * 100);
-  const resultTable = (rank: [string, Racer][], done: boolean): HTMLElement => {
+  const team = () => {
+    const s = sim!;
+    return [
+      { me: true, i: crew!.coop.meI, name: ctx.net.nameOf(ctx.net.myId), q: s.final(), k: s.kills, a: accOf(s), c: s.bestC, h: s.hp / s.max, b: s.down ? Math.ceil(s.backT) : 0, gone: false },
+      ...crew!.coop.mates.map((m) => ({ me: false, i: m.i, name: m.name, q: m.p?.q ?? 0, k: m.p?.k ?? 0, a: m.p?.a ?? 0, c: m.p?.c ?? 0, h: m.p ? m.p.h / m.p.m : 1, b: m.p?.s ? m.p.b : 0, gone: m.gone })),
+    ];
+  };
+  const tint = (o: HTMLElement, i: number) => { o.style.color = COOP_COL[i % COOP_COL.length]; return o; };
+  const resultTable = (): HTMLElement => {
     const tb = el('table', 'mn-res'), hr = el('tr');
-    for (const h of ['', t('mn.st.name'), t('mn.st.score'), t('mn.st.kills'), t('mn.st.acc'), t('mn.st.combo'), t('mn.st.end')]) hr.append(el('th', '', h));
+    for (const h of ['', t('mn.st.name'), t('mn.st.score'), t('mn.st.kills'), t('mn.st.acc'), t('mn.st.combo')]) hr.append(el('th', '', h));
     tb.append(hr);
-    rank.forEach(([id, r], i) => {
-      const tr = el('tr', (id === ctx.net.myId ? 'me ' : '') + (done && i === 0 ? 'top ' : '') + (r.over === 'left' ? 'left' : ''));
-      const end = r.over === 'win' ? t('mn.e.win') : r.over === 'dead' ? t('mn.e.dead', { n: pct(r) }) : r.over === 'left' ? t('mn.e.left') : t('mn.s.run', { n: pct(r) });
-      for (const v of [String(i + 1), r.name, r.score, r.kills, r.acc + '%', r.combo, end]) tr.append(el('td', '', String(v)));
+    team().sort((a, b) => b.q - a.q).forEach((r, i) => {
+      const tr = el('tr', (r.me ? 'me ' : '') + (i === 0 ? 'top ' : '') + (r.gone ? 'left' : ''));
+      tr.append(el('td', '', String(i + 1)), tint(el('td', '', r.name), r.i), ...[r.q, r.k, r.a + '%', r.c].map((v) => el('td', '', String(v))));
       tb.append(tr);
     });
     return tb;
   };
-
-  // ---------------------------------------------------------------- versus
-  const sendStatus = () => {
-    if (!mp || !sim) return;
-    ctx.net.event('mine.st', { s: raceId, score: sim.final(), u: +sim.u.toFixed(3), over: sim.over, kills: sim.kills, acc: accOf(sim), combo: sim.bestC } satisfies Status);
-  };
-  /** Somebody quit or dropped out: their unfinished ride no longer holds up the results. */
-  const gone = (id: string) => {
-    const r = racers.get(id);
-    if (r && !r.over && id !== ctx.net.myId) { r.over = 'left'; if (mode === 'play') drawBoard(); refresh(); }
-  };
-  offs.push(
-    ctx.net.onEvent('mine.bye', (_d, from) => gone(from)),
-    ctx.net.onEvent('mine.st', (d, from) => {
-      const { s, ...v } = d as Status;
-      if (s === raceId && racers.has(from)) racers.set(from, { ...v, name: ctx.net.nameOf(from) });
-      if (from !== ctx.net.myId) refresh();
-    }),
-    ctx.net.onEvent('mine.curse', (d, from) => {
-      const v = d as { s: string; n: number };
-      if (from === ctx.net.myId || v.s !== raceId || !sim || mode !== 'play') return;
-      sim.curse(v.n);
-      banner(t('mn.cursed', { p: ctx.net.nameOf(from) }));
-    }),
-  );
   const drawBoard = () => {
-    if (racers.size < 2) { board.hidden = true; return; }
-    board.hidden = false;
-    board.replaceChildren(el('div', 'meg-bt', t('mn.race')));
-    standings().forEach(([id, r], i) => {
-      const row = el('div', 'meg-br' + (id === ctx.net.myId ? ' me' : '') + (r.over === 'dead' || r.over === 'left' ? ' dead' : ''));
-      row.append(el('span', '', `${i + 1}. `), el('b', '', r.name), el('span', '', ` ${pct(r)}% · ${r.score}`));
-      board.append(row);
-    });
+    board.hidden = !crew || !sim || mode === 'end';
+    if (board.hidden) return;
+    board.replaceChildren(...team().map((r) => {
+      const row = el('div', 'co-m' + (r.gone ? ' gone' : r.b ? ' down' : '')), bar = el('i');
+      bar.style.setProperty('--h', String(Math.max(0, r.h)));
+      row.append(tint(el('b', '', r.name), r.i), el('span', '', r.gone ? t('co.left') : r.b ? t('mn.back', { n: r.b }) : String(r.q)), bar);
+      return row;
+    }));
   };
 
   // ---------------------------------------------------------------- hud / fx
@@ -244,7 +211,7 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
     for (const ev of s.ev) {
       scn.fx(s, ev);
       switch (ev.k) {
-        case 'shot': mineSfx(SHOT_SND[ev.w]); break;
+        case 'shot': mineSfx(SHOT_SND[ev.w]); crew?.seen(ev); break;
         case 'hit': mineSfx('hit'); mark('h'); break;
         case 'bossHit': mineSfx('hit'); mark('h'); pop(ev.p, String(Math.round(ev.n * 10)), 'd'); break;
         case 'ric': mineSfx('ric'); mark('r'); break;
@@ -256,7 +223,7 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
           break;
         }
         case 'boom': mineSfx('boom'); break;
-        case 'hurt': mineSfx('hurt'); break;
+        case 'hurt': mineSfx('hurt'); if (s.down) banner(t('mn.down')); break;
         case 'pick':
           if (ev.w === 'heart') { mineSfx('pick'); pop(ev.p, '❤ +1', 'p'); }
           else { mineSfx(ev.lv > 1 ? 'up' : 'pick'); pop(ev.p, WEAP[ev.w].ic + ' ' + t(('mn.w.' + ev.w) as Key) + (ev.lv > 1 ? ' ' + 'Ⅰ Ⅱ Ⅲ'.split(' ')[ev.lv - 1] : ''), 'p'); }
@@ -264,7 +231,7 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
         case 'wOut': mineSfx('wout'); break;
         case 'weakDown': mineSfx('boom'); mineSfx('roar'); pop(ev.p, '+500', 'k'); break;
         case 'sec': banner(t(('mn.sec.' + SEC[ev.i].key) as Key)); mineSfx('sec'); break;
-        case 'curse': if (versus && [...racers].some(([id, r]) => id !== ctx.net.myId && !r.over)) { ctx.net.event('mine.curse', { s: raceId, n: ev.n }); banner(t('mn.curse')); } break;
+case 'back': mineSfx('pick'); banner(t('mn.backOk')); break;
         case 'snd':
           mineSfx(ev.n);
           if (ev.n === 'charge' && beamsShown < 2) { beamsShown++; key.classList.add('on'); keyT = 1.6; }
@@ -296,7 +263,7 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
     relI.style.width = s.rel > 0 ? `${(1 - s.rel / 1.0) * 100}%` : '0';
     boss.hidden = !s.boss || s.boss.ph === 0 || s.boss.dying > 0;
     if (s.boss) { const [hp, mx] = s.bossHp(); bossI.style.width = `${(hp / mx) * 100}%`; }
-    hurtEl.style.opacity = String(s.hurtT);
+    hurtEl.style.opacity = String(s.down ? 0.75 : s.hurtT);
     if (xhT > 0) { xhT -= dt; if (xhT <= 0) xh.className = 'mn-x'; }
     if (keyT > 0) { keyT -= dt; if (keyT <= 0) key.classList.remove('on'); }
   };
@@ -334,7 +301,7 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
   };
   const kd = (e: KeyboardEvent) => onKey(e, true), ku = (e: KeyboardEvent) => onKey(e, false);
   const onLockChange = () => { if (!document.pointerLockElement && mode === 'play' && !matchMedia('(pointer:coarse)').matches) pause(true); };
-  const onVis = () => { if (document.hidden) pause(true); };
+  const onVis = () => { if (document.hidden && !crew) pause(true); };
   const blur = () => { keys.clear(); inp.fire = false; };
   root.addEventListener('pointerdown', onDown);
   addEventListener('pointerup', onUp);
@@ -351,15 +318,16 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
   // ---------------------------------------------------------------- frame
   const renderOnce = () => { if (sim) { scn.render(sim, 0); } };
   const frame = (now: number) => {
-    raf = requestAnimationFrame(frame);
-    const rdt = Math.min(0.05, (now - last) / 1000);
+    const rdt = Math.max(0, Math.min(crew ? 0.1 : 0.05, (now - last) / 1000));
     last = now;
     const s = sim;
     if (!s) return;
-    if (mode === 'play') {
+    if (mode === 'play' || (crew && mode === 'pause')) {
       let dt = rdt;
-      if (s.hs > 0) { s.hs -= rdt; dt = rdt * 0.04; } else if (s.slow > 0) { s.slow -= rdt; dt = rdt * 0.35; }
-      inp.lean = (LEAN_L.some((k) => keys.has(k)) ? -1 : 0) + (LEAN_R.some((k) => keys.has(k)) ? 1 : 0) + touchLean;
+      // the cart is shared: no slow motion for one of the riders
+      if (crew) { s.hs = 0; s.slow = Math.max(0, s.slow - rdt); }
+      else if (s.hs > 0) { s.hs -= rdt; dt = rdt * 0.04; } else if (s.slow > 0) { s.slow -= rdt; dt = rdt * 0.35; }
+      inp.lean = mode === 'pause' ? 0 : (LEAN_L.some((k) => keys.has(k)) ? -1 : 0) + (LEAN_R.some((k) => keys.has(k)) ? 1 : 0) + touchLean;
       s.step(dt, inp);
       inp.reload = false;
       inp.ax = s.ax; inp.ay = s.ay;
@@ -368,16 +336,16 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
       handle(s);
       scn.render(s, dt);
       if ((s.over === 'win' && s.endT <= 0) || (s.over === 'dead' && s.slow <= 0)) { if (s.over === 'win') mineSfx('win'); finish(); }
-      if ((sendT += rdt) > 1) {
-        sendT = 0; sendStatus();
-        drawBoard();
-      }
     } else if (mode === 'count') {
       const left = (countAt - now) / 1000, n = Math.ceil(left);
       scn.render(s, 0);
       if (left <= 0) { mineSfx('sec'); go(); banner(t('mn.vsOn')); }
       else if (n !== countN && n <= 3) { countN = n; cd.textContent = String(n); cd.classList.remove('on'); void cd.offsetWidth; cd.classList.add('on'); mineSfx('pick'); }
     } else scn.render(s, mode === 'end' ? rdt : 0);
+    if (crew) {
+      crew.step(rdt);
+      if ((boardT -= rdt) <= 0) { boardT = 0.25; drawBoard(); if (mode === 'end') endCard(); }
+    }
     drawHud(s, rdt);
   };
 
@@ -399,15 +367,17 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
       document.addEventListener('pointerlockchange', onLockChange);
       document.addEventListener('visibilitychange', onVis);
       newRun();
-      if (mp) mpRun(e!); else startCard();
+      if (crew) mpRun(e!); else startCard();
       const jr = (globalThis as { jr?: Record<string, unknown> }).jr;
       if (jr) jr.mine = { get sim() { return sim; }, get mode() { return mode; }, go, scn };
       last = performance.now();
-      raf = requestAnimationFrame(frame);
+      stopLoop = gameLoop(frame, !!crew);
     },
     action: () => true,
+    debug: () => ({ sim, crew, inp }),
     stop() {
-      cancelAnimationFrame(raf);
+      stopLoop();
+      crew?.coop.close();
       rum.off();
       unlockPtr();
       removeEventListener('resize', size);
@@ -418,8 +388,6 @@ export function mine(ctx: WorldContext, onExit?: (won: boolean) => void, e?: EvS
       removeEventListener('blur', blur);
       document.removeEventListener('pointerlockchange', onLockChange);
       document.removeEventListener('visibilitychange', onVis);
-      offs.forEach((f) => f());
-      if (mp) ctx.net.event('mine.bye');
       ctx.input.blocked = false;
       ctx.engine.setView(null);
       ctx.engine.grade.set(prevGrade, true);

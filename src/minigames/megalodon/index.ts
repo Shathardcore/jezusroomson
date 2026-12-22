@@ -1,22 +1,23 @@
 /**
- * «Желудок мегалодона» shell: full-screen canvas, keyboard / touch stick, upgrade cards, and the
- * versus mode. Versus = everyone in the session who starts within 20 s of the first runner gets
- * the same seed (same waves); a 1 Hz status event feeds a live scoreboard; best result wins.
- * Cheap on the network (no per-enemy sync), fair (same spawns), works offline as a solo run.
+ * «Желудок мегалодона» shell: full-screen canvas, keyboard / touch stick, upgrade cards. With company it is one shared
+ * fight (`net.ts`): no pause, a card makes its reader untouchable for a few seconds, a fallen player is picked up by a mate.
  */
 import { Save } from '@/engine/Save';
 import { t, type Key } from '@/i18n';
-import { gameData } from '@/game/games';
+import { COOP_COL } from '@/game/coop';
 import type { EvStart } from '@/game/events';
+import { gameLoop } from '@/engine/ticker';
 import type { Minigame, WorldContext } from '@/game/types';
 import { badge, fusionBadge } from './art';
 import { ENEMIES, MAX_LV, P_SLOTS, PASSIVES, RUN_SECONDS, WEAPONS, WKEYS, need, sprite, stomach, type EKey, type WKey } from './defs';
+import { Party } from './net';
 import { Sim, type Choice } from './sim';
 
-interface Racer { name: string; t: number; score: number; hp: number; lv: number; over: string; at: number }
+/** seconds to choose a card in a shared fight */
+const CARD_T = 12;
 
 export function megalodon(ctx: WorldContext, e?: EvStart): Minigame {
-  const mp = !!e && e.players.length > 1;
+  const party = e && e.players.length > 1 ? new Party(ctx, e) : null;
   const root = document.createElement('div');
   root.id = 'meg';
   const cv = document.createElement('canvas');
@@ -29,13 +30,12 @@ export function megalodon(ctx: WorldContext, e?: EvStart): Minigame {
   let W = 0, H = 0, DPR = 1, SC = 1;
   let sim: Sim | null = null;
   let mode: 'pick' | 'play' | 'card' | 'pause' | 'end' = 'pick';
-  let seed = mp ? gameData(e!).seed : (Math.random() * 1e9) | 0;
+  let cardT = 0, waitT = 0;
   const keys = new Set<string>();
   let stick: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
-  const racers = new Map<string, Racer>();
-  let raceStart = mp ? gameData(e!).seed : 0, sendT = 0, raf = 0, last = 0;
+  let boardT = 0, last = 0;
+  let stopLoop = () => {};
   let pat: CanvasPattern | null = null;
-  const offs: (() => void)[] = [];
 
   const size = () => {
     W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2);
@@ -70,6 +70,7 @@ export function megalodon(ctx: WorldContext, e?: EvStart): Minigame {
       row.append(b);
     });
     card.append(row);
+    if (party) { cardT = CARD_T; const bar = el('div', 'meg-time'); bar.style.animationDuration = CARD_T + 's'; card.append(bar); }
     card.hidden = false;
     cardPick = pick;
     cardN = items.length;
@@ -78,11 +79,14 @@ export function megalodon(ctx: WorldContext, e?: EvStart): Minigame {
   let cardPick: ((i: number) => void) | null = null, cardN = 0;
   const closeCard = () => { card.hidden = true; cardPick = null; mode = sim?.over ? 'end' : 'play'; last = performance.now(); };
   const wItem = (k: WKey, lv: number) => ({ ic: WEAPONS[k].ic, nm: t(('mw.' + k) as Key), ds: t(('mwd.' + k + (lv + 1)) as Key), tag: lv ? t('meg.lv', { n: lv + 1 }) : t('meg.new') });
+  /** Start side by side, not on top of each other. */
+  const spread = (s: Sim) => { const a = (party!.coop.meI / e!.players.length) * Math.PI * 2; s.p.x = Math.cos(a) * 45; s.p.y = Math.sin(a) * 45; };
   const firstPick = () => {
     mode = 'pick';
     const offer = WKEYS.slice();
     showCard(t('meg.pickW'), t('meg.pickWs'), offer.map((k) => wItem(k, 0)), (i) => {
-      sim = new Sim(seed, offer[i]);
+      sim = new Sim((Math.random() * 1e9) | 0, offer[i]);
+      if (party) { sim.party = party; party.sim = sim; party.picked = true; spread(sim); }
       sim.onSfx = sfx;
       sim.say('start', 3);
       closeCard();
@@ -125,7 +129,7 @@ export function megalodon(ctx: WorldContext, e?: EvStart): Minigame {
   const pause = (on: boolean) => {
     if (on && mode === 'play') {
       mode = 'pause';
-      card.replaceChildren(el('div', 'meg-t', t('meg.pause')), el('div', 'meg-s', sim ? `${fmt(sim.t)} · ${t('meg.lv', { n: sim.lv })} · ${t('meg.kills', { n: sim.kills })}` : ''));
+      card.replaceChildren(el('div', 'meg-t', t(party ? 'meg.menu' : 'meg.pause')), el('div', 'meg-s', party ? t('meg.noPause') : sim ? `${fmt(sim.t)} · ${t('meg.lv', { n: sim.lv })} · ${t('meg.kills', { n: sim.kills })}` : ''));
       const row = el('div', 'meg-btns');
       const r = el('button', '', t('meg.resume')); r.addEventListener('click', () => pause(false));
       const q = el('button', 'alt', t('meg.quit')); q.addEventListener('click', () => ctx.stopMinigame());
@@ -142,38 +146,44 @@ export function megalodon(ctx: WorldContext, e?: EvStart): Minigame {
     void ctx.wallet.earn('rec.meg', fin); ctx.wallet.track('mini');
     if (s.t > bestT) Save.set('rec.megT', Math.floor(s.t));
     if (s.over === 'win') ctx.flag('ach.meg', true);
-    sendStatus(true);
-    card.replaceChildren(el('div', 'meg-t', t(s.over === 'win' ? 'meg.win' : 'meg.dead')), el('div', 'meg-s', `${fmt(s.t)} · ${t('meg.kills', { n: s.kills })} · ${t('meg.lv', { n: s.lv })}`),
+    party?.coop.send();
+    card.replaceChildren(el('div', 'meg-t', t(party ? (s.over === 'win' ? 'meg.winAll' : 'meg.deadAll') : s.over === 'win' ? 'meg.win' : 'meg.dead')), el('div', 'meg-s', `${fmt(s.t)} · ${t('meg.kills', { n: s.kills })} · ${t('meg.lv', { n: s.lv })}`),
       el('div', 'meg-big', String(fin)), el('div', 'meg-s', fin > best ? t('meg.newBest') : t('meg.best', { n: Math.max(best, fin) })));
+    if (party) card.append(table);
+    results();
     const row = el('div', 'meg-btns');
-    const a = el('button', '', t('meg.again')); a.addEventListener('click', () => { if (mp) { ctx.events.again(); return; } seed = (Math.random() * 1e9) | 0; firstPick(); });
+    const a = el('button', '', t('meg.again')); a.addEventListener('click', () => { if (party) ctx.events.again(); else firstPick(); });
     const q = el('button', 'alt', t('meg.quit')); q.addEventListener('click', () => ctx.stopMinigame());
     row.append(a, q);
     card.append(row);
     card.hidden = false;
   };
 
-  // ---------- versus ----------
-  const sendStatus = (force = false) => {
-    if (!mp || !sim) return;
-    ctx.net.event('meg.st', { s: raceStart, t: Math.floor(sim.t), score: sim.final(), hp: Math.round(sim.p.hp), lv: sim.lv, over: sim.over, f: force ? 1 : 0 });
+  // ---------- team ----------
+  const table = el('div', 'co-res');
+  const team = () => [
+    { me: true, i: party!.coop.meI, name: ctx.net.nameOf(ctx.net.myId), k: sim?.kills ?? 0, q: sim?.final() ?? 0, h: sim ? sim.p.hp / sim.maxHp() : 1, down: !!sim?.down, gone: false },
+    ...party!.coop.mates.map((m) => ({ me: false, i: m.i, name: m.name, k: m.p?.k ?? 0, q: m.p?.q ?? 0, h: m.p?.h ?? 0, down: m.p?.s === 1, gone: m.gone })),
+  ];
+  const results = () => {
+    if (!party) return;
+    table.replaceChildren(...team().sort((a, b) => b.q - a.q).map((r, i) => {
+      const row = el('div', 'co-r' + (r.me ? ' me' : ''));
+      const nm = el('b', '', r.name); nm.style.color = COOP_COL[r.i % COOP_COL.length];
+      row.append(el('i', '', String(i + 1)), nm, el('span', '', t('meg.kills', { n: r.k })), el('em', '', String(r.q)));
+      return row;
+    }));
   };
-  offs.push(
-    ctx.net.onEvent('meg.st', (d, from) => {
-      const v = d as { s: number; t: number; score: number; hp: number; lv: number; over: string };
-      if (v.s !== raceStart) return;
-      racers.set(from, { name: ctx.net.nameOf(from), t: v.t, score: v.score, hp: v.hp, lv: v.lv, over: v.over, at: Date.now() });
-    }),
-  );
   const drawBoard = () => {
-    if (!ctx.net.online || racers.size < 2) { board.hidden = true; return; }
-    board.hidden = false;
-    board.replaceChildren(el('div', 'meg-bt', t('meg.race')));
-    [...racers.entries()].sort((a, b) => b[1].score - a[1].score).forEach(([id, r], i) => {
-      const row = el('div', 'meg-br' + (id === ctx.net.myId ? ' me' : '') + (r.over === 'dead' ? ' dead' : ''));
-      row.append(el('span', '', `${i + 1}. `), el('b', '', r.name), el('span', '', ` ${fmt(r.t)} · ${r.score}`));
-      board.append(row);
-    });
+    board.hidden = !party;
+    if (!party) return;
+    board.replaceChildren(...team().map((r) => {
+      const row = el('div', 'co-m' + (r.gone ? ' gone' : r.down ? ' down' : ''));
+      const nm = el('b', '', r.name); nm.style.color = COOP_COL[r.i % COOP_COL.length];
+      const bar = el('i'); bar.style.setProperty('--h', String(Math.max(0, r.h)));
+      row.append(nm, el('span', '', r.gone ? t('co.left') : r.down ? t('co.down') : String(r.k)), bar);
+      return row;
+    }));
   };
 
   // ---------- input ----------
@@ -197,24 +207,61 @@ export function megalodon(ctx: WorldContext, e?: EvStart): Minigame {
   const sEnd = (e: PointerEvent) => { if (stick && e.pointerId === stick.id) stick = null; };
   cv.addEventListener('pointerup', sEnd);
   cv.addEventListener('pointercancel', sEnd);
-  const onVis = () => { if (document.hidden) pause(true); };
+  const onVis = () => { if (document.hidden && !party) pause(true); };
 
   // ---------- frame ----------
   const frame = (now: number) => {
-    raf = requestAnimationFrame(frame);
-    const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
+    const dt = Math.max(0, Math.min(party ? 0.1 : 0.05, (now - last) / 1000));
     last = now;
-    if (sim && mode === 'play') {
+    if (party) {
+      party.choosing = mode === 'card';
+      party.view = Math.hypot(W, H) / SC;
+      if (cardPick && (cardT -= dt) <= 0) cardPick((Math.random() * cardN) | 0);
+      // the lead starts the fight when everyone holds a weapon
+      if (!party.on && party.picked && party.lead && (!party.waiting.length || (waitT += dt) > CARD_T + 6)) party.on = true;
+    }
+    if (sim && (party ? party.on && mode !== 'end' : mode === 'play')) {
       let mx = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
       let my = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
       if (stick) { const sl = Math.hypot(stick.dx, stick.dy); if (sl > 8) { mx = stick.dx / Math.max(sl, 40); my = stick.dy / Math.max(sl, 40); } }
-      sim.step(dt, mx, my, Math.hypot(W, H) / SC);
+      if (mode !== 'play') { mx = my = 0; stick = null; }
+      if (mode === 'card') sim.p.inv = Math.max(sim.p.inv, 0.3);
+      if (party) party.moving = Math.hypot(mx, my) > 0.1 && !sim.down;
+      sim.step(dt, mx, my, party ? party.widest() : Math.hypot(W, H) / SC);
       if (sim.over) finish();
-      else if (!cardPick) { if (nextCard()) mode = 'card'; }
-      if ((sendT += dt) > 1) { sendT = 0; sendStatus(); if (ctx.net.online) racers.set(ctx.net.myId, { name: ctx.net.nameOf(ctx.net.myId), t: Math.floor(sim.t), score: sim.final(), hp: sim.p.hp, lv: sim.lv, over: sim.over, at: Date.now() }); drawBoard(); }
+      else if (mode === 'play' && !sim.down && nextCard()) mode = 'card';
     }
-    draw();
+    party?.step(dt);
+    if (party && (boardT -= dt) <= 0) { boardT = 0.25; drawBoard(); if (mode === 'end') results(); }
+    if (!document.hidden) draw();
   };
+  /** The little hero with a bob; st 1 = knocked out (ring = help progress), 2 = choosing a card (bubble). */
+  const figure = (x: number, y: number, walk: number, face: number, col: string, st: number, rev: number) => {
+    const bob = st === 1 ? 0 : Math.sin(walk) * 2;
+    X.fillStyle = '#2a2040'; X.beginPath(); X.ellipse(x, y + 14, 12, 4, 0, 0, 7); X.fill();
+    X.save(); X.translate(x, y);
+    if (st === 1) { X.translate(-4, 8); X.rotate(-Math.PI / 2); }
+    X.fillStyle = col; X.fillRect(-8, -6 + bob, 16, 16);
+    X.fillStyle = '#f2c9a0'; X.beginPath(); X.arc(0, -12 + bob, 9, 0, 7); X.fill();
+    X.fillStyle = '#111'; X.fillRect(face * 3 - 1, -14 + bob, 2, 3);
+    X.restore();
+    X.globalAlpha = 1;
+    if (st === 2) { X.strokeStyle = 'rgba(200,240,255,.8)'; X.fillStyle = 'rgba(160,220,255,.14)'; X.lineWidth = 2; X.beginPath(); X.arc(x, y - 2, 27, 0, 7); X.fill(); X.stroke(); }
+    if (st === 1) {
+      X.lineWidth = 4; X.strokeStyle = 'rgba(255,255,255,.25)'; X.beginPath(); X.arc(x, y, 60, 0, 7); X.stroke();
+      X.strokeStyle = '#7dff9a'; X.beginPath(); X.arc(x, y, 60, -Math.PI / 2, -Math.PI / 2 + rev * Math.PI * 2); X.stroke();
+    }
+  };
+  /** Arrows on the screen edge towards mates out of view. */
+  const arrows = (px: number, py: number) => party!.mates.forEach((m) => {
+    const dx = (m.x - px) * SC, dy = (m.y - py) * SC, k = Math.max(Math.abs(dx) / (W / 2 - 34), Math.abs(dy) / (H / 2 - 50));
+    if (k <= 1) return;
+    X.save(); X.translate(W / 2 + dx / k, H / 2 + dy / k);
+    X.fillStyle = m.p.s === 1 ? '#ff5a5a' : COOP_COL[m.m.i % COOP_COL.length];
+    X.font = '700 12px Bricolage Grotesque, system-ui'; X.textAlign = 'center'; X.fillText(m.m.name, 0, dy > 0 ? -18 : 26);
+    X.rotate(Math.atan2(dy, dx)); X.beginPath(); X.moveTo(14, 0); X.lineTo(-8, 9); X.lineTo(-8, -9); X.fill();
+    X.restore();
+  });
   const draw = () => {
     X.setTransform(DPR, 0, 0, DPR, 0, 0);
     if (!pat) pat = X.createPattern(stomach(), 'repeat');
@@ -230,6 +277,13 @@ export function megalodon(ctx: WorldContext, e?: EvStart): Minigame {
       for (const q of s.trail) { X.fillStyle = `rgba(160,255,120,${0.25 * (1 - q.t / q.l)})`; X.beginPath(); X.arc(q.x, q.y, 16 + s.P.trail * 2, 0, 7); X.fill(); }
       // aura
       if (s.W.aura.lv) { const R = s.W.aura.R, g = X.createRadialGradient(px, py, R * 0.2, px, py, R); g.addColorStop(0, 'rgba(255,90,160,0)'); g.addColorStop(1, `rgba(255,90,160,${0.16 + s.pulse * 0.12})`); X.fillStyle = g; X.beginPath(); X.arc(px, py, R, 0, 7); X.fill(); }
+      // mates' auras and cats
+      party?.mates.forEach((m) => {
+        if (m.p.s === 1) return;
+        const lv = (k: WKey) => +(m.p.w[WKEYS.indexOf(k)] ?? 0), a = m.p.a / 100;
+        if (lv('aura')) { X.fillStyle = 'rgba(255,90,160,.1)'; X.beginPath(); X.arc(m.x, m.y, WEAPONS.aura.stats[lv('aura') - 1].area * a, 0, 7); X.fill(); }
+        if (lv('cats')) { const c = WEAPONS.cats.stats[lv('cats') - 1], img = sprite('🐈', 24); for (let i = 0; i < c.n; i++) { const q = m.cats + (i * Math.PI * 2) / c.n; X.drawImage(img, m.x + Math.cos(q) * c.area * a - img.width / 2, m.y + Math.sin(q) * c.area * a - img.height / 2); } }
+      });
       // gems
       for (const g of s.gems) { X.fillStyle = g.v >= 5 ? '#ffd24a' : g.v >= 3 ? '#6ad8ff' : '#7dff9a'; X.beginPath(); X.moveTo(g.x, g.y - 6); X.lineTo(g.x + 5, g.y); X.lineTo(g.x, g.y + 6); X.lineTo(g.x - 5, g.y); X.fill(); }
       // enemies
@@ -242,12 +296,15 @@ export function megalodon(ctx: WorldContext, e?: EvStart): Minigame {
         X.globalAlpha = 1;
         if (e.boss) { X.fillStyle = 'rgba(0,0,0,.5)'; X.fillRect(e.x - 40, e.y - e.r - 14, 80, 6); X.fillStyle = '#ff5a7a'; X.fillRect(e.x - 40, e.y - e.r - 14, 80 * Math.max(0, e.hp / e.max), 6); }
       }
-      // shots
-      for (const b of s.B) {
+      // shots (mates' ones are fainter)
+      const shots: { k: WKey; x: number; y: number; r: number; age: number }[] = party ? [...party.shots, ...s.B] : s.B, ghosts = party?.shots.length ?? 0;
+      shots.forEach((b, i) => {
+        X.globalAlpha = i < ghosts ? 0.6 : 1;
         if (b.k === 'orange') { const img = sprite('🍊', Math.round(b.r * 2.4)); X.drawImage(img, b.x - img.width / 2, b.y - img.height / 2); }
         else if (b.k === 'tape') { X.save(); X.translate(b.x, b.y); X.rotate(b.age * 14); const img = sprite('📼', Math.round(b.r * 2.2)); X.drawImage(img, -img.width / 2, -img.height / 2); X.restore(); }
         else if (b.k === 'bubbles') { X.strokeStyle = 'rgba(200,240,255,.9)'; X.fillStyle = 'rgba(160,220,255,.18)'; X.lineWidth = 2; X.beginPath(); X.arc(b.x, b.y, b.r, 0, 7); X.fill(); X.stroke(); X.fillStyle = 'rgba(255,255,255,.8)'; X.beginPath(); X.arc(b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.22, 0, 7); X.fill(); }
-      }
+      });
+      X.globalAlpha = 1;
       for (const b of s.EB) { X.fillStyle = '#c9f'; X.beginPath(); X.arc(b.x, b.y, b.r, 0, 7); X.fill(); }
       // cats
       if (s.W.cats.lv) { const img = sprite('🐈', 26); for (const q of s.W.cats.pos) X.drawImage(img, q.x - img.width / 2, q.y - img.height / 2); }
@@ -260,14 +317,14 @@ export function megalodon(ctx: WorldContext, e?: EvStart): Minigame {
         else if (f.c && f.c.length > 1 && !f.c.startsWith('#')) { const img = sprite(f.c, 16); X.drawImage(img, f.x - img.width / 2, f.y - img.height / 2); }
         else { X.fillStyle = f.c ?? '#fff'; X.globalAlpha = k; X.fillRect(f.x + (1 - k) * 30 * Math.cos(f.t * 40 + f.x), f.y + (1 - k) * 30 * Math.sin(f.t * 40 + f.y), 3, 3); X.globalAlpha = 1; }
       }
-      // player (classic: little figure with a bob)
-      const bob = Math.sin(s.p.walk) * 2;
-      X.globalAlpha = s.p.inv > 0 && Math.floor(s.p.inv * 20) % 2 ? 0.4 : 1;
-      X.fillStyle = '#2a2040'; X.beginPath(); X.ellipse(px, py + 14, 12, 4, 0, 0, 7); X.fill();
-      X.fillStyle = '#5be3a8'; X.fillRect(px - 8, py - 6 + bob, 16, 16);
-      X.fillStyle = '#f2c9a0'; X.beginPath(); X.arc(px, py - 12 + bob, 9, 0, 7); X.fill();
-      X.fillStyle = '#111'; X.fillRect(px + s.p.face * 3 - 1, py - 14 + bob, 2, 3);
-      X.globalAlpha = 1;
+      party?.mates.forEach((m) => {
+        const col = COOP_COL[m.m.i % COOP_COL.length];
+        figure(m.x, m.y, m.walk, m.p.f, col, m.p.s, m.p.b / 100);
+        X.font = '700 12px Bricolage Grotesque, system-ui'; X.textAlign = 'center'; X.fillStyle = col; X.fillText(m.m.name, m.x, m.y - 34);
+        X.fillStyle = 'rgba(0,0,0,.5)'; X.fillRect(m.x - 18, m.y - 30, 36, 4); X.fillStyle = '#ff5a7a'; X.fillRect(m.x - 18, m.y - 30, 36 * m.p.h, 4);
+      });
+      X.globalAlpha = s.p.inv > 0 && Math.floor(s.p.inv * 20) % 2 && mode !== 'card' ? 0.4 : 1;
+      figure(px, py, s.p.walk, s.p.face, party ? COOP_COL[party.coop.meI % COOP_COL.length] : '#5be3a8', s.down ? 1 : mode === 'card' ? 2 : 0, s.rev);
       // damage numbers
       X.font = '700 13px Bricolage Grotesque, system-ui'; X.textAlign = 'center';
       for (const n of s.nums) { X.fillStyle = `rgba(255,255,255,${1 - n.t / 0.6})`; X.fillText(String(n.v), n.x, n.y); }
@@ -278,6 +335,10 @@ export function megalodon(ctx: WorldContext, e?: EvStart): Minigame {
     g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(40,0,10,${0.55 + (s?.pulse ?? 0) * 0.15})`);
     X.fillStyle = g; X.fillRect(0, 0, W, H);
     if (!s) return;
+    if (party) {
+      arrows(px, py);
+      if (!party.on) { X.textAlign = 'center'; X.fillStyle = '#fff'; X.font = '700 20px Bricolage Grotesque, system-ui'; X.fillText(t('co.wait', { p: party.waiting.map((m) => m.name).join(', ') || '…' }), W / 2, H * 0.3); }
+    }
     // HUD: time, hp, xp, level, weapons
     X.textAlign = 'center'; X.fillStyle = '#fff'; X.font = '800 28px Bricolage Grotesque, system-ui';
     X.fillText(fmt(Math.max(0, RUN_SECONDS - s.t)), W / 2, 40);
@@ -317,16 +378,17 @@ export function megalodon(ctx: WorldContext, e?: EvStart): Minigame {
       document.addEventListener('visibilitychange', onVis);
       firstPick();
       last = performance.now();
-      raf = requestAnimationFrame(frame);
+      stopLoop = gameLoop(frame, !!party);
     },
     action: () => true,
+    debug: () => ({ sim, party }),
     stop() {
-      cancelAnimationFrame(raf);
+      stopLoop();
+      party?.coop.close();
       removeEventListener('resize', size);
       removeEventListener('keydown', kd, true);
       removeEventListener('keyup', ku, true);
       document.removeEventListener('visibilitychange', onVis);
-      offs.forEach((f) => f());
       ctx.input.blocked = false;
       ctx.engine.hidden = false;
       root.remove();

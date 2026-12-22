@@ -5,11 +5,14 @@
  */
 import * as THREE from 'three';
 import { rng } from '@/engine/build';
+import { Avatar, textSprite } from '@/game/Avatar';
+import { COOP_COL } from '@/game/coop';
 import { BOSS_U, EYE, SEC, WEAP, secI, type Ent, type Ev, type MineSim, type WKind } from './sim';
 
 const PI = Math.PI;
 const V3 = THREE.Vector3;
 const O = new THREE.Object3D(), C = new THREE.Color(), ZM = new THREE.Matrix4().makeScale(0, 0, 0);
+const _e2 = new THREE.Euler();
 const _a = new V3(), _b = new V3(), _c1 = new THREE.Color(), _c2 = new THREE.Color();
 const PCAP = 900;
 
@@ -66,7 +69,7 @@ export class MineScene {
   private built = false;
   private trackKey = -1;
 
-  constructor() {
+  constructor(private lookOf: (id: string) => { outfit: string; look?: string }) {
     const S = this.scene;
     S.background = new THREE.Color(0x050302);
     S.fog = this.fog;
@@ -252,6 +255,54 @@ export class MineScene {
     g.position.set(0.3, -0.28, -0.5);
     this.camera.add(g);
   }
+  // ---------------------------------------------------------------- the crew in the cart
+  private mates = new Map<string, { av: Avatar; gun: THREE.Group; flash: THREE.Mesh; crys: THREE.Mesh }>();
+  /** Room for a crew: a longer and wider cart with a raised bench behind. */
+  private widen() {
+    this.cart.scale.set(1.45, 1, 1);
+    const cm = sm(0x3a3d42, { metalness: 0.7, roughness: 0.6 }), wd = sm(0x5a3a22, { roughness: 0.9 });
+    for (const [w, h, d, x, y, z, m] of [[1.3, 0.08, 1.9, 0, -1.05, 1.3, cm], [0.08, 0.45, 1.9, -0.65, -0.85, 1.3, cm], [0.08, 0.45, 1.9, 0.65, -0.85, 1.3, cm], [1.2, 0.3, 1, 0, -0.88, 1.7, wd]] as [number, number, number, number, number, number, THREE.Material][]) {
+      const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); this.cart.add(o);
+    }
+  }
+  private riders(sim: MineSim, dt: number) {
+    const C = sim.crew!;
+    if (!this.wide) { this.wide = true; this.widen(); }
+    C.riders.forEach((r, id) => {
+      let q = this.mates.get(id);
+      if (!q) {
+        const L = this.lookOf(id), av = new Avatar(L.outfit, undefined, L.look), gun = new THREE.Group();
+        const tag = textSprite(r.m.name, COOP_COL[r.m.i % COOP_COL.length], 'rgba(15,12,25,.6)', 0.45); tag.position.y = 2; av.root.add(tag);
+        av.root.scale.setScalar(0.72);
+        const gm = sm(0x3a3a44, { metalness: 0.35, roughness: 0.4 });
+        const body = new THREE.Mesh(this.g('mgun', () => new THREE.BoxGeometry(0.08, 0.1, 0.7)), gm); body.position.z = -0.3;
+        const crys = new THREE.Mesh(this.g('mcry', () => new THREE.OctahedronGeometry(0.05, 0)), new THREE.MeshBasicMaterial({ color: 0x7affd0, toneMapped: false })); crys.position.set(0, 0.08, -0.2);
+        const flash = new THREE.Mesh(this.g('mfl', () => new THREE.SphereGeometry(0.1, 8, 6)), new THREE.MeshBasicMaterial({ color: 0xfff0b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); flash.position.z = -0.7;
+        gun.add(body, crys, flash);
+        this.scene.add(av.root, gun);
+        this.mates.set(id, (q = { av, gun, flash, crys }));
+      }
+      const down = !!r.p.s, col = WEAP[(Object.keys(WEAP) as WKind[])[r.p.w] ?? 'rev'].col;
+      q.av.root.position.copy(r.eye); q.av.root.position.y -= down ? 1.5 : 1.12;
+      _e2.setFromQuaternion(sim.baseQ, 'YXZ');
+      q.av.root.rotation.set(0, _e2.y - r.ax, r.lean * 0.25);
+      q.av.update(dt);
+      q.gun.visible = !down;
+      q.gun.position.copy(r.eye).add(_a.set(0.22, -0.3, -0.25).applyQuaternion(r.q));
+      q.gun.quaternion.copy(r.q);
+      (q.flash.material as THREE.MeshBasicMaterial).opacity = r.fire;
+      (q.crys.material as THREE.MeshBasicMaterial).color.setHex(col);
+    });
+    for (const [id, q] of this.mates) if (!C.riders.has(id)) { this.scene.remove(q.av.root, q.gun); q.av.dispose(); this.mates.delete(id); }
+    for (const h of C.shots) {
+      const from = h.r.eye.clone().add(_a.set(0.22, -0.3, -0.95).applyQuaternion(h.r.q)), col = h.w === 'rev' ? 0xffe6a0 : WEAP[h.w].col;
+      h.r.fire = 1;
+      if (h.w === 'tesla') this.zap([from, h.to]); else this.tracer(from, h.to, col, h.w === 'rail' ? 4 : 1);
+      if (h.w === 'gl') this.burst(h.to, 12, 0xffa040, 5, true); else this.burst(h.to, 2, 0xffe0a0, 2, true);
+    }
+    C.shots.length = 0;
+  }
+  private wide = false;
   private setGun(k: WKind) {
     for (const n of ['shot', 'mini', 'rail', 'gl', 'tesla'] as const) this.gunParts[n].visible = n === k;
     this.gunParts.barrel.visible = k !== 'mini' && k !== 'gl';
@@ -541,6 +592,7 @@ export class MineScene {
     }
     for (const [id] of this.meshes) if (!sim.E.some((e) => e.id === id && !e.dead)) this.killMesh(id);
     this.bossSync(sim, dt);
+    if (sim.crew) this.riders(sim, dt);
     // beam
     if (sim.beamLine(_a, _b)) {
       const bm = sim.boss!.beam!;
@@ -640,6 +692,7 @@ export class MineScene {
   }
   bossVisible(): boolean { return !!this.bossG; }
   dispose() {
+    for (const q of this.mates.values()) { this.scene.remove(q.av.root); q.av.dispose(); }
     this.reset();
     this.disposeWorld();
     this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); const mm = m.material as THREE.Material | THREE.Material[]; if (Array.isArray(mm)) mm.forEach((x) => x.dispose()); else mm?.dispose(); });

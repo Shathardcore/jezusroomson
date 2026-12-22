@@ -12,7 +12,7 @@ import { gameData } from '@/game/games';
 import type { EvStart } from '@/game/events';
 import type { Minigame, WorldContext } from '@/game/types';
 import { PartyTable } from '../table';
-import { holdInput, btn, chatBox, chips, defaultTeam, el, PCOL, Shell, teamsEditor } from '../shell';
+import { slider, holdInput, btn, chatBox, chips, defaultTeam, el, PCOL, Shell, teamsEditor } from '../shell';
 import { word } from '../words';
 import { guessers, isDrawer, makeRules, wordOf, type CAct, type Croc } from './rules';
 
@@ -26,7 +26,7 @@ interface Ink { r: number; m: string; id?: string; c?: number; w?: number; p?: n
 
 export function drawingGame(ctx: WorldContext, world: string, e?: EvStart): Minigame {
   const mp = !!e && e.players.length > 1, O = e ? gameData(e).o : {};
-  const table = new PartyTable<Croc, CAct>(ctx, world, makeRules(getLang), e, (mp ? [{ a: 'laps', v: O.laps }, { a: 'secs', v: O.secs }, { a: 'lang', v: O.lang }] : []) as CAct[]);
+  const table = new PartyTable<Croc, CAct>(ctx, world, makeRules(getLang), e, (e ? [...(mp ? [] : [{ a: 'local', names: [defaultTeam(0), defaultTeam(1)] }]), { a: 'laps', v: +O.laps }, { a: 'secs', v: +O.secs }, { a: 'lang', v: O.lang }] : []) as CAct[]);
   let shell: Shell | null = null;
   const offs: (() => void)[] = [];
   let mode: 'lobby' | 'game' = 'lobby';
@@ -325,8 +325,8 @@ export function drawingGame(ctx: WorldContext, world: string, e?: EvStart): Mini
           const o = el('div', 'pg-seats');
           if (x.local) o.append(teamsEditor(x.seats.map((p) => p.name), host ? (names) => table.setup({ a: 'teams', names }) : null));
           o.append(
-            chips(t('cr.laps'), [1, 2, 3], x.laps, (v) => t('cr.lapsN', { n: v }), host ? (v) => table.setup({ a: 'laps', v }) : null),
-            chips(t('cr.secs'), [60, 80, 100], x.secs, (v) => t('pg.sec', { n: v }), host ? (v) => table.setup({ a: 'secs', v }) : null),
+            slider(t('cr.laps'), 1, 10, 1, x.laps, (v) => t('cr.lapsN', { n: v }), host ? (v) => table.setup({ a: 'laps', v }) : null),
+            slider(t('cr.secs'), 15, 120, 5, x.secs, (v) => t('pg.sec', { n: v }), host ? (v) => table.setup({ a: 'secs', v }) : null),
             chips(t('pg.words'), ['ru', 'en', 'uk'] as const, x.lang, (v) => v.toUpperCase(), host ? (v) => table.setup({ a: 'lang', v }) : null),
           );
           return o;

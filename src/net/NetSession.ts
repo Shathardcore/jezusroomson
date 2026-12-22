@@ -63,11 +63,16 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
   get roster(): PeerInfo[] {
     return this.peers.length ? this.peers : [this.me];
   }
+  private eldest(except: string): string | undefined {
+    return this.roster.filter((p) => p.id !== except).sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id))[0]?.id;
+  }
   hostId(): string {
     return [...this.roster].sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id))[0].id;
   }
 
   async connect(room: string, transport: Transport): Promise<void> {
+    // seniority in the room counts from entering it, not from opening the page
+    this.me.joinedAt = Date.now();
     this.emit('status', 'connecting');
     this.room = room;
     transport.onMessage((m) => this.onMsg(m));
@@ -144,7 +149,8 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
       case 'hello':
         this.lastPose = '';
         this.send({ t: 'info', o: this.me.outfit, l: this.me.look, p: this.me.pet, u: this.me.uid });
-        if (this.isHost) this.send({ t: 'snap', to: from, s: Object.fromEntries(this.state) });
+        // the eldest of those who were here answers (clocks differ, so the newcomer may look older)
+        if (this.eldest(from) === this.myId) this.send({ t: 'snap', to: from, s: Object.fromEntries(this.state) });
         break;
       case 'snap':
         if (msg.to === this.myId) for (const k in msg.s) this.apply(k, msg.s[k]);
@@ -281,6 +287,10 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
   petOf(id: string): string {
     if (id === this.myId) return this.me.pet ?? '';
     return this.remotes.get(id)?.info.pet ?? this.peers.find((p) => p.id === id)?.pet ?? '';
+  }
+  lookOf(id: string): { outfit: string; look?: string } {
+    const i = id === this.myId ? this.me : this.remotes.get(id)?.info ?? this.peers.find((p) => p.id === id);
+    return { outfit: i?.outfit || 'default', look: i?.look };
   }
   /** Account id of a player (self-declared), '' for guests. */
   uidOf(id: string): string {
