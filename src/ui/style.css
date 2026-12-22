@@ -489,6 +489,7 @@ body.touch .minimap small { display: none; }
 
 /* ---------- «Глубинный тир» (mine) ---------- */
 #mine { position: fixed; inset: 0; z-index: 80; font-family: 'Bricolage Grotesque', system-ui, sans-serif; color: #ffe8cc; user-select: none; touch-action: none; cursor: none; }
+body:has(#mine) #net { display: none; }
 #mine .meg-card { background: rgba(20,8,6,.66); cursor: default; }
 #mine .mn-keys { font-size: 14px; opacity: .8; }
 .mn-vig { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.5)); }
@@ -543,6 +544,23 @@ body.touch .minimap small { display: none; }
 .mn-rk { font: 800 72px/1 'Bricolage Grotesque', system-ui; color: #7ff0c4; margin: 4px 0 6px; }
 .mn-gr { display: grid; grid-template-columns: repeat(2, auto); gap: 4px 22px; justify-content: center; font-size: 15px; text-align: left; }
 .mn-gr b { text-align: right; }
+.mn-crew { width: min(520px, 88vw); margin: 0; text-align: left; }
+.mn-crew .btn { font: inherit; font-size: 13px; font-weight: 700; color: #10241c; background: #7ff0c4; border: 0; border-radius: 9px; padding: 5px 12px; cursor: pointer; }
+#mine .meg-btns { justify-content: center; flex-wrap: wrap; }
+#mine .meg-btns button:disabled { opacity: .4; cursor: default; }
+.mn-res { border-collapse: collapse; font-size: 15px; background: rgba(0,0,0,.35); border-radius: 14px; overflow: hidden; max-width: 94vw; }
+.mn-res th { font-size: 12px; font-weight: 600; opacity: .65; }
+.mn-res th, .mn-res td { padding: 8px 14px; text-align: right; font-variant-numeric: tabular-nums; }
+.mn-res th:nth-child(2), .mn-res td:nth-child(2), .mn-res th:last-child, .mn-res td:last-child { text-align: left; }
+.mn-res td:nth-child(2) { font-weight: 700; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mn-res tr + tr { border-top: 1px solid rgba(255,255,255,.08); }
+.mn-res .me { background: rgba(127,240,196,.12); }
+.mn-res .top td { color: #ffd24a; }
+.mn-res .left { opacity: .5; }
+@media (max-width: 620px) { .mn-res th, .mn-res td { padding: 6px 7px; font-size: 13px; } }
+.mn-cd { position: absolute; inset: 0; display: grid; place-content: center; pointer-events: none; font-size: 140px; font-weight: 800; color: #fff; text-shadow: 0 4px 30px rgba(0,0,0,.9); opacity: 0; }
+.mn-cd.on { animation: mnCd 1s ease-out; }
+@keyframes mnCd { 0% { opacity: 0; transform: scale(1.6); } 20% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(.85); } }
 .mn-touch { position: absolute; left: 16px; bottom: 18px; display: none; gap: 10px; }
 .mn-touch button { width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3); background: rgba(255,255,255,.14); color: #fff; font-size: 24px; }
 @media (pointer: coarse) { .mn-touch { display: flex; } #mine { cursor: default; } }

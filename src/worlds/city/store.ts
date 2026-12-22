@@ -13,10 +13,11 @@ import { Save } from '@/engine/Save';
 import { Avatar } from '@/game/Avatar';
 import { CAR_PRICE, CLOTH_PRICE, PAINT_PRICE, PET_PRICE, PRICE, RIMS, TUNE_PARTS, WEAPON_PRICE, fmtTok, type PetId, type Rim, type TunePart, type WeaponId } from '@/game/economy';
 import { fitFromStr, fitToStr } from '@/game/outfits';
-import { PETS, PET_COLORS, PET_ICON, PET_NAME_MAX, PET_STATS, animatePet, buildPet, cleanPetName, petColor } from '@/game/pet';
+import { PETS, PET_COLORS, PET_ICON, PET_STATS, animatePet, buildPet, petColor } from '@/game/pet';
 import type { WorldContext } from '@/game/types';
 import { WEAPONS, WEAPON_IDS, buildGun, weaponBars } from '@/game/weapons';
 import { t, type Key } from '@/i18n';
+import { petNameInput } from '@/ui/petName';
 import { shopPanel, type ShopItemView, type ShopTab } from '@/ui/shop';
 import type { ShopId } from './shops';
 import { COLORS, VDEFS, VKINDS, buildVehicle, type VKind } from './vehicles';
@@ -141,22 +142,8 @@ function petTabs(ctx: WorldContext, own: (i: string) => boolean): ShopTab[] {
 function petStyler(ctx: WorldContext, p: PetId, redraw: () => void): HTMLElement {
   const box = document.createElement('div');
   box.className = 'shop-pet';
-  const name = document.createElement('input');
-  name.className = 'ed-input';
-  name.placeholder = t('st.petName');
-  name.setAttribute('aria-label', t('st.petName'));
-  name.maxLength = PET_NAME_MAX;
-  name.value = ctx.pet.style(p).n.trim();
-  name.autocomplete = 'off';
-  name.spellcheck = false;
   // saved on every keystroke, so closing the shop never loses the name; the list is redrawn on Enter
-  name.oninput = () => ctx.pet.restyle(p, { n: cleanPetName(name.value) });
-  name.onkeydown = (e) => {
-    if (e.code === 'Escape') name.blur();
-    if (e.key !== 'Enter' || e.isComposing) return;
-    ctx.sfx('pickup');
-    redraw();
-  };
+  const name = petNameInput(ctx.pet.style(p).n, (n) => ctx.pet.restyle(p, { n }), () => { ctx.sfx('pickup'); redraw(); });
   const sw = document.createElement('div');
   sw.className = 'shop-sw';
   PET_COLORS.forEach((_, i) => {
