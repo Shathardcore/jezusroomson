@@ -54,7 +54,7 @@ function boot() {
     engine.paused = false;
     input.blocked = false;
     if (!game.world) await game.goTo('room');
-    input.lock();
+    if (!game.freeMouse) input.lock();
   };
   const pause = () => {
     if (menu.open || !game.running) return;
@@ -135,7 +135,7 @@ function boot() {
   input.on('action', (a) => a === 'menu' && (menu.open && game.running ? void start() : pause()));
   input.on('lock', (locked) => {
     // losing pointer lock on desktop (Esc) opens the pause menu unless an overlay took it
-    if (!locked && !input.touch && game.running && !input.blocked && !game.overlay) pause();
+    if (!locked && !input.touch && game.running && !input.blocked && !game.overlay && !game.freeMouse) pause();
   });
   Account.on((u) => { if (net.online) net.setUid(u?.id ?? ''); });
   onLang(() => menu.open && !game.running && menu.main());

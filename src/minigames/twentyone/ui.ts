@@ -77,11 +77,30 @@ export class T21Ui {
     this.fxT = window.setTimeout(() => this.root.classList.remove('fx'), 2300);
   }
   cancelPick(): boolean { if (this.pending < 0) return false; this.pending = -1; return true; }
+  /** Opponent highlighted while picking a target (A/D move it, W/E confirm; a click works too). */
+  aim = -1;
+  get picking(): boolean { return this.pending >= 0; }
+  private foes(st: T21, mine: number): number[] { return st.seats.map((s, k) => (k !== mine && !s.out ? k : -1)).filter((k) => k >= 0); }
+  aimMove(dir: number, st: T21, mine: number): void {
+    const f = this.foes(st, mine);
+    if (!f.length) return;
+    const k = f.indexOf(this.aim);
+    this.aim = f[(k < 0 ? 0 : k + dir + f.length) % f.length];
+    this.render(st, mine);
+  }
+  aimFire(st: T21, mine: number): void {
+    if (this.pending < 0) return;
+    const f = this.foes(st, mine);
+    const to = f.includes(this.aim) ? this.aim : f[0];
+    const k = this.pending;
+    this.pending = -1;
+    if (to !== undefined) this.h.trick(k, to);
+  }
   pickTrick(i: number, st: T21, mine: number): void {
     const id = st.seats[mine]?.tricks[i];
     if (!id) return;
     const opp = st.seats.filter((s, k) => k !== mine && !s.out).length;
-    if (TARGETED.includes(id) && opp > 1) { this.pending = i; this.render(st, mine); return; }
+    if (TARGETED.includes(id) && opp > 1) { this.pending = i; this.aim = this.foes(st, mine)[0] ?? -1; this.render(st, mine); return; }
     this.h.trick(i);
   }
 
@@ -110,6 +129,7 @@ export class T21Ui {
       if (reveal && st.losers.includes(i)) p.classList.add('lost');
       if (this.pending >= 0 && !s.out) {
         p.classList.add('pick');
+        if (i === this.aim) p.classList.add('aim');
         p.addEventListener('click', () => { const k = this.pending; this.pending = -1; this.h.trick(k, i); });
       }
       const head = el('div', 'hd');
@@ -169,6 +189,7 @@ export class T21Ui {
       if (st.noDealer) line = mine >= 0 && st.winners.includes(mine) ? t('t21.winPvp') : ws ? t('t21.wonBy', { p: ws }) : t('t21.over');
       else line = mine >= 0 && st.winners.includes(mine) ? t('t21.win') : st.winners.includes(0) ? t('t21.lose') : t('t21.over');
     }
+    if (st.phase === 'lobby') line += ' · ' + t(st.noDealer ? 't21.modePvp' : 't21.modeDealer') + (humanCount(st) >= 2 ? ' (B)' : '');
     if (this.pending >= 0) line = t('t21.pick');
     this.mid.append(el('div', 'turn21' + (myTurn ? ' mine' : ''), line));
     const lg = el('div', 'log21');
@@ -222,7 +243,8 @@ export class T21Ui {
     mk(t('t21.leave'), 'Q', () => this.h.leave());
     if (st.phase === 'lobby') {
       // with at least two players at the table the Dealer can sit out
-      const b = el('button', 'b21 mode21' + (st.noDealer ? ' on' : ''), t(st.noDealer ? 't21.modePvp' : 't21.modeDealer'));
+      const b = el('button', 'b21 mode21' + (st.noDealer ? ' on' : ''));
+      b.append(document.createTextNode(t(st.noDealer ? 't21.modePvp' : 't21.modeDealer') + ' '), el('kbd', '', 'B'));
       const can = humanCount(st) >= 2;
       b.disabled = !can;
       b.title = can ? t('t21.modeHint') : t('t21.modeNeed');

@@ -44,17 +44,37 @@ export class TeaUi {
   }
   dispose(): void { this.root.remove(); }
   cancel(): boolean { if (this.pending === -1) return false; this.pending = -1; return true; }
+  /** Opponent highlighted while picking (A/D move it, W/E confirm; a click works too). */
+  aim = -1;
+  get picking(): boolean { return this.pending !== -1; }
+  private foesOf(st: Tea, mine: number): number[] { return st.seats.map((s, k) => (k !== mine && !s.out ? k : -1)).filter((k) => k >= 0); }
+  aimMove(dir: number, st: Tea, mine: number): void {
+    const f = this.foesOf(st, mine);
+    if (!f.length) return;
+    const k = f.indexOf(this.aim);
+    this.aim = f[(k < 0 ? 0 : k + dir + f.length) % f.length];
+    this.render(st, mine);
+  }
+  aimFire(st: Tea, mine: number): void {
+    if (this.pending === -1) return;
+    const f = this.foesOf(st, mine);
+    const to = f.includes(this.aim) ? this.aim : f[0];
+    const k = this.pending;
+    this.pending = -1;
+    if (to === undefined) return;
+    if (k === -2) this.h.serve(to); else this.h.item(k, to);
+  }
 
   serve(st: Tea, mine: number): void {
     const foes = st.seats.map((s, i) => (i !== mine && !s.out ? i : -1)).filter((i) => i >= 0);
     if (foes.length === 1) this.h.serve(foes[0]);
-    else { this.pending = -2; this.render(st, mine); }
+    else { this.pending = -2; this.aim = this.foesOf(st, mine)[0] ?? -1; this.render(st, mine); }
   }
   useItem(i: number, st: Tea, mine: number): void {
     const id = st.seats[mine]?.items[i];
     if (!id) return;
     const foes = st.seats.filter((s, k) => k !== mine && !s.out).length;
-    if (TARGETED_ITEMS.includes(id) && foes > 1) { this.pending = i; this.render(st, mine); return; }
+    if (TARGETED_ITEMS.includes(id) && foes > 1) { this.pending = i; this.aim = this.foesOf(st, mine)[0] ?? -1; this.render(st, mine); return; }
     this.h.item(i);
   }
 
@@ -73,6 +93,7 @@ export class TeaUi {
       if (st.phase === 'over' && st.winners.includes(i)) p.classList.add('won');
       if (this.pending !== -1 && !s.out) {
         p.classList.add('pick');
+        if (i === this.aim) p.classList.add('aim');
         p.addEventListener('click', () => {
           const k = this.pending;
           this.pending = -1;

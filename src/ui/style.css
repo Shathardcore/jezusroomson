@@ -270,6 +270,7 @@ body.touch .minimap small { display: none; }
 .seat21.out { opacity: .38; }
 .seat21.won { border-color: var(--accent); box-shadow: 0 0 22px rgba(91,227,168,.35); }
 .seat21.lost { border-color: #ff5a7a; }
+.seat21.pick.aim { border-color: #ffd24a; box-shadow: 0 0 0 2px #ffd24a, 0 0 18px rgba(255,210,74,.5); animation: none; }
 .seat21.pick { cursor: pointer; border-color: #ff9ab8; animation: pick21 .9s ease-in-out infinite alternate; }
 @keyframes pick21 { to { box-shadow: 0 0 26px rgba(255,154,184,.55); } }
 .t21-mid { position: absolute; left: 22px; top: 50%; transform: translateY(-50%); display: grid; justify-items: start; gap: 10px; max-width: 260px; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
