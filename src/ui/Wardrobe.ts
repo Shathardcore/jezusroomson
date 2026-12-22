@@ -1,6 +1,6 @@
 /**
- * Character screen: live 3D preview (own small renderer) + tabs for body, clothes and ready-made sets.
- * Edits a copy of the look/fit; `apply` is called on Done with the wire strings.
+ * Character screen: live 3D preview (own small renderer) + tabs for body, clothes, ready-made sets and the pet.
+ * Edits a copy of the look/fit/pet; `apply` is called on Done with the wire strings, the pet goes to `pet`.
  */
 import * as THREE from 'three';
 import { Audio } from '@/engine/Audio';
@@ -10,8 +10,12 @@ import { HAIRSTYLES, defaultHair } from '@/game/hair';
 import {
   ACCS, BOTTOMS, HATS, OUTFITS, SHOES, TOPS, fitFromOutfit, fitFromStr, fitToStr, pieceSource, pieceUnlocked, type Fit,
 } from '@/game/outfits';
+import type { PetId } from '@/game/economy';
+import { PETS, PET_COLORS, animatePet, buildPet, petColor, type PetMesh, type PetStyle } from '@/game/pet';
+import type { WorldContext } from '@/game/types';
 import { t, type Key } from '@/i18n';
 import { Wallet } from '@/game/wallet';
+import { petNameInput } from './petName';
 
 type El = HTMLElement;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {}, ...kids: (El | string)[]): HTMLElementTagNameMap[K] {
@@ -33,6 +37,7 @@ const flagOf = (f: string): boolean => !!Save.get<Record<string, boolean>>('flag
 export interface WardrobeOpts {
   look: string;
   fit: string;
+  pet: WorldContext['pet'];
   apply(look: string, fit: string): void;
   back(): void;
 }
@@ -65,6 +70,24 @@ export function wardrobePanel(o: WardrobeOpts): HTMLElement {
   const av = new Avatar(fit, undefined, look);
   av.root.rotation.y = Math.PI + 0.35;
   scene.add(av.root);
+  // the pet tab shows the pet alone, close up
+  let petKind = o.pet.get() as PetId | '';
+  const petEdits: Partial<Record<PetId, PetStyle>> = {};
+  const petStyle = (k: PetId): PetStyle => petEdits[k] ?? o.pet.style(k);
+  let petMesh: PetMesh | null = null, petT = 0, petTab = false;
+  const dropPet = (): void => {
+    if (!petMesh) return;
+    scene.remove(petMesh.root);
+    petMesh.root.traverse((q) => (q as THREE.Mesh).geometry?.dispose());
+    petMesh = null;
+  };
+  const showPet = (): void => {
+    dropPet();
+    av.root.visible = !petTab;
+    cam.position.set(0, petTab ? 0.75 : 1.05, petTab ? 2 : 3.6);
+    cam.lookAt(0, petTab ? 0.3 : 0.88, 0);
+    if (petTab && petKind) { petMesh = buildPet(petKind, petStyle(petKind).c); scene.add(petMesh.root); }
+  };
   let yaw = Math.PI + 0.35, drag: number | null = null, last = performance.now();
   canvas.addEventListener('pointerdown', (e) => { drag = e.clientX; canvas.setPointerCapture(e.pointerId); });
   canvas.addEventListener('pointermove', (e) => { if (drag !== null) { yaw += (e.clientX - drag) * 0.012; drag = e.clientX; } });
@@ -72,6 +95,7 @@ export function wardrobePanel(o: WardrobeOpts): HTMLElement {
   const loop = (): void => {
     if (!canvas.isConnected && performance.now() - last > 500) { // panel closed: free the GL context
       av.dispose();
+      dropPet();
       renderer.dispose();
       renderer.forceContextLoss();
       return;
@@ -81,6 +105,11 @@ export function wardrobePanel(o: WardrobeOpts): HTMLElement {
     if (drag === null) yaw += dt * 0.15;
     av.root.rotation.y = yaw;
     av.update(dt);
+    if (petMesh) {
+      petT += dt;
+      petMesh.root.rotation.y = yaw;
+      animatePet(petMesh, 1.4 + Math.sin(petT * 0.6) * 1.4, petT, petT * 8, 0, 0);
+    }
     renderer.render(scene, cam);
     requestAnimationFrame(loop);
   };
@@ -153,19 +182,55 @@ export function wardrobePanel(o: WardrobeOpts): HTMLElement {
     return b;
   }));
 
+  const tabPet = (): HTMLElement => {
+    const box = h('div', { class: 'wd-tab' });
+    const draw = (): void => {
+      showPet();
+      const kinds = h('div', { class: 'wd-chips' }, ...(['', ...PETS] as const).map((k) => {
+        const ok = !k || Wallet.owns('pet.' + k);
+        const b = h('button', { class: 'chip', textContent: (ok ? '' : '🔒 ') + (k ? t(('st.pet.' + k) as Key) : t('wd.noPet')), disabled: !ok });
+        b.setAttribute('aria-pressed', String(petKind === k));
+        if (!ok) b.title = t('wd.petShop');
+        b.onclick = () => { Audio.sfx('ui'); petKind = k; draw(); };
+        return b;
+      }));
+      box.replaceChildren(row('wd.pet', kinds));
+      if (petKind) {
+        const p = petKind;
+        const sw = h('div', { class: 'wd-sw' }, ...PET_COLORS.map((_, i) => {
+          const b = h('button', { class: 'sw', title: i ? '' : t('st.petNatural') });
+          b.style.background = hex(petColor(p, i));
+          b.setAttribute('aria-pressed', String(petStyle(p).c === i));
+          b.onclick = () => { Audio.sfx('ui'); petEdits[p] = { ...petStyle(p), c: i }; draw(); };
+          return b;
+        }));
+        box.append(row('st.petName', petNameInput(petStyle(p).n, (n) => (petEdits[p] = { ...petStyle(p), n }))), row('st.petColor', sw));
+      }
+      if (PETS.some((k) => !Wallet.owns('pet.' + k))) box.append(h('p', { class: 'hint' }, t('wd.petShop')));
+    };
+    draw();
+    return box;
+  };
+  const applyPet = (): void => {
+    for (const k of PETS) { const s = petEdits[k]; if (s) o.pet.restyle(k, s); }
+    if (petKind !== o.pet.get()) o.pet.set(petKind);
+  };
+
   const body = h('div', { class: 'wd-body' });
   const tabs = h('div', { class: 'seg tabs' });
-  const pick = (id: 'body' | 'clothes' | 'sets'): void => {
-    body.replaceChildren(id === 'body' ? tabBody() : id === 'clothes' ? tabClothes() : tabSets());
+  const pick = (id: 'body' | 'clothes' | 'sets' | 'pet'): void => {
+    petTab = id === 'pet';
+    showPet();
+    body.replaceChildren(id === 'body' ? tabBody() : id === 'clothes' ? tabClothes() : id === 'sets' ? tabSets() : tabPet());
     tabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
   };
-  for (const [id, label] of [['body', 'wd.body'], ['clothes', 'wd.clothes'], ['sets', 'wd.sets']] as const) {
+  for (const [id, label] of [['body', 'wd.body'], ['clothes', 'wd.clothes'], ['sets', 'wd.sets'], ['pet', 'wd.pet']] as const) {
     const b = h('button', { textContent: t(label), onclick: () => { Audio.sfx('ui'); pick(id); } });
     b.dataset.id = id;
     tabs.append(b);
   }
   pick('body');
-  const done = h('button', { class: 'btn primary small', textContent: t('wd.done'), onclick: () => { Audio.sfx('ui'); o.apply(lookToStr(look), fitToStr(fit)); o.back(); } });
+  const done = h('button', { class: 'btn primary small', textContent: t('wd.done'), onclick: () => { Audio.sfx('ui'); o.apply(lookToStr(look), fitToStr(fit)); applyPet(); o.back(); } });
   const cancel = h('button', { class: 'btn ghost small', textContent: t('wd.cancel'), onclick: () => { Audio.sfx('ui'); o.back(); } });
   return h('div', { class: 'panel wd' },
     h('h2', {}, t('menu.character')),
