@@ -225,3 +225,18 @@ export function holdInput(ctx: import('@/game/types').WorldContext, on: (a: 'use
     release() { removeEventListener('keydown', onKey); ctx.input.blocked = false; ctx.input.lock(); },
   };
 }
+
+/** Slider option (host drags, the rest see the value). Sends on release. */
+export function slider(label: string, min: number, max: number, step: number, cur: number, fmt: (v: number) => string, on: ((v: number) => void) | null): HTMLElement {
+  const r = el('div', 'pg-opt');
+  const inp = el('input');
+  inp.type = 'range'; inp.min = String(min); inp.max = String(max); inp.step = String(step); inp.value = String(cur);
+  inp.className = 'pg-range';
+  inp.disabled = !on;
+  const out = el('b', 'pg-rv', fmt(cur));
+  inp.addEventListener('input', () => (out.textContent = fmt(Number(inp.value))));
+  inp.addEventListener('change', () => on?.(Number(inp.value)));
+  inp.addEventListener('keydown', (e) => e.stopPropagation());
+  r.append(el('span', 'lb', label), inp, out);
+  return r;
+}

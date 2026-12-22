@@ -157,8 +157,8 @@ export function makeRules(lang: () => Lang): PRules<Croc, CAct> {
     lobby: (id, name) => lobby(id, name, lang()),
     canStart: (st) => st.seats.length >= 2,
     setup(st, a) {
-      if (a.a === 'laps' && [1, 2, 3].includes(a.v)) { st.laps = a.v; return true; }
-      if (a.a === 'secs' && [60, 80, 100].includes(a.v)) { st.secs = a.v; return true; }
+      if (a.a === 'laps' && Number.isInteger(a.v) && a.v >= 1 && a.v <= 10) { st.laps = a.v; return true; }
+      if (a.a === 'secs' && Number.isInteger(a.v) && a.v >= 15 && a.v <= 120) { st.secs = a.v; return true; }
       if (a.a === 'lang' && ['ru', 'en', 'uk'].includes(a.v)) { st.lang = a.v; return true; }
       if (a.a === 'kick') { if (!st.seats[a.i]?.bot) return false; st.seats.splice(a.i, 1); if (!st.seats.some((s) => s.bot)) st.local = false; return true; }
       if (a.a === 'local' || a.a === 'teams') {

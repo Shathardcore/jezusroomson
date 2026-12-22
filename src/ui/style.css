@@ -865,6 +865,7 @@ body:has(.ng-badge:not([hidden])) #net { top: 52px; }
 .lb-opt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .lb-opt label { min-width: 130px; color: var(--muted); }
 .lb-opt .seg { flex-wrap: wrap; } .lb-opt button:disabled { cursor: default; } .lb-opt button:disabled:not([aria-pressed='true']) { opacity: .45; }
 .lb-opt select.field { width: auto; max-width: 100%; }
+.lb-range { flex: 1; min-width: 140px; max-width: 260px; accent-color: var(--accent); } .lb-rv { min-width: 52px; font-variant-numeric: tabular-nums; }
 .lb-act { justify-content: flex-start; flex-wrap: wrap; }
 .panel.lb .btn { min-width: 0; } .panel.lb .btn.on { border-color: var(--accent); color: var(--accent); }
 .panel.lb p { margin: 0; }
