@@ -7,7 +7,7 @@ import { t } from '@/i18n';
 import type { Minigame, WorldContext } from '@/game/types';
 import type { TeaTable } from './table';
 import { TeaUi } from './ui';
-import { CHAIRS } from '../twentyone';
+import { CHAIRS, standUp } from '../twentyone';
 
 export { TeaTable } from './table';
 
@@ -55,8 +55,8 @@ export function teaParty(ctx: WorldContext, table: TeaTable, onWin: () => void, 
     id: 'tea',
     fov: 52,
     wantsDirs: true,
+    freeMouse: true,
     start() {
-      ctx.input.unlock();
       ui = new TeaUi({
         self: () => table.send({ a: 'self' }),
         serve: (to) => table.send({ a: 'serve', to }),
@@ -76,6 +76,12 @@ export function teaParty(ctx: WorldContext, table: TeaTable, onWin: () => void, 
       const st = table.state, me = table.mySeat();
       if (!st || me < 0) return a !== 'quit';
       const n = st.seats[me].items.length;
+      // picking whom to serve / hit: A/D choose, W/E/Space confirm, Q cancels
+      if (ui?.picking) {
+        if (a === 'left' || a === 'right') { ui.aimMove(a === 'left' ? -1 : 1, st, me); return true; }
+        if (a === 'up' || a === 'use' || a === 'jump') { ui.aimFire(st, me); render(); return true; }
+        if (a === 'quit' || a === 'down') { ui.cancel(); render(); return true; }
+      }
       if (a === 'use') { table.send({ a: 'self' }); return true; }
       if (a === 'jump') { ui?.serve(st, me); return true; }
       if (a === 'left' || a === 'right') { if (ui && n) { ui.sel = (ui.sel + (a === 'left' ? n - 1 : 1)) % n; render(); } return true; }
@@ -89,6 +95,7 @@ export function teaParty(ctx: WorldContext, table: TeaTable, onWin: () => void, 
     stop() {
       const st = table.state;
       if (st && table.mySeat() >= 0 && st.phase !== 'over') table.leave();
+      if (seated > 0) standUp(ctx);
       removeEventListener('keydown', onKey, true);
       off?.();
       ui?.dispose();

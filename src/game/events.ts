@@ -35,7 +35,7 @@ export interface EvSpec {
 }
 export interface EvStart { id: string; kind: string; host: string; players: string[]; in: number; title: string; data?: unknown }
 
-interface Inv { id: string; k: string; title: string; world: string; spot: World['spawn']; to: string[]; use?: 1; in?: 1; data?: unknown }
+interface Inv { id: string; k: string; title: string; world: string; spot: World['spawn']; to: string[]; use?: 1; in?: 1; come?: 1; data?: unknown }
 export type St = 'inv' | 'way' | 'rdy' | 'no';
 /** Non-modal invite list (an activity draws it itself, e.g. inside its own screen). */
 export interface Lobby {
@@ -62,8 +62,10 @@ export interface EventsApi {
    * whoever accepts is brought to where I stand, facing the same way, and presses «use» on the same machine.
    */
   open(title: string): void;
+  /** Plain «come here» invite to everyone online (no shared start): accepters are brought to `spot` in `world`. */
+  call(title: string, world: string, spot: World['spawn']): number;
   on(kind: string, fn: (e: EvStart) => void): () => void;
-  arrive(kind: string, fn: (index: number) => void): () => void;
+  arrive(kind: string, fn: (index: number, data?: unknown) => void): () => void;
   /** the event I am in right now (intro or running), cleared by `done()` */
   readonly current: EvStart | null;
   done(): void;
@@ -72,7 +74,7 @@ export interface EventsApi {
 export class Events implements EventsApi {
   current: EvStart | null = null;
   private starts = new Map<string, Set<(e: EvStart) => void>>();
-  private arrivals = new Map<string, Set<(i: number) => void>>();
+  private arrivals = new Map<string, Set<(i: number, data?: unknown) => void>>();
   /** guest: event I accepted and am heading to / waiting in */
   private joined: (Inv & { host: string }) | null = null;
   /** a start that came while the activity was not registered yet (world still loading) */
@@ -109,7 +111,7 @@ export class Events implements EventsApi {
     }
     return () => s!.delete(fn);
   }
-  arrive(kind: string, fn: (index: number) => void): () => void {
+  arrive(kind: string, fn: (index: number, data?: unknown) => void): () => void {
     let s = this.arrivals.get(kind);
     if (!s) this.arrivals.set(kind, (s = new Set()));
     s.add(fn);
@@ -212,8 +214,16 @@ export class Events implements EventsApi {
     net.event('ev.inv', { id: net.myId + '.' + Date.now().toString(36), k: 'open', title, world: w, spot, to, use: 1 } satisfies Inv);
   }
 
+  call(title: string, world: string, spot: World['spawn']): number {
+    const net = this.net;
+    if (!net.online) return 0;
+    const to = net.roster.filter((p) => p.id !== net.myId && !net.playersIn(world).includes(p.id)).map((p) => p.id);
+    if (to.length) net.event('ev.inv', { id: net.myId + '.' + Date.now().toString(36), k: 'call', title, world, spot, to, come: 1 } satisfies Inv);
+    return to.length;
+  }
+
   private whereOf(id: string): string {
-    for (const w of ['room', 'city', 'arena', 'nether', 'attic', 'pool', 'island', 'table', 'flight', 'backrooms', 'epilogue', 'pad'])
+    for (const w of ['room', 'city', 'arena', 'nether', 'attic', 'pool', 'island', 'table', 'flight', 'backrooms', 'epilogue', 'pad', 'drawn', 'workshop'])
       if (this.net.playersIn(w).includes(id)) return t(`ev.w.${w}` as never);
     return '';
   }
@@ -250,7 +260,8 @@ export class Events implements EventsApi {
       setTimeout(() => this.useHere(), 700);
       return;
     }
-    for (const fn of this.arrivals.get(d.k) ?? []) fn(i);
+    if (d.come) { this.joined = null; return; } // just come over, nothing starts
+    for (const fn of this.arrivals.get(d.k) ?? []) fn(i, d.data);
     this.net.event('ev.rdy', { id: d.id });
     if (d.in) { this.joined = null; return; }
     this.hud.toast(t('ev.waiting', { name: this.net.nameOf(from) }));

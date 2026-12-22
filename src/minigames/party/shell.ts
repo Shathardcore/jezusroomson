@@ -56,6 +56,18 @@ export class Shell {
     this.root.addEventListener('mousedown', (e) => e.stopPropagation());
   }
   status(s: string): void { this.sub.textContent = s; }
+  private endBar: HTMLElement | null = null;
+  /** Match over: a bar with «another match» (back to a fresh lobby) and «leave»; hidden otherwise. */
+  ended(on: boolean, again: () => void, leave: () => void): void {
+    if (!on) { this.endBar?.remove(); this.endBar = null; return; }
+    if (this.endBar) return;
+    const b = el('div', 'pg-end');
+    b.append(btn(t('pg.again'), again, 'b21 pri', 'E'), btn(t('t21.leave'), leave, 'b21', 'Q'));
+    this.endBar = b;
+    setTimeout(() => { if (this.endBar === b) this.root.append(b); }, 1800); // let the result banner play first
+  }
+  /** «E» on the result screen. */
+  get isEnded(): boolean { return !!this.endBar; }
   dispose(): void { this.root.remove(); }
 
   /** Common lobby screen. */

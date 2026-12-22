@@ -201,13 +201,13 @@ export class Player {
   }
   /** Push myself out of other players (soft, both sides do it). */
   private separate(): void {
-    if (!this.bodies || this.mount) return;
+    if (!this.bodies || this.mount || this.frozen) return; // frozen = hug, cutscene: stay where placed
     const col = this.world!.collision;
     for (const o of this.bodies()) {
       const dx = this.pos.x - o.x, dz = this.pos.z - o.z, dy = this.pos.y - o.y;
       if (Math.abs(dy) > 1.4) continue;
       const d = Math.hypot(dx, dz);
-      const R = 0.55;
+      const R = 0.72; // two big cartoon heads touch at ~0.7 m
       if (d >= R) continue;
       const ux = d > 1e-3 ? dx / d : Math.sin(this.yaw), uz = d > 1e-3 ? dz / d : Math.cos(this.yaw);
       const push = (R - d) * 0.6;

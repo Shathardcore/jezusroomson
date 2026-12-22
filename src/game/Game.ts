@@ -39,6 +39,9 @@ export class Game {
   private myPet = Save.get('pet', '');
   world: World | null = null;
   private minigame: Minigame | null = null;
+  private noLockBefore = false;
+  /** A mouse-driven minigame runs: keep the cursor free. */
+  get freeMouse(): boolean { return !!this.minigame?.freeMouse; }
   private focus: Interactable | null = null;
   private switching = false;
   overlay = false; // chat / wheel open
@@ -187,6 +190,7 @@ export class Game {
     this.input.dirActions = !!g.wantsDirs;
     this.hud.dpad(!!g.wantsDirs && this.input.touch);
     if (g.fov) this.player.fovTarget = g.fov;
+    if (g.freeMouse) { this.noLockBefore = this.input.noLock; this.input.noLock = true; this.input.unlock(); }
     g.start();
   }
   stopMinigame(): void {
@@ -194,6 +198,8 @@ export class Game {
     const g = this.minigame;
     this.minigame = null;
     g.stop();
+    // back to walking: grab the mouse again (Q / the leave button are user gestures, so this is allowed)
+    if (g.freeMouse) { this.input.noLock = this.noLockBefore; if (this.running && !this.input.touch) this.input.lock(); }
     this.player.frozen = false;
     this.input.dirActions = false;
     this.hud.dpad(false);
