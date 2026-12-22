@@ -46,6 +46,8 @@ export interface ShopItemView {
   unuseLabel?: string;
   /** 3D preview (rebuilt on pick) */
   model?: () => THREE.Object3D;
+  /** rebuild the preview when this changes for the same item (colour) */
+  modelKey?: string;
   /** preview camera: look at this fraction of the model height and zoom in (hats: the head) */
   focus?: { y: number; zoom: number };
   /** colour chip instead of an emoji */
@@ -200,7 +202,7 @@ export function shopPanel(o: ShopOpts): El {
       b.onclick = () => { Audio.sfx('ui'); pickId = q.id; msg.textContent = ''; draw(); };
       return b;
     }));
-    const key = tab.id + ':' + pickId;
+    const key = `${tab.id}:${pickId}:${it?.modelKey ?? ''}`;
     if (key !== shownModel) { shownModel = key; setModel(it?.model?.() ?? null, it?.focus); }
     drawInfo(it);
     setRich(hint, tab.hint ?? '');

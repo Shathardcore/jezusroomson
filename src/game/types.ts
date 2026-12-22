@@ -15,6 +15,8 @@ import type { Avatar } from './Avatar';
 import type { ItemId } from './items';
 import type { MusicMood } from '@/engine/Music';
 import type { EventsApi } from './events';
+import type { PetId } from './economy';
+import type { PetStyle } from './pet';
 
 export interface Interactable {
   id: string;
@@ -98,7 +100,7 @@ export interface NetApi {
   setOutfit(o: string): void;
   /** Broadcast my body look ("style:body%"). */
   setLook(l: string): void;
-  /** Broadcast my pet ('' = none). */
+  /** Broadcast my pet string (petToStr, '' = none). */
   setPet(p: string): void;
   /** Account id a player declared ('' = guest): wagers pay winners by it. */
   uidOf(id: string): string;
@@ -144,8 +146,9 @@ export interface WorldContext {
   flag(name: string, value?: boolean): boolean;
   /** Open the character screen (pauses offline). */
   openWardrobe(): void;
-  /** My pet ('' = none): shown to everyone and following me in every world. */
-  pet: { get(): string; set(kind: string): void; cheer(): void };
+  /** My pet kind ('' = none): shown to everyone and following me in every world.
+   *  `style`/`restyle`: colour and nickname, remembered per kind; others see the change right away. */
+  pet: { get(): string; set(kind: string): void; cheer(): void; style(kind: PetId): PetStyle; restyle(kind: PetId, s: Partial<PetStyle>): void };
   /** Tokens (◈) and shop ownership. Server-side for signed-in players, local for guests. */
   wallet: WalletApi;
   /** Multiplayer events: invite players, teleport them to the start, start together after a shared intro. */
