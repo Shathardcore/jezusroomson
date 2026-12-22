@@ -14,6 +14,7 @@ import type { Interactable, World, WorldFactory } from '@/game/types';
 import { t } from '@/i18n';
 import { Destruct } from './destruct';
 import { CityFx } from './fx';
+import { Pedestrians } from './people';
 import { carHit, cityGround, cityHit, cityHitY, CELL, groundH, inLake } from './gen';
 import { KitLayer } from './kit';
 import { PLAY, Levels, type AnyLevel } from '../workshop/levels';
@@ -63,6 +64,15 @@ const factory: WorldFactory = (ctx) => {
   Vehicle.ground = (x, z, y) => cityGround(x, z, y, 0, 0.7);
   let shakeK = 0;
   let wading = false;
+  // is a point in my view (cars and people never pop in or out there)
+  const seenM = new THREE.Matrix4(), seenF = new THREE.Frustum(), seenS = new THREE.Sphere(new THREE.Vector3(), 3.5);
+  const seen = (x: number, z: number): boolean => {
+    const cam = engine.camera;
+    seenM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    seenF.setFromProjectionMatrix(seenM);
+    seenS.center.set(x, groundH(x, z) + 1.2, z);
+    return seenF.intersectsSphere(seenS);
+  };
   const fleet = new Fleet(C.root, fx, {
     sfx: (n) => ctx.sfx(n),
     bumpRemote: (id, ix, iz) => net.event('city.bump', { to: id, ix: Math.round(ix * 10) / 10, iz: Math.round(iz * 10) / 10 }),
@@ -72,6 +82,7 @@ const factory: WorldFactory = (ctx) => {
       if (d < 25) shakeK = Math.max(shakeK, (25 - d) / 25);
     },
     shake: (k) => { shakeK = Math.max(shakeK, k); },
+    seen,
     netHit: (c, ix, iz, a, f) => netCars.hit(c, ix, iz, a, f),
     netDamage: (c, a, f) => netCars.damage(c, a, f),
     honk: (x, z) => {
@@ -82,12 +93,16 @@ const factory: WorldFactory = (ctx) => {
       setTimeout(() => { if (!horning) Audio.horn(false); }, 260 + Math.random() * 300);
     },
   });
+  // people on the sidewalks (local decoration, every client has its own)
+  const people = new Pedestrians(seen, () => {});
+  C.root.add(people.root);
+  const pedCars: { x: number; z: number; vx: number; vz: number; speed: number }[] = [];
   const netCars = new NetCars(ctx, fleet, { thrown: (c) => throwDriver(c) });
   const destruct = new Destruct(ctx, C.root, fx, C);
   // the old red car waits at the arrival plaza
   const red = fleet.add('sedan', 0xb03030, 3, 1.1, -Math.PI / 2, 'parked');
   red.keep = true;
-  (globalThis as { jrCity?: unknown }).jrCity = { fleet, C, carHit, cityGround }; // debug handle (tester screenshots)
+  (globalThis as { jrCity?: unknown }).jrCity = { fleet, C, carHit, cityGround, get people() { return people; } }; // debug handle (tester screenshots)
   // one shared headlight pair follows whatever I drive (light count stays constant: no shader recompiles)
   const headL = new THREE.SpotLight(0xfff2d0, 0, 45, 0.5, 0.5, 1.6);
   headL.position.set(0, 0.8, -2.1);
@@ -880,8 +895,13 @@ const factory: WorldFactory = (ctx) => {
       centers.push({ x: r.root.position.x, z: r.root.position.z });
       if (!r.mount && r.root.position.y - groundH(r.root.position.x, r.root.position.z) < 2.5) obstacles.push({ x: r.root.position.x, z: r.root.position.z });
     }
+    for (const q of people.crossing()) obstacles.push(q);
     netCars.update(dt);
     fleet.update(dt, px, pz, obstacles, proxies, centers);
+    pedCars.length = 0;
+    for (const c of fleet.cars) if (!c.v.wrecked || Math.abs(c.v.speed) > 1) pedCars.push({ x: c.v.x, z: c.v.z, vx: c.v.vx, vz: c.v.vz, speed: c.v.speed });
+    for (const q of proxies) pedCars.push({ x: q.x, z: q.z, vx: q.vx, vz: q.vz, speed: Math.hypot(q.vx, q.vz) });
+    people.update(dt, px, pz, pedCars);
     for (const c of fleet.cars) if (c !== drive && c.v.stun > 0) destruct.scan(c.v, false);
     (C.portalPlane.material as THREE.MeshBasicMaterial).opacity = 0.4 + Math.sin(time * 3) * 0.12;
     findVehicle();
@@ -1011,6 +1031,7 @@ const factory: WorldFactory = (ctx) => {
       minimap.dispose();
       leafVeil.dispose();
       fleet.dispose();
+      people.dispose();
       kit.dispose();
       Vehicle.ground = null;
       for (const rc of remoteCars.values()) rc.mesh.root.parent?.remove(rc.mesh.root);

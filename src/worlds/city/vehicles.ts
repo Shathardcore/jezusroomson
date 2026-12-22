@@ -621,9 +621,18 @@ export class Vehicle {
       this.air = true;
       if (this.vy > 1) this.vy *= 1.2;
     } else {
-      const nv = (g - this.y) / Math.max(dt, 1e-3);
-      this.vy = THREE.MathUtils.clamp(nv, -12, 16);
-      this.y = g;
+      // over a crest the street drops away faster than gravity can pull the car down: it leaves the ground
+      // (no magnet: a fast car takes off from the top of a hill, a slow one rolls over it)
+      const fall = this.y + this.vy * dt - 8.5 * dt * dt;
+      if (dt > 0 && g < fall - 0.015 && Math.abs(this.speed) > 8) {
+        this.air = true;
+        this.vy -= 17 * dt;
+        this.y = fall;
+      } else {
+        const nv = (g - this.y) / Math.max(dt, 1e-3);
+        this.vy += (THREE.MathUtils.clamp(nv, -12, 16) - this.vy) * Math.min(1, dt * 30);
+        this.y = g;
+      }
     }
     // body pitch from the ground under the front and rear axles (in the air: nose follows the flight)
     const want = this.air

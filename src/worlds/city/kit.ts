@@ -344,7 +344,7 @@ export function pieceMesh(p: Piece, trig?: Trig[]): THREE.Group {
     case 'quarter': {
       mesh(g, quarterGeo(6, 3.2, 2.1), M.conc, 0, 0, 0);
       bx(g, M.rail, 0, 2.15, 1.62, 6, 0.08, 0.08);
-      bx(g, M.concD, 0, 1.15, 1.75, 6, 2.3, 0.3);
+      bx(g, M.concD, 0, 1.15, 1.75, 6.04, 2.3, 0.3); // a hair wider than the curve: no shared side faces (they flickered)
       bx(g, NEON.pink, 0, 0.04, -1.62, 6, 0.04, 0.06, 0, false);
       break;
     }
@@ -423,12 +423,9 @@ export function zonePieces(cx: number, cz: number): Piece[] {
       at('ramp', ...P(1), ry);
       // the billboard the ramp aims at: low cars pass under it, a slow jump bounces off, a fast one smashes it
       at('billboard', ...P(9), ry, ADS[Math.floor(hz(cx, cz, 5) * ADS.length)]);
-      // kicker, rocks and tyres off to the sides, clear of the run-up lane
-      const off = (a: number) => Math.abs(Math.cos(a) * az - Math.sin(a) * ax) > 0.75;
-      let r = hz(cx, cz, 3) * Math.PI * 2;
-      if (!off(r)) r += Math.PI / 2;
-      at('kicker', 15 + Math.cos(r) * 6, 15 + Math.sin(r) * 6, r);
-      for (let k = 0, a = r + 2; k < 3; a += 0.7) { if (!off(a)) continue; at(k ? 'rock' : 'tires', 15 + Math.cos(a) * 7.5, 15 + Math.sin(a) * 7.5, a); k++; }
+      // rocks and tyres only in the yard's corners: the run-up, the jump and the landing stay clear
+      const corners: [number, number][] = [[8.6, 8.6], [21.4, 8.6], [8.6, 21.4], [21.4, 21.4]];
+      corners.forEach(([x, zz], k) => { if (hz(cx, cz, 10 + k) < 0.6) at(k % 2 ? 'rock' : 'tires', x, zz, hz(cx, cz, 20 + k) * 6); });
     }
   } else if (z === 'skate') {
     at('quarter', 15, 8.2, Math.PI); at('quarter', 15, 21.8, 0);
@@ -450,6 +447,7 @@ const liftedParts = (p: Piece): KPart[] => {
 setZoneParts((cx, cz) => zonePieces(cx, cz).flatMap(liftedParts));
 
 // ---------------- zone ground meshes ----------------
+const SKIRT = new Set<PieceType>(['quarter', 'ledge', 'gwall', 'kicker', 'barrier']);
 const dirtGeo = new Map<string, THREE.BufferGeometry>();
 function dirtGround(v: number, ax = 0, az = 0): THREE.BufferGeometry {
   const key = `${v}:${ax},${az}`;
@@ -595,6 +593,25 @@ export class KitLayer {
     const n = trig.length;
     const m = pieceMesh(p, trig);
     m.position.y = baseOf(p);
+    // on a bank (a skate wall at the edge of a sloping yard): a concrete foot down to the ground, never hanging in the air
+    if (SKIRT.has(p.t)) {
+      // the piece's own footprint (unrotated), its corners on the ground in the world
+      const px = m.position.x, py = m.position.y, pz = m.position.z, r = m.rotation.y;
+      m.position.set(0, 0, 0); m.rotation.y = 0;
+      const bb = new THREE.Box3().setFromObject(m);
+      m.position.set(px, py, pz); m.rotation.y = r;
+      const c = Math.cos(r), sn = Math.sin(r);
+      let lo = 0;
+      for (const [u, w] of [[bb.min.x, bb.min.z], [bb.max.x, bb.min.z], [bb.min.x, bb.max.z], [bb.max.x, bb.max.z], [(bb.min.x + bb.max.x) / 2, (bb.min.z + bb.max.z) / 2]])
+        lo = Math.min(lo, terrainH(px + u * c + w * sn, pz - u * sn + w * c) - py);
+      if (lo < -0.04) {
+        const foot = new THREE.Mesh(BG, M.concD);
+        foot.scale.set(bb.max.x - bb.min.x - 0.04, -lo + 0.1, bb.max.z - bb.min.z - 0.04);
+        foot.position.set((bb.min.x + bb.max.x) / 2, (lo - 0.1) / 2, (bb.min.z + bb.max.z) / 2);
+        foot.castShadow = true; foot.receiveShadow = true;
+        m.add(foot);
+      }
+    }
     for (let i = n; i < trig.length; i++) { trig[i].y1 += m.position.y; if (trig[i].y0 !== undefined) trig[i].y0! += m.position.y; }
     return m;
   }
