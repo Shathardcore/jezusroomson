@@ -848,7 +848,7 @@ body:has(.ng-badge:not([hidden])) #net { top: 52px; }
 .ev-row small { color: var(--muted); }
 .ev-st { font-size: 13px; color: var(--muted); }
 .ev-st.rdy { color: #7aff9a; } .ev-st.way { color: #ffd25a; } .ev-st.no { color: #ff7a8a; }
-.panel.lb { width: min(760px, 100%); max-height: calc(100vh - 40px); overflow: auto; }
+.panel.lb { grid-auto-rows: max-content; width: min(760px, 100%); max-height: calc(100vh - 40px); overflow: auto; }
 .lb-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .lb-head h2 { flex: 1; margin: 0; }
 .lb-head .pico { font-size: 28px; }

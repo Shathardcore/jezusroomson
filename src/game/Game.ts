@@ -208,6 +208,8 @@ export class Game {
     if (g.freeMouse) { this.noLockBefore = this.input.noLock; this.input.noLock = true; this.input.unlock(); }
     g.start();
   }
+  /** when the last mini-game ended (it may let go of a mouse it had grabbed: that is not a pause) */
+  endedAt = -1e9;
   get playing(): boolean { return !!this.minigame; }
   stopMinigame(): void {
     if (!this.minigame) return;
@@ -221,6 +223,7 @@ export class Game {
     if (!this.minigame) return;
     const g = this.minigame;
     this.minigame = null;
+    this.endedAt = performance.now();
     g.stop();
     // back to walking: grab the mouse again (Q / the leave button are user gestures, so this is allowed)
     if (g.freeMouse) { this.input.noLock = this.noLockBefore; if (this.running && !this.input.touch) this.input.lock(); }

@@ -189,7 +189,7 @@ function boot() {
     // the lock was granted after a panel had already opened: give the mouse back
     if (locked && menu.open) { input.unlock(); return; }
     // losing pointer lock on desktop (Esc) opens the pause menu unless an overlay took it
-    if (!locked && !input.touch && game.running && !input.blocked && !game.overlay && !game.freeMouse) pause();
+    if (!locked && !input.touch && game.running && !input.blocked && !game.overlay && !game.freeMouse && performance.now() - game.endedAt > 800) pause();
   });
   Account.on((u) => { if (net.online) net.setUid(u?.id ?? ''); });
   onLang(() => menu.open && !game.running && menu.main());
