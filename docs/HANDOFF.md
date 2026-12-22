@@ -177,10 +177,16 @@ Blocks in dependency order (⇒ = needs the block before it). The user playtests
     `events.on(kind, fn)` (a start that comes while their world is loading is kept and delivered with the remaining time).
   - Guests: `Hud.offer` card (Y/N), accept → goTo/teleport to `spot` (spread on a 1.4 m circle) → world's `events.arrive(kind, i)` prepares
     them (city races: a sedan beside the line / the plane on the pad) → `ev.rdy`.
-  - `open(title)`: non-blocking invite for versus mini-games that already have a 20 s seed window (mine, korridor, megalodon call it
+  - `open(title)`: non-blocking invite for versus mini-games that already have a 20 s seed window (korridor, megalodon call it
     next to their `*.open` event): accepting brings you to where the host stood and presses «use» on the same machine.
   - City races use it (`Races.start`); the old `race.go` broadcast is no longer sent. `events.done()` when an activity ends.
   - Not wired yet: arena (has its own lobby), 21/tea (seats), snakes (behind the PC snake gate), co-op jobs (B7).
+- **Mine MP** — DONE 2026-12-22 (`minigames/mine/crew.ts`): the 20 s seed window is gone. Everyone inside the mine screen is a crew member
+  (`mine.crew {st, h}` heartbeats, `mine.bye`); one is the host (first in; if they leave, the smallest id takes over). The host sees who is here /
+  invited / on the way / still riding, invites via `events.lobby({inside: true})` (guest is teleported and the nether's `arrive('mine')` opens the
+  mine lobby), and the start button waits for people on the way (max 25 s) or still riding, with «Начать без них» as the way out.
+  Start = `mine.go {id, seed, players, in}` → same tunnel, shared 3-2-1. `mine.st` (1 Hz) feeds the board and the results table, which stays
+  live until everyone finished, died or left. Rematch: the host starts from the results screen and takes everyone along.
 - **B4 Rhythm MP** — DONE 2026-12-21: «Дуэль: позвать игроков» on the song screen (online with others) → `ctx.events.lobby()` inline in the
   rhythm UI (`lobbyRows`), invites everyone → «Старт дуэли» → all players start the same song + mode on the same beat (`begin(delay)`, the
   board shows 3-2-1 before t0). Guests: room registers `events.on('rh')` → opens the game straight into the song. Duel rules: no auto-restart;

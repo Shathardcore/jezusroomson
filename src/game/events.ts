@@ -30,10 +30,12 @@ export interface EvSpec {
   spot: World['spawn'];
   /** intro length before the start, s (default 6; the last 3 are the countdown) */
   intro?: number;
+  /** the activity has its own lobby screen: guests are done once `arrive` has opened it (no ev.go) */
+  inside?: boolean;
 }
 export interface EvStart { id: string; kind: string; host: string; players: string[]; in: number; title: string; data?: unknown }
 
-interface Inv { id: string; k: string; title: string; world: string; spot: World['spawn']; to: string[]; use?: 1; data?: unknown }
+interface Inv { id: string; k: string; title: string; world: string; spot: World['spawn']; to: string[]; use?: 1; in?: 1; data?: unknown }
 export type St = 'inv' | 'way' | 'rdy' | 'no';
 /** Non-modal invite list (an activity draws it itself, e.g. inside its own screen). */
 export interface Lobby {
@@ -45,6 +47,10 @@ export interface Lobby {
   /** sends the start to everyone ready and returns it */
   start(): EvStart;
   cancel(): void;
+  /** stop listening without telling anyone */
+  close(): void;
+  /** drop a stale status (came and left again), so the player can be invited anew */
+  forget(id: string): void;
 }
 
 export interface EventsApi {
@@ -138,7 +144,7 @@ export class Events implements EventsApi {
         const to = ids.filter((i) => st.get(i) !== 'rdy' && st.get(i) !== 'way');
         if (!to.length || closed) return;
         for (const i of to) st.set(i, 'inv');
-        net.event('ev.inv', { id, k: spec.kind, title: spec.title, world: spec.world, spot: spec.spot, to, data: spec.data } satisfies Inv);
+        net.event('ev.inv', { id, k: spec.kind, title: spec.title, world: spec.world, spot: spec.spot, to, data: spec.data, ...(spec.inside ? { in: 1 as const } : {}) } satisfies Inv);
         Audio.sfx('ui');
         onChange();
       },
@@ -150,6 +156,8 @@ export class Events implements EventsApi {
         return e;
       },
       cancel: () => { if (closed) return; end(); net.event('ev.x', { id }); },
+      close: () => { if (!closed) end(); },
+      forget: (pid) => { st.delete(pid); },
     };
   }
 
@@ -244,6 +252,7 @@ export class Events implements EventsApi {
     }
     for (const fn of this.arrivals.get(d.k) ?? []) fn(i);
     this.net.event('ev.rdy', { id: d.id });
+    if (d.in) { this.joined = null; return; }
     this.hud.toast(t('ev.waiting', { name: this.net.nameOf(from) }));
   }
 
