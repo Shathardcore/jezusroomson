@@ -440,9 +440,24 @@ body.touch .minimap small { display: none; }
 .meg-btns button.alt { background: rgba(255,255,255,.08); color: #fff; border: 1px solid rgba(255,255,255,.2); }
 .meg-board { position: absolute; right: 16px; top: 70px; min-width: 190px; padding: 10px 12px; border-radius: 14px; background: rgba(12,4,10,.6); font-size: 14px; display: grid; gap: 3px; }
 .meg-board[hidden] { display: none; }
-.meg-bt { font-weight: 800; color: #ffd24a; }
-.meg-br.me b { color: #5be3a8; }
-.meg-br.dead { opacity: .45; text-decoration: line-through; }
+/* the room's player list would lie over the game's own HUD */
+body:has(> #korr, > #mine, > #meg) #net { display: none; }
+/* shared fights: team list, results, card timer (all three co-op games) */
+.co-m { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; }
+.co-m span { color: #c9c3dc; }
+.co-m i { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: linear-gradient(#ff5a7a, #ff5a7a) 0 / calc(var(--h) * 100%) 100% no-repeat rgba(255,255,255,.14); }
+.co-m.down { opacity: .7; } .co-m.down span { color: #ff7a7a; } .co-m.gone { opacity: .35; }
+.co-res { display: grid; gap: 6px; min-width: min(420px, 86vw); }
+.co-r { display: grid; grid-template-columns: 24px 1fr auto 80px; gap: 12px; align-items: center; padding: 8px 14px; border-radius: 12px; background: rgba(255,255,255,.06); text-align: left; }
+.co-r.me { background: rgba(255,255,255,.14); }
+.co-r i { font-style: normal; color: #c9c3dc; } .co-r span { color: #c9c3dc; font-size: 14px; } .co-r em { font-style: normal; font-weight: 800; text-align: right; color: #ffd24a; }
+.meg-time { width: 260px; height: 4px; border-radius: 2px; background: #ffd24a; transform-origin: 0 50%; animation: meg-time linear forwards; }
+@keyframes meg-time { to { transform: scaleX(0); } }
+
+.co-names { position: absolute; inset: 0; pointer-events: none; overflow: hidden; } .co-names[hidden] { display: none; }
+.co-tag { position: absolute; left: 0; top: 0; display: grid; justify-items: center; gap: 3px; font-weight: 800; font-size: 14px; text-shadow: 0 1px 3px #000; }
+.co-tag i { display: none; width: 90px; height: 7px; border-radius: 4px; background: linear-gradient(#7dff9a, #7dff9a) 0 / calc(var(--h) * 100%) 100% no-repeat rgba(0,0,0,.55); }
+.co-tag.down i { display: block; }
 
 /* ---------- «Которидор» ---------- */
 #korr { position: fixed; inset: 0; z-index: 80; font-family: 'Bricolage Grotesque', system-ui, sans-serif; color: #ffe9c8; user-select: none; touch-action: none; }
@@ -850,6 +865,7 @@ body:has(.ng-badge:not([hidden])) #net { top: 52px; }
 .lb-opt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .lb-opt label { min-width: 130px; color: var(--muted); }
 .lb-opt .seg { flex-wrap: wrap; } .lb-opt button:disabled { cursor: default; } .lb-opt button:disabled:not([aria-pressed='true']) { opacity: .45; }
 .lb-opt select.field { width: auto; max-width: 100%; }
+.lb-range { flex: 1; min-width: 140px; max-width: 260px; accent-color: var(--accent); } .lb-rv { min-width: 52px; font-variant-numeric: tabular-nums; }
 .lb-act { justify-content: flex-start; flex-wrap: wrap; }
 .panel.lb .btn { min-width: 0; } .panel.lb .btn.on { border-color: var(--accent); color: var(--accent); }
 .panel.lb p { margin: 0; }

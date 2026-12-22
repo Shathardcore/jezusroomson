@@ -102,11 +102,15 @@ export interface NetApi {
   setLook(l: string): void;
   /** Broadcast my pet string (petToStr, '' = none). */
   setPet(p: string): void;
+  /** Outfit and body look of a player (for drawing them inside a mini-game). */
+  lookOf(id: string): { outfit: string; look?: string };
   /** Account id a player declared ('' = guest): wagers pay winners by it. */
   uidOf(id: string): string;
 }
 
 export interface Minigame {
+  /** inner state for tests and the dev console */
+  debug?(): unknown;
   id: string;
   /** Camera FOV while playing (zoom in on a screen etc). */
   fov?: number;

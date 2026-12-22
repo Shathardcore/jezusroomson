@@ -165,7 +165,6 @@ export const en: Partial<Dict> = {
   'meg.again': 'Again',
   'meg.win': 'You survived the megalodon!',
   'meg.dead': 'Digested',
-  'meg.race': 'Race',
   'meg.m.start': 'You got swallowed. Survive 5 minutes!',
   'end.resist': 'Fight the megalodon!',
   'ti.mint': 'Mint',

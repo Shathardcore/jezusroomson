@@ -13,7 +13,7 @@ import { Wallet } from './wallet';
 import type { World, WorldContext } from './types';
 
 export type OptVal = string | number;
-export interface GameOpt { id: string; label: Key; vals: [OptVal, () => string][]; def: OptVal; /** hide while false (depends on the other options) */ when?: (o: Record<string, OptVal>) => boolean; /** this value can't be picked now */ off?: (v: OptVal) => boolean }
+export interface GameOpt { id: string; label: Key; vals: [OptVal, () => string][]; def: OptVal; /** a slider instead of buttons (vals unused) */ range?: { min: number; max: number; step: number; fmt(v: number): string }; /** hide while false (depends on the other options) */ when?: (o: Record<string, OptVal>) => boolean; /** this value can't be picked now */ off?: (v: OptVal) => boolean }
 export interface GameDef {
   id: string;
   name: Key;
@@ -38,6 +38,7 @@ export interface GameData { o: Record<string, OptVal>; seed: number; /** players
 export const gameData = (e: EvStart): GameData => (e.data as GameData | undefined) ?? { o: {}, seed: 1 };
 
 const lang: GameOpt = { id: 'lang', label: 'pg.words', vals: [['ru', () => 'RU'], ['en', () => 'EN'], ['uk', () => 'UK']], def: 'ru' };
+const range = (id: string, label: Key, min: number, max: number, step: number, def: number, fmt: (v: number) => string): GameOpt => ({ id, label, vals: [], def, range: { min, max, step, fmt } });
 const num = (id: string, label: Key, vals: number[], def: number, txt: (v: number) => string): GameOpt => ({ id, label, vals: vals.map((v) => [v, () => txt(v)]), def });
 const DRAWN = { x: -11, z: 27, yaw: Math.PI / 2 };
 
@@ -45,15 +46,15 @@ const TRACKS = ['kv', 'big', 'air', 'web'];
 
 export const GAMES: GameDef[] = [
   {
-    id: 'meg', name: 'pr.r.meg', desc: 'lb.d.meg', icon: '🦈', kind: 'vs', world: null, max: 6,
+    id: 'meg', name: 'pr.r.meg', desc: 'lb.d.meg', icon: '🦈', kind: 'coop', world: null, max: 6,
     run: async (ctx, e) => { const m = await import('@/minigames/megalodon'); ctx.startMinigame(m.megalodon(ctx, e)); },
   },
   {
-    id: 'korr', name: 'pr.r.korr', desc: 'lb.d.korr', icon: '🐈', kind: 'vs', world: null, max: 4,
+    id: 'korr', name: 'pr.r.korr', desc: 'lb.d.korr', icon: '🐈', kind: 'coop', world: null, max: 4,
     run: async (ctx, e) => { const m = await import('@/minigames/korridor'); ctx.startMinigame(m.korridor(ctx, undefined, e)); },
   },
   {
-    id: 'mine', name: 'pr.r.mine', desc: 'lb.d.mine', icon: '⛏', kind: 'vs', world: null, max: 4,
+    id: 'mine', name: 'pr.r.mine', desc: 'lb.d.mine', icon: '⛏', kind: 'coop', world: null, max: 4,
     run: async (ctx, e) => { const m = await import('@/minigames/mine'); ctx.startMinigame(m.mine(ctx, undefined, e)); },
   },
   {
@@ -84,7 +85,7 @@ export const GAMES: GameDef[] = [
   },
   {
     id: 'croc', name: 'pg.croc', desc: 'lb.d.croc', icon: '🎨', kind: 'party', world: 'drawn', spot: DRAWN, max: 8, min: 2,
-    opts: [num('laps', 'cr.laps', [1, 2, 3], 2, (v) => t('cr.lapsN', { n: v })), num('secs', 'cr.secs', [60, 80, 100], 80, (v) => t('pg.sec', { n: v })), lang],
+    opts: [range('laps', 'cr.laps', 1, 10, 1, 2, (v) => t('cr.lapsN', { n: v })), range('secs', 'cr.secs', 15, 120, 5, 80, (v) => t('pg.sec', { n: v })), lang],
     run: async (ctx, e) => { const m = await import('@/minigames/party/croc'); ctx.startMinigame(m.drawingGame(ctx, 'drawn', e)); },
   },
   {

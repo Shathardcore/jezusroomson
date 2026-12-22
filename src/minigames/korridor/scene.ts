@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { canvasTex, rng } from '@/engine/build';
+import { COOP_COL } from '@/game/coop';
 import { FAR, HW, LINE, LW, SCR, type Dog, type Sim } from './sim';
 
 const DOGCAP = 250, BOLTCAP = 320, COINCAP = 120, BONECAP = 90, PCAP = 700;
@@ -44,7 +45,7 @@ function inst(geo: THREE.BufferGeometry, m: THREE.Material, n: number, root: THR
  * the tail swings out and up beside its shoulder and holds the weapon, so every shot visibly starts there.
  * side = which shoulder (+1 right, -1 left), so kittens on the left keep their tails outside.
  */
-interface CatRig { root: THREE.Group; tail: THREE.Group; tip: THREE.Object3D; claw: THREE.Object3D; yarn: THREE.Object3D; laser: THREE.Object3D; glow: THREE.Mesh; glowM: THREE.MeshBasicMaterial }
+interface CatRig { root: THREE.Group; tail: THREE.Group; tip: THREE.Object3D; claw: THREE.Object3D; yarn: THREE.Object3D; laser: THREE.Object3D; glow: THREE.Mesh; glowM: THREE.MeshBasicMaterial; fur: THREE.MeshStandardMaterial }
 function mkCat(col: number, s: number, belly: number, side = 1): CatRig {
   const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.7 });
   const wm = new THREE.MeshStandardMaterial({ color: belly, roughness: 0.75 });
@@ -90,7 +91,7 @@ function mkCat(col: number, s: number, belly: number, side = 1): CatRig {
   const glow = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), glowM); glow.position.z = -0.1; tip.add(glow);
   g.scale.setScalar(s);
   const w = new THREE.Group(); w.add(g);
-  return { root: w, tail, tip, claw, yarn, laser, glow, glowM };
+  return { root: w, tail, tip, claw, yarn, laser, glow, glowM, fur: m };
 }
 const WCOL = { claw: 0x7affd0, yarn: 0xff6ab0, laser: 0xff3a4a } as const;
 
@@ -117,6 +118,8 @@ export class KScene {
   private chestM: THREE.Group[] = []; private plankT: THREE.CanvasTexture;
   private boss: THREE.Group | null = null; private bossEye: THREE.MeshBasicMaterial | null = null;
   private purr: THREE.Mesh;
+  /** cats of the other players: the cat, up to 3 kittens, a shield bubble */
+  private squad = new Map<string, { rigs: CatRig[]; weapon: string; bubble: THREE.Mesh; beams: THREE.Mesh[] }>();
   private stage = 0;
   private time = 0;
 
@@ -282,7 +285,7 @@ export class KScene {
     c.scale.set(s.dashT > 0 ? 1.35 : 1, 1, s.dashT > 0 ? 0.8 : 1);
     c.visible = !(s.inv > 0 && s.dashT <= 0 && Math.floor(tt * 20) % 2);
     const nk = s.stats().kittens;
-    this.kits.forEach((k, i) => { k.root.visible = i < nk; if (i < nk) k.root.position.set(s.kittenX(i), Math.abs(Math.sin(tt * 12 + i)) * 0.04, 0.4); });
+    this.kits.forEach((k, i) => { k.root.visible = i < nk && !s.down; if (i < nk) k.root.position.set(s.kittenX(i), Math.abs(Math.sin(tt * 12 + i)) * 0.04, 0.4); });
     // tails sway, recoil and glow on every shot
     [this.cat, ...this.kits].forEach((r, i) => {
       const f = s.fl[i] ?? 0;
@@ -292,8 +295,10 @@ export class KScene {
       r.glow.scale.setScalar(s.weapon === 'laser' ? 0.8 + Math.sin(tt * 40) * 0.1 : 0.6 + f * 9);
       r.yarn.rotation.y += dt * 3;
     });
-    this.purr.visible = s.purrOn;
-    if (s.purrOn) { this.purr.position.x = s.x; this.purr.scale.setScalar(1 + Math.sin(tt * 4) * 0.04); }
+    if (s.down) { c.rotation.set(0, 0, Math.PI / 2); c.position.y = 0.25; c.scale.set(1, 1, 1); c.visible = true; } else c.rotation.z = 0;
+    this.purr.visible = s.purrOn || s.guard;
+    if (this.purr.visible) { this.purr.position.x = s.x; this.purr.scale.setScalar(1 + Math.sin(tt * 4) * 0.04); }
+    if (s.party) this.mates(s, tt, dt);
     // dogs
     const n = s.D.length, pulse = Math.floor(tt * 9) % 2;
     for (const im of this.dogIM) {
@@ -318,7 +323,7 @@ export class KScene {
     this.shIM.count = Math.max(n, 1); this.shIM.instanceMatrix.needsUpdate = true;
     // shots
     let nb = 0, ny = 0;
-    for (const b of s.B) {
+    for (const b of s.party ? [...s.B, ...s.party.bolts] : s.B) {
       const lift = Math.exp(-Math.abs(b.z - b.z0) * 1.3), tipY = b.z0 > 0 ? 0.68 : 1.14;
       if (b.k === 'yarn' && ny < 120) { const gy = 0.35 + b.r * 0.5; O.position.set(b.x, gy + (tipY - gy) * lift, b.z); O.rotation.set(b.z * 3, 0, b.x * 3); O.scale.setScalar(b.r); O.updateMatrix(); this.yarnIM.setMatrixAt(ny++, O.matrix); }
       else if (b.k === 'claw' && nb < BOLTCAP) { O.position.set(b.x, 0.75 + (tipY - 0.75) * lift, b.z); O.rotation.set(0, Math.atan2(b.vx, b.vz), 0); O.scale.set(1, 1, 2.4); O.updateMatrix(); this.boltIM.setMatrixAt(nb++, O.matrix); }
@@ -385,6 +390,53 @@ export class KScene {
     if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 8); this.camera.updateProjectionMatrix(); }
   }
 
+  /** The other players' cats, with their own weapons, kittens and beams. */
+  private mates(s: Sim, tt: number, dt: number): void {
+    const P = s.party!;
+    this.cat.fur.color.set(COOP_COL[P.coop.meI % COOP_COL.length]);
+    P.mates.forEach((m, id) => {
+      let q = this.squad.get(id);
+      if (!q) {
+        const col = new THREE.Color(COOP_COL[m.m.i % COOP_COL.length]).getHex();
+        const rigs = [mkCat(col, 1, 0xfff2e0), ...[1, -1, 1].map((k) => mkCat(col, 0.6, 0xfff2e0, k))];
+        const bubble = new THREE.Mesh(this.purr.geometry.clone(), (this.purr.material as THREE.Material).clone());
+        for (const r of rigs) this.scene.add(r.root);
+        this.scene.add(bubble);
+        this.squad.set(id, (q = { rigs, weapon: '', bubble, beams: [] }));
+      }
+      if (q.weapon !== m.w) {
+        q.weapon = m.w;
+        for (const r of q.rigs) { r.claw.visible = m.w === 'claw'; r.yarn.visible = m.w === 'yarn'; r.laser.visible = m.w === 'laser'; r.glowM.color.setHex(WCOL[m.w]); }
+      }
+      const down = m.p.s === 1;
+      q.rigs.forEach((r, i) => {
+        r.root.visible = i === 0 || (i <= m.p.kt && !down);
+        if (!r.root.visible) return;
+        const bob = Math.abs(Math.sin(tt * 12 + i + m.m.i)) * 0.05, f = m.fl[i];
+        r.root.position.set(i ? s.kittenX(i - 1, m.x) : m.x, down ? 0.25 : bob, i ? 0.4 : 0.02 * m.m.i);
+        r.root.rotation.z = down ? Math.PI / 2 : 0;
+        r.tail.rotation.z = Math.sin(tt * 3 + i) * 0.12; r.tail.rotation.x = f * 2.2;
+        r.glowM.opacity = down ? 0 : m.w === 'laser' ? 0.35 + f * 8 : f * 10;
+        r.glow.scale.setScalar(m.w === 'laser' ? 0.8 : 0.6 + f * 9);
+        r.yarn.rotation.y += dt * 3;
+      });
+      q.bubble.visible = !down && (m.p.pu > 0 || m.p.s === 2);
+      q.bubble.position.set(m.x, 0.45, 0);
+      while (q.beams.length < m.beams.length) { const b = this.beams[0].clone(); this.scene.add(b); q.beams.push(b); }
+      q.beams.forEach((b, i) => {
+        const l = m.beams[i];
+        b.visible = !!l;
+        if (!l) return;
+        const o = this.tipOf(q!.rigs[l.src]);
+        o.z -= 0.18;
+        b.position.copy(o);
+        this.tgtV.set(l.x, 0.85, Math.min(l.z, o.z - 0.1));
+        b.lookAt(this.tgtV);
+        b.scale.set(l.w * 0.7, l.w * 0.5, Math.max(0.1, o.distanceTo(this.tgtV)));
+      });
+    });
+    for (const [id, q] of this.squad) if (!P.mates.has(id)) { for (const r of q.rigs) this.free(r.root); this.free(q.bubble); for (const b of q.beams) b.removeFromParent(); this.squad.delete(id); }
+  }
   private hazards(s: Sim, tt: number): void {
     const seen = new Set<number>();
     for (const h of s.H) {

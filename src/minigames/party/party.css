@@ -160,3 +160,4 @@
 
 /* match over: another match / leave */
 .pg-end { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; gap: 10px; z-index: 75; padding: 10px 12px; border-radius: 16px; background: rgba(12,8,20,.78); backdrop-filter: blur(6px); animation: tin .4s ease; }
+.pg-range { flex: 1; min-width: 140px; accent-color: var(--gold); } .pg-rv { min-width: 52px; font-variant-numeric: tabular-nums; }

@@ -282,6 +282,10 @@ export class NetSession extends Emitter<Events> implements NetApi, SharedState {
     if (id === this.myId) return this.me.pet ?? '';
     return this.remotes.get(id)?.info.pet ?? this.peers.find((p) => p.id === id)?.pet ?? '';
   }
+  lookOf(id: string): { outfit: string; look?: string } {
+    const i = id === this.myId ? this.me : this.remotes.get(id)?.info ?? this.peers.find((p) => p.id === id);
+    return { outfit: i?.outfit || 'default', look: i?.look };
+  }
   /** Account id of a player (self-declared), '' for guests. */
   uidOf(id: string): string {
     if (id === this.myId) return this.me.uid ?? '';

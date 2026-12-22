@@ -1,7 +1,7 @@
 /**
  * «Глубинный тир» simulation: a first-person minecart shooting gallery through the Nether mine.
- * Pure (three.js math only, no DOM, seeded RNG), so a node bot can balance it and a versus run
- * gives every player the same tunnel, the same monsters and the same weapon crates.
+ * Pure (three.js math only, no DOM, seeded RNG), so a node bot can balance it and a crew riding together
+ * (`crew`, net.ts) builds the same tunnel, monsters and crates on every machine from one seed.
  *
  * What changed against the classic:
  *  - the cart rides a smoothed (centripetal) track and the view follows a look-ahead chord, so it
@@ -11,6 +11,7 @@
  *    again levels it up (3 levels), so the run is built from the crates you choose to take.
  */
 import * as THREE from 'three';
+import type { Crew } from './net';
 
 const V3 = THREE.Vector3;
 type V3 = THREE.Vector3;
@@ -53,15 +54,17 @@ export interface Ent {
   st: number; t: number; dead: boolean; fl: number; free: boolean;
   v?: V3; grav?: number; life?: number; big?: boolean; side?: number; opts?: WKind[]; ph?: number; y0?: number; yb?: number; dv?: V3; ox?: number; oy?: number;
 }
+/** Someone a monster can go for. `lat`/`up`: place in the cart, m from the rails. */
+export interface Prey { eye: V3; lat: number; up: number; lean: number }
 export interface Weak { lp: V3; hp: number; hp0: number; dead: boolean; fl: number }
 export interface Boss {
   base: V3; p: V3; ax: V3; az: V3; y0: number; t: number; ph: number; open: boolean; oT: number; lid: number; atk: number; bat: number; crate: number;
-  weak: Weak[]; eye: { hp: number; hp0: number; fl: number }; beam: { st: number; t: number; L: number; n: number; hit: boolean } | null; dying: number; dead: boolean;
+  weak: Weak[]; eye: { hp: number; hp0: number; fl: number }; beam: { id: number; st: number; t: number; L: number; n: number; hit: boolean } | null; dying: number; dead: boolean;
 }
 export type Ev =
   | { k: 'shot'; w: WKind; from: V3; to: V3[] } | { k: 'hit'; p: V3 } | { k: 'ric'; p: V3 } | { k: 'kill'; e: Ent; p: V3; sc: number; m: number }
   | { k: 'boom'; p: V3; R: number; big: boolean } | { k: 'zap'; pts: V3[] } | { k: 'hurt' } | { k: 'pick'; w: WKind | 'heart'; lv: number; p: V3 }
-  | { k: 'sec'; i: number } | { k: 'snd'; n: string; p?: V3 } | { k: 'bossHit'; p: V3; n: number } | { k: 'weakDown'; p: V3 } | { k: 'curse'; n: number } | { k: 'wOut' };
+  | { k: 'sec'; i: number } | { k: 'snd'; n: string; p?: V3 } | { k: 'bossHit'; p: V3; n: number } | { k: 'weakDown'; p: V3 } | { k: 'back' } | { k: 'wOut' };
 
 export interface Input { fire: boolean; lean: number; ax: number; ay: number; reload: boolean }
 
@@ -70,6 +73,8 @@ export const BAL = {
   hp: 5, inv: 1.0, batAct: 24, batHover: 1.55, batDive: 8, batKeep: 7, slimeHp: 2, bigHp: 4, sentHp: 3, sentCd: [2.2, 3.0], rockSp: 10,
   spiderHp: 2, spiderLunge: 7, spiderSp: 6.5, fallHp: 2, crateEvery: 0.075, slot: 6.1,
   bossWeak: 8, bossEye: 65,
+  /** seconds a knocked out rider of a crew lies in the cart */
+  back: 12,
 };
 
 // ---------------------------------------------------------------- track
@@ -123,7 +128,7 @@ export class MineSim {
   readonly len: number;
   t = 0; s = 0; sp = 7; u = 0; secIdx = -1;
   hp = BAL.hp; max = BAL.hp; inv = 0; hurtT = 0;
-  score = 0; kills = 0; combo = 0; comboT = 0; bestC = 0; shots = 0; hits = 0; curses = 0;
+  score = 0; kills = 0; combo = 0; comboT = 0; bestC = 0; shots = 0; hits = 0;
   w: WKind = 'rev'; wl = 1; ammo = MAG; rel = 0; relS = 0; cd = 0; kick = 0;
   lean = 0; ax = 0; ay = 0;
   readonly eye = new V3(); readonly q = new THREE.Quaternion(); readonly baseQ = new THREE.Quaternion(); readonly dir = new V3();
@@ -132,9 +137,15 @@ export class MineSim {
   ev: Ev[] = [];
   over: '' | 'win' | 'dead' = ''; endT = 0;
   hs = 0; slow = 0; shake = 0;
-  private nid = 0; private clk = 0;
+  nid = 0; private clk = 0; beamN = 0;
+  /** Shared ride; null = alone. */
+  crew: Crew | null = null;
+  /** My place in the cart: side, height, metres behind the front row. */
+  seat = { x: 0, y: 0, z: 0 };
+  /** Knocked out; back on my feet after `backT` s, or at once when somebody shoots a heart. */
+  down = false; backT = 0;
 
-  constructor(seed: number, readonly versus = false) {
+  constructor(seed: number, readonly n = 1) {
     this.seed = seed >>> 0 || 1;
     this.track = new Track(() => this.rnd());
     this.len = this.track.len;
@@ -155,6 +166,7 @@ export class MineSim {
     return e;
   }
   private bats(s: number, n: number) {
+    n += Math.ceil((this.n - 1) * 0.7);
     for (let i = 0; i < n; i++) this.ent('bat', s + i * 0.9, this.rnd(-1.4, 1.4), this.rnd(1.3, 2.6), { r: 0.42, sc: 100, ph: this.rnd(0, 6), ox: this.rnd(-1.3, 1.3), oy: this.rnd(-0.3, 0.5) });
   }
   private crate(s: number) {
@@ -164,13 +176,13 @@ export class MineSim {
     this.ent('crate', s, (this.rnd() < 0.5 ? -1 : 1) * this.rnd(0.7, 1.3), this.rnd(1.7, 2.3), { r: 0.55, sc: 50, opts, ph: this.rnd(0, 3) });
   }
   private populate() {
-    const L = this.len, n = Math.floor(L / BAL.slot);
+    const L = this.len, more = this.n - 1, n = Math.floor(L / (BAL.slot / (1 + 0.22 * more)));
     let lastCrate = 0.02, lastHeart = 0;
     for (let i = 5; i < n; i++) {
       const u = i / n;
       if (u > 0.935) break;
       const s = u * L, si = secI(u), r = this.rnd(), R0 = SEC[si].r, sd = this.rnd() < 0.5 ? -1 : 1;
-      if (u - lastCrate > BAL.crateEvery) { lastCrate = u + this.rnd(0, 0.02); this.crate(s); continue; }
+      if (u - lastCrate > BAL.crateEvery) { lastCrate = u + this.rnd(0, 0.02); for (let c = 0; c <= more; c += 2) this.crate(s + c * 1.5); if (more % 2) this.crate(s + 1.5); continue; }
       if (u - lastHeart > 0.2 && this.rnd() < 0.3) { lastHeart = u; this.ent('heart', s, sd * this.rnd(0.8, 1.3), this.rnd(1.7, 2.3), { r: 0.5, sc: 50 }); continue; }
       // a breather slot now and then keeps the pacing readable
       if (this.rnd() < 0.12) continue;
@@ -193,16 +205,17 @@ export class MineSim {
       }
     }
   }
-  /** Versus: a rival sent us bats. */
-  curse(n: number) {
-    if (this.over || this.u >= BOSS_U) return;
-    this.curses += n;
-    for (let i = 0; i < n; i++) {
-      const e = this.ent('bat', this.s + 16 + i, this.fr(-1.3, 1.3), this.fr(1.4, 2.4), { r: 0.42, sc: 60, ph: this.fr(0, 6), ox: this.fr(-1.3, 1.3), oy: this.fr(-0.3, 0.5) });
-      e.st = 1; e.t = -0.6 * i; e.free = true;
-    }
-    this.ev.push({ k: 'snd', n: 'bat' });
-  }
+  /** My sim owns monsters and the guardian (alone or leading a shared ride). */
+  get owner(): boolean { return !this.crew || this.crew.lead; }
+  private me(): Prey { return { eye: this.eye, lat: this.seat.x + this.lean * 1.1, up: 1.35 + this.seat.y, lean: this.lean }; }
+  /** Whom a new shot is aimed at. */
+  private prey(): Prey { return this.crew?.prey(this.rnd()) ?? this.me(); }
+  /** Whose eyes monster `e` chases: the same answer on every machine. */
+  private goal(e: Ent): V3 { return this.crew?.goal(e.id) ?? this.eye; }
+  /** A monster made during the ride (the lead tells the others). */
+  private spawn(k: EK, s: number, x: number, y: number, o: Partial<Ent>): Ent { const e = this.ent(k, s, x, y, o); this.crew?.born(e); return e; }
+  /** The same on the other machines. */
+  addEnt(id: number, k: EK, s: number, x: number, y: number, o: Partial<Ent>): Ent { const e = this.ent(k, s, x, y, o); e.id = id; this.nid = Math.max(this.nid, id); return e; }
 
   // ---------------------------------------------------------------- camera
   private pose(dt: number) {
@@ -215,7 +228,7 @@ export class MineSim {
     const rollT = cl(-curv * 1.2, -0.07, 0.07) * (this.sp / 8) - this.lean * 0.05;
     this.roll += (rollT - this.roll) * Math.min(1, dt * 3);
     const bob = Math.sin(this.t * this.sp * 1.6) * 0.012 * (this.sp / 8);
-    this.eye.copy(p).addScaledVector(UP, 1.35 + bob).addScaledVector(tr.side(s, _b), this.lean * 1.1);
+    this.eye.copy(p).addScaledVector(UP, 1.35 + this.seat.y + bob).addScaledVector(tr.side(s, _b), this.seat.x + this.lean * 1.1).addScaledVector(this.fwd, -this.seat.z);
     _m.lookAt(_c.set(0, 0, 0), this.fwd, UP);
     this.baseQ.setFromRotationMatrix(_m);
     _e.set(this.ay + this.kick, -this.ax, this.roll, 'YXZ');
@@ -242,15 +255,35 @@ export class MineSim {
     this.gain(sc);
     this.ev.push({ k: 'kill', e, p: p.clone(), sc: quiet ? 0 : sc, m });
     if (!quiet) this.hs = Math.max(this.hs, 0.035);
-    if (this.versus && this.combo > 0 && this.combo % 8 === 0) this.ev.push({ k: 'curse', n: 2 + Math.floor(this.combo / 16) });
-    // the big slime splits into two that hang off the sides of the rails: the middle stays clear,
-    // they only hurt if you lean into them
-    if (e.k === 'slime' && e.big) for (const sd of [-1, 1]) this.ent('slime', e.s + 2, sd * 1.0, 0.05, { hp: 1, r: 0.4, sc: 80, side: sd });
-    else if (e.k === 'crate') this.takeWeapon(e.opts![this.crateIdx(e)], p);
+    this.crew?.claim(e, true);
+    this.split(e);
+    if (e.k === 'crate') this.takeWeapon(e.opts![this.crateIdx(e)], p);
     else if (e.k === 'heart') { this.hp = Math.min(this.max, this.hp + 1); this.ev.push({ k: 'pick', w: 'heart', lv: 0, p: p.clone() }); }
     else if (e.k === 'tnt') this.boom(e.p.clone().add(new V3(0, 0.4, 0)), 5, true);
     else if (e.k === 'sent') this.shake = Math.max(this.shake, 0.25);
   }
+  /** The big slime splits into two that hang off the sides of the rails: the middle stays clear, they only hurt if you lean into them. */
+  private split(e: Ent) {
+    if (e.k === 'slime' && e.big && this.owner) for (const sd of [-1, 1]) this.spawn('slime', e.s + 2, sd * 1.0, 0.05, { hp: 1, r: 0.4, sc: 80, side: sd });
+  }
+  /** Shot by a mate: no reward for me, except that a heart brings me back. */
+  fellBy(e: Ent) {
+    if (e.dead) return;
+    e.dead = true;
+    this.ev.push({ k: 'kill', e, p: e.p.clone(), sc: 0, m: 1 });
+    if (e.k === 'tnt') { this.ev.push({ k: 'boom', p: e.p.clone(), R: 5, big: true }); this.shake = Math.max(this.shake, 0.5); }
+    if (e.k === 'heart') this.comeBack();
+    this.split(e);
+  }
+  /** My hit after all: the lead counted our shots together and mine was the last. */
+  mine(e: Ent) { this.kill(e, e.p.clone()); }
+  comeBack() {
+    if (!this.down || this.over) return;
+    this.down = false; this.hp = 2; this.inv = 2;
+    this.ev.push({ k: 'back' });
+  }
+  /** It got me: nobody else has to deal with it. */
+  private bite(e: Ent, why: string) { e.dead = true; this.crew?.claim(e, false); this.hurt(1, why); }
   crateIdx(e: Ent): number { return Math.floor((this.t + (e.ph ?? 0)) / 1.15) % (e.opts?.length ?? 1); }
   private takeWeapon(k: WKind, p: V3) {
     if (this.w === k) this.wl = Math.min(3, this.wl + 1); else { this.w = k; this.wl = 1; }
@@ -260,17 +293,20 @@ export class MineSim {
   }
   private damage(e: Ent, n: number, p: V3) {
     if (e.dead) return;
+    this.crew?.hit(e, n);
     e.hp -= n; e.fl = 0.09; this.hits++;
     if (e.hp <= 0.001) this.kill(e, p); else this.ev.push({ k: 'hit', p: p.clone() });
   }
   /** Debug: what hurt us (for the balance bot). */
   why: Record<string, number> = {};
   private hurt(n = 1, why = '?') {
-    if (this.over || this.inv > 0) return;
+    if (this.over || this.inv > 0 || this.down) return;
     this.why[why] = (this.why[why] ?? 0) + 1;
     this.hp -= n; this.hurtT = 1; this.inv = BAL.inv; this.combo = 0; this.shake = Math.max(this.shake, 0.55); this.slow = 0.18;
     this.ev.push({ k: 'hurt' });
-    if (this.hp <= 0) { this.hp = 0; this.over = 'dead'; this.slow = 0.6; }
+    if (this.hp > 0) return;
+    this.hp = 0;
+    if (this.crew) { this.down = true; this.backT = BAL.back; this.rel = 0; } else { this.over = 'dead'; this.slow = 0.6; }
   }
   private boom(p: V3, R: number, big: boolean, dmg = big ? 99 : 2) {
     this.ev.push({ k: 'boom', p: p.clone(), R, big });
@@ -401,11 +437,11 @@ export class MineSim {
   private mkBoss() {
     const tr = this.track, s = BOSS_U * this.len + 0.025 * this.len;
     const p = tr.pos(s), t = tr.tan(s);
-    const base = p.clone().addScaledVector(t, -2);
+    const base = p.clone().addScaledVector(t, -2), tough = 1 + 0.8 * (this.n - 1);
     const B: Boss = {
       base, p: base.clone().add(new V3(0, -3, 0)), ax: new V3(), az: new V3(), y0: p.y + 2.4, t: 0, ph: 0, open: false, oT: 0, lid: 1, atk: 2.6, bat: 7, crate: 4,
-      weak: [[-2, 1.4], [2, 1.4], [-1.7, -1.5], [1.7, -1.5]].map(([x, y]) => ({ lp: new V3(x, y, 1.15), hp: BAL.bossWeak, hp0: BAL.bossWeak, dead: false, fl: 0 })),
-      eye: { hp: BAL.bossEye, hp0: BAL.bossEye, fl: 0 }, beam: null, dying: 0, dead: false,
+      weak: [[-2, 1.4], [2, 1.4], [-1.7, -1.5], [1.7, -1.5]].map(([x, y]) => ({ lp: new V3(x, y, 1.15), hp: BAL.bossWeak * tough, hp0: BAL.bossWeak * tough, dead: false, fl: 0 })),
+      eye: { hp: BAL.bossEye * tough, hp0: BAL.bossEye * tough, fl: 0 }, beam: null, dying: 0, dead: false,
     };
     this.boss = B;
     this.ev.push({ k: 'snd', n: 'roar' });
@@ -413,40 +449,59 @@ export class MineSim {
   }
   bossHp(): [number, number] {
     const B = this.boss; if (!B) return [0, 1];
-    return [B.weak.reduce((a, w) => a + Math.max(0, w.hp), 0) + Math.max(0, B.eye.hp), B.weak.length * BAL.bossWeak + BAL.bossEye];
+    return [B.weak.reduce((a, w) => a + Math.max(0, w.hp), 0) + Math.max(0, B.eye.hp), B.weak.reduce((a, w) => a + w.hp0, 0) + B.eye.hp0];
   }
   private hitWeak(w: Weak, n: number, p: V3) {
     if (w.dead) return;
-    w.hp -= n; w.fl = 0.09; this.hits++;
+    this.hits++;
     this.ev.push({ k: 'bossHit', p: p.clone(), n });
-    if (w.hp <= 0) {
-      w.dead = true;
-      this.gain(500 * this.mult());
-      this.ev.push({ k: 'weakDown', p: p.clone() });
-      this.shake = 0.6; this.hs = 0.12;
-      for (let i = 0; i < 3; i++) this.spawnRock(this.bossPt(EYE, new V3()), 8, 1.4);
-    }
+    this.crew?.bossHit(this.boss!.weak.indexOf(w), n);
+    this.bossDmg(this.boss!.weak.indexOf(w), n);
+  }
+  /** `i` = weak spot, 4 = the eye. Off the lead's machine it only predicts: the lead says when something breaks. */
+  bossDmg(i: number, n: number) {
+    const B = this.boss;
+    if (!B || B.dying) return;
+    const w = B.weak[i] ?? B.eye;
+    w.fl = 0.09;
+    w.hp = this.owner ? w.hp - n : Math.max(0.01, w.hp - n);
+    if (w.hp > 0) return;
+    if (i < 4) this.weakDown(i); else this.eyeDown();
+  }
+  weakDown(i: number) {
+    const w = this.boss!.weak[i];
+    if (w.dead) return;
+    w.dead = true; w.hp = 0;
+    this.gain(500 * this.mult());
+    this.ev.push({ k: 'weakDown', p: this.bossPt(w.lp, new V3()) });
+    this.shake = 0.6; this.hs = 0.12;
+    if (this.owner) for (let k = 0; k < 3; k++) this.spawnRock(this.bossPt(EYE, new V3()), 8, 1.4);
+  }
+  eyeDown() {
+    const B = this.boss!;
+    if (B.dying) return;
+    B.eye.hp = 0;
+    B.dying = 2.2; B.beam = null;
+    this.slow = 1.4; this.shake = 1;
+    this.ev.push({ k: 'snd', n: 'roar' });
+    for (const e of this.E) if (e.free) e.dead = true;
   }
   private hitEye(n: number, p: V3) {
     const B = this.boss!;
     if (B.dying) return;
-    B.eye.hp -= n; B.eye.fl = 0.09; this.hits++;
+    this.hits++;
     this.ev.push({ k: 'bossHit', p: p.clone(), n });
-    if (B.eye.hp <= 0) {
-      B.dying = 2.2; B.beam = null;
-      this.slow = 1.4; this.shake = 1;
-      this.ev.push({ k: 'snd', n: 'roar' });
-      for (const e of this.E) if (e.free) e.dead = true;
-    }
+    this.crew?.bossHit(4, n);
+    this.bossDmg(4, n);
   }
   private spawnRock(from: V3, spd: number, spread: number) {
-    const T = this.eye.clone().add(new V3(this.rnd(-1, 1) * spread, this.rnd(-0.4, 0.4), 0));
-    this.ent('rock', 0, 0, 0, { p: from.clone(), v: T.sub(from).normalize().multiplyScalar(spd), life: 7, free: true, r: 0.45, sc: 40 });
+    const T = this.prey().eye.clone().add(new V3(this.rnd(-1, 1) * spread, this.rnd(-0.4, 0.4), 0));
+    this.spawn('rock', 0, 0, 0, { p: from.clone(), v: T.sub(from).normalize().multiplyScalar(spd), life: 7, free: true, r: 0.45, sc: 40 });
   }
   private bossStep(dt: number) {
-    const B = this.boss!;
+    const B = this.boss!, own = this.owner;
     B.t += dt;
-    B.az.subVectors(this.eye, B.p).setY(0).normalize();
+    B.az.subVectors(this.crew ? this.track.pos(this.s, _a) : this.eye, B.p).setY(0).normalize();
     B.ax.crossVectors(UP, B.az).normalize();
     const eyeW = this.bossPt(EYE, new V3());
     if (B.dying > 0) {
@@ -465,8 +520,8 @@ export class MineSim {
       if (B.t > 2.4) B.ph = 1;
       return;
     }
-    if (B.ph === 1 && B.weak.every((w) => w.dead)) { B.ph = 2; B.open = true; B.oT = 3.8; B.atk = 1.8; this.ev.push({ k: 'snd', n: 'roar' }); this.shake = 0.7; }
-    if (B.ph === 2 && B.eye.hp <= B.eye.hp0 * 0.5) { B.ph = 3; this.ev.push({ k: 'snd', n: 'roar' }); this.shake = 0.8; this.hs = 0.15; }
+    if (own && B.ph === 1 && B.weak.every((w) => w.dead)) { B.ph = 2; B.open = true; B.oT = 3.8; B.atk = 1.8; this.ev.push({ k: 'snd', n: 'roar' }); this.shake = 0.7; }
+    if (own && B.ph === 2 && B.eye.hp <= B.eye.hp0 * 0.5) { B.ph = 3; this.ev.push({ k: 'snd', n: 'roar' }); this.shake = 0.8; this.hs = 0.15; }
     const ph = B.ph, sway = ph === 3 ? Math.sin(B.t * 0.9) * 2.2 : 0;
     const sd = this.track.side(BOSS_U * this.len + 0.025 * this.len, _b);
     B.p.copy(B.base).addScaledVector(sd, sway);
@@ -475,13 +530,19 @@ export class MineSim {
     if (B.eye.fl > 0) B.eye.fl -= dt;
     if (ph >= 2) {
       B.oT -= dt;
-      if (B.oT <= 0) { B.open = !B.open; B.oT = B.open ? (ph === 3 ? 3 : 3.8) : ph === 3 ? 1.3 : 1.7; }
+      if (B.oT <= 0 && own) { B.open = !B.open; B.oT = B.open ? (ph === 3 ? 3 : 3.8) : ph === 3 ? 1.3 : 1.7; }
       B.lid += ((B.open ? 0 : 1) - B.lid) * Math.min(1, dt * 10);
     }
+    if (own) this.bossActs(dt, eyeW);
+    if (B.beam) this.beamStep(dt);
+  }
+  /** Attacks and reinforcements (only where the guardian is run). */
+  private bossActs(dt: number, eyeW: V3) {
+    const B = this.boss!, ph = B.ph;
     B.atk -= dt;
     if (B.atk <= 0 && !B.beam) {
       if (ph >= 2 && this.rnd() < (ph === 3 ? 0.5 : 0.38)) {
-        B.beam = { st: 0, t: 0, L: Math.round(cl(this.lean, -1, 1)), n: ph === 3 && this.rnd() < 0.5 ? 2 : 1, hit: false };
+        B.beam = { id: ++this.beamN, st: 0, t: 0, L: Math.round(cl(this.prey().lean, -1, 1)), n: ph === 3 && this.rnd() < 0.5 ? 2 : 1, hit: false };
         this.ev.push({ k: 'snd', n: 'charge' });
       } else {
         const n = ph === 3 ? 3 : 2;
@@ -496,6 +557,7 @@ export class MineSim {
       for (let j = 0; j < (ph === 3 ? 3 : 2); j++) {
         const e = this.ent('bat', 0, 0, 0, { p: eyeW.clone().add(new V3(this.rnd(-3, 3), this.rnd(-1, 2), 0)), r: 0.42, sc: 100, ph: this.rnd(0, 6), ox: this.rnd(-1.3, 1.3), oy: this.rnd(-0.3, 0.5), free: true });
         e.st = 1; e.t = -0.4 * j;
+        this.crew?.born(e);
       }
     }
     B.crate -= dt;
@@ -504,18 +566,18 @@ export class MineSim {
       const pool = POWER.slice(), opts: WKind[] = [];
       while (opts.length < 3) opts.push(pool.splice(Math.floor(this.rnd() * pool.length), 1)[0]);
       const sd2 = this.rnd() < 0.5 ? -1 : 1;
-      this.ent(this.hp < 3 && this.rnd() < 0.5 ? 'heart' : 'crate', this.s + 6, sd2 * 1.2, 2.2, { r: 0.55, sc: 50, opts, ph: this.rnd(0, 3) });
+      this.spawn(this.hp < 3 && this.rnd() < 0.5 ? 'heart' : 'crate', this.s + 6, sd2 * 1.2, 2.2, { r: 0.55, sc: 50, opts, ph: this.rnd(0, 3) });
     }
-    if (B.beam) {
-      const bm = B.beam;
-      bm.t += dt;
-      if (bm.st === 0 && bm.t > 1.1) { bm.st = 1; bm.t = 0; this.ev.push({ k: 'snd', n: 'beam' }); this.shake = Math.max(this.shake, 0.35); }
-      else if (bm.st === 1) {
-        if (!bm.hit && Math.abs(this.lean - bm.L) < 0.5) { bm.hit = true; this.hurt(1, 'beam'); }
-        if (bm.t > 0.5) {
-          B.beam = bm.n > 1 ? { st: 0, t: 0.35, L: Math.round(cl(this.lean, -1, 1)), n: 1, hit: false } : null;
-          if (B.beam) this.ev.push({ k: 'snd', n: 'charge' });
-        }
+  }
+  private beamStep(dt: number) {
+    const B = this.boss!, bm = B.beam!;
+    bm.t += dt;
+    if (bm.st === 0 && bm.t > 1.1) { bm.st = 1; bm.t = 0; this.ev.push({ k: 'snd', n: 'beam' }); this.shake = Math.max(this.shake, 0.35); }
+    else if (bm.st === 1) {
+      if (!bm.hit && Math.abs(this.lean - bm.L) < 0.5) { bm.hit = true; this.hurt(1, 'beam'); }
+      if (bm.t > 0.5) {
+        B.beam = bm.n > 1 && this.owner ? { id: ++this.beamN, st: 0, t: 0.35, L: Math.round(cl(this.prey().lean, -1, 1)), n: 1, hit: false } : null;
+        if (B.beam) this.ev.push({ k: 'snd', n: 'charge' });
       }
     }
   }
@@ -550,7 +612,7 @@ export class MineSim {
       if (this.rel <= 0) { this.rel = 0; this.ammo = MAG; }
     }
     this.cd -= dt;
-    if (inp.reload) this.reload();
+    if (inp.reload && !this.down) this.reload();
     // ride
     if (this.s >= BOSS_U * this.len - 0.05) this.s = BOSS_U * this.len;
     this.u = this.s >= BOSS_U * this.len ? BOSS_U : this.s / this.len;
@@ -569,7 +631,8 @@ export class MineSim {
     this.clk += this.sp * dt;
     if (this.clk > 2.6) { this.clk = 0; this.ev.push({ k: 'snd', n: 'clack' }); }
     this.pose(dt);
-    if (inp.fire) this.fire();
+    if (this.down && (this.backT -= dt) <= 0) this.comeBack();
+    if (inp.fire && !this.down) this.fire();
     // entities
     const my = this.s, eye = this.eye;
     for (const e of this.E) {
@@ -581,18 +644,18 @@ export class MineSim {
         case 'bat': this.batStep(e, d, dt); break;
         case 'slime':
           if (e.side) {
-            if (d < 0.9 && d > -1 && this.lean * e.side > 0.35) { e.dead = true; this.hurt(1, 'slimeSide'); this.ev.push({ k: 'snd', n: 'splat', p: e.p.clone() }); }
+            if (d < 0.9 && d > -1 && this.lean * e.side > 0.35 && !this.down) { this.bite(e, 'slimeSide'); this.ev.push({ k: 'snd', n: 'splat', p: e.p.clone() }); }
           } else if (d < 0.9 && d > -1) { e.dead = true; this.hurt(1, 'slime'); this.sp *= 0.55; this.ev.push({ k: 'snd', n: 'splat', p: e.p.clone() }); }
           break;
         case 'tnt': if (e.st < 0) { e.st += dt; if (e.st >= 0) this.kill(e, e.p, true); } break;
         case 'sent':
           if (d < 30 && d > 4) {
             e.ph! -= dt;
-            if (e.ph! <= 0) { e.ph = this.rnd(BAL.sentCd[0], BAL.sentCd[1]); this.throwRock(e.p, BAL.rockSp); }
+            if (e.ph! <= 0) { if (this.owner) { e.ph = this.rnd(BAL.sentCd[0], BAL.sentCd[1]); this.throwRock(e.p, BAL.rockSp); } else e.ph = BAL.sentCd[0]; }
           }
           break;
         case 'gey':
-          if (!e.st && d < 20) { e.st = 1; this.spawnFire(e.p.clone()); }
+          if (!e.st && d < 20) { e.st = 1; if (this.owner) this.spawnFire(e.p.clone()); }
           break;
         case 'spider': this.spiderStep(e, d, dt); break;
         case 'fall': this.fallStep(e, d, dt); break;
@@ -600,7 +663,7 @@ export class MineSim {
           e.life! -= dt;
           if (e.grav) e.v!.y -= e.grav * dt;
           e.p.addScaledVector(e.v!, dt);
-          if (e.p.distanceTo(eye) < 0.8) { e.dead = true; this.hurt(1, e.k + (this.boss ? 'B' : '')); }
+          if (!this.down && e.p.distanceTo(eye) < 0.8) this.bite(e, e.k + (this.boss ? 'B' : ''));
           else if (e.life! <= 0) e.dead = true;
           break;
         }
@@ -614,17 +677,18 @@ export class MineSim {
   private batStep(e: Ent, d: number, dt: number) {
     if (!e.st && d < BAL.batAct) { e.st = 1; e.t = -this.fr(0, 0.6); }
     if (!e.st) return;
+    const eye = this.goal(e);
     e.ph! += dt * 14;
     if (e.st === 1) {
       // hover ahead of the cart and screech before diving
-      const tgt = _a.copy(this.eye).addScaledVector(this.fwd, BAL.batKeep).addScaledVector(this.track.side(this.s, _b), Math.sin(e.ph! * 0.25 + e.ox!) * 1.5).add(_c.set(0, 0.25 + e.oy! * 0.5, 0));
+      const tgt = _a.copy(eye).addScaledVector(this.fwd, BAL.batKeep).addScaledVector(this.track.side(this.s, _b), Math.sin(e.ph! * 0.25 + e.ox!) * 1.5).add(_c.set(0, 0.25 + e.oy! * 0.5, 0));
       e.p.lerp(tgt, Math.min(1, dt * 3.2));
-      if (e.t > BAL.batHover) { e.st = 2; e.dv = this.eye.clone().sub(e.p).normalize(); e.t = 0; this.ev.push({ k: 'snd', n: 'batd', p: e.p.clone() }); }
+      if (e.t > BAL.batHover) { e.st = 2; e.dv = eye.clone().sub(e.p).normalize(); e.t = 0; this.ev.push({ k: 'snd', n: 'batd', p: e.p.clone() }); }
     } else {
       e.p.addScaledVector(e.dv!, dt * BAL.batDive);
       // the cart keeps moving: bats re-home a little in the first moment of the dive
-      if (e.t < 0.15) e.dv!.lerp(_a.subVectors(this.eye, e.p).normalize(), dt * 6).normalize();
-      if (e.p.distanceTo(this.eye) < 0.8) { e.dead = true; this.hurt(1, 'bat' + (this.boss ? 'B' : '')); }
+      if (e.t < 0.15) e.dv!.lerp(_a.subVectors(eye, e.p).normalize(), dt * 6).normalize();
+      if (!this.down && e.p.distanceTo(this.eye) < 0.8) this.bite(e, 'bat' + (this.boss ? 'B' : ''));
       else if (e.t > 3.5) e.dead = true;
     }
   }
@@ -640,9 +704,10 @@ export class MineSim {
     if (e.st === 3) {
       // short crouch, then the jump
       if (e.t > 0.35) {
-        const v = _b.subVectors(this.eye, e.p), L = v.length();
+        const v = _b.subVectors(this.goal(e), e.p), L = v.length();
         e.p.addScaledVector(v.normalize(), Math.min(L, dt * BAL.spiderSp));
-        if (L < 0.8) { e.dead = true; this.hurt(1, 'spider'); }
+        if (!this.down && e.p.distanceTo(this.eye) < 0.8) this.bite(e, 'spider');
+        else if (e.t > 4) e.dead = true;
       }
     }
   }
@@ -658,16 +723,16 @@ export class MineSim {
   }
   private throwRock(from: V3, spd: number) {
     // lead the cart: aim where the eye will be when the rock arrives
-    const dist = from.distanceTo(this.eye), tt = dist / (spd + this.sp);
-    const T = this.track.at(this.s + this.sp * tt, this.lean * 1.1, 1.35).add(new V3(this.rnd(-0.25, 0.25), this.rnd(-0.2, 0.2), 0));
-    this.ent('rock', 0, 0, 0, { p: from.clone(), v: T.sub(from).normalize().multiplyScalar(spd), life: 6, free: true, r: 0.45, sc: 40 });
+    const g = this.prey(), dist = from.distanceTo(g.eye), tt = dist / (spd + this.sp);
+    const T = this.track.at(this.s + this.sp * tt, g.lat, g.up).add(new V3(this.rnd(-0.25, 0.25), this.rnd(-0.2, 0.2), 0));
+    this.spawn('rock', 0, 0, 0, { p: from.clone(), v: T.sub(from).normalize().multiplyScalar(spd), life: 6, free: true, r: 0.45, sc: 40 });
     this.ev.push({ k: 'snd', n: 'crack', p: from.clone() });
   }
   private spawnFire(from: V3) {
-    const T = 1.4, tgt = this.track.at(this.s + this.sp * T, this.lean * 1.1 + this.rnd(-0.4, 0.4), 1.4);
+    const T = 1.4, g = this.prey(), tgt = this.track.at(this.s + this.sp * T, g.lat + this.rnd(-0.4, 0.4), g.up + 0.05);
     const v = tgt.sub(from).divideScalar(T);
     v.y += 0.5 * 9 * T;
-    this.ent('fire', 0, 0, 0, { p: from.clone(), v, grav: 9, life: 4, free: true, r: 0.5, sc: 60 });
+    this.spawn('fire', 0, 0, 0, { p: from.clone(), v, grav: 9, life: 4, free: true, r: 0.5, sc: 60 });
     this.ev.push({ k: 'snd', n: 'fire', p: from.clone() });
   }
 
