@@ -193,6 +193,19 @@ export function buildCity() {
       .replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vGW);');
   };
   const tileMats = [groundM, bankM, lotM];
+  /** Height of the ground tile mesh itself at (x, z) (same triangles as makeTile). */
+  const tileH = (x: number, z: number): number => {
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL), u = x - cx * CELL, v = z - cz * CELL;
+    let i = 0, j = 0;
+    while (i < NS - 2 && SAMP[i + 1] <= u) i++;
+    while (j < NS - 2 && SAMP[j + 1] <= v) j++;
+    const fu = (u - SAMP[i]) / (SAMP[i + 1] - SAMP[i]), fv = (v - SAMP[j]) / (SAMP[j + 1] - SAMP[j]);
+    const X = (k: number) => cx * CELL + SAMP[k], Z = (k: number) => cz * CELL + SAMP[k];
+    const h00 = groundH(X(i), Z(j)), h10 = groundH(X(i + 1), Z(j)), h01 = groundH(X(i), Z(j + 1));
+    if (fu + fv <= 1) return h00 + fu * (h10 - h00) + fv * (h01 - h00);
+    const h11 = groundH(X(i + 1), Z(j + 1));
+    return h11 + (1 - fu) * (h01 - h11) + (1 - fv) * (h10 - h11);
+  };
   const tiles = new Map<string, THREE.Mesh>();
   const tileGroup = new THREE.Group();
   root.add(tileGroup);
@@ -217,13 +230,15 @@ export function buildCity() {
     // split the quads: paving first, then the grassy bank (its own material group)
     const pav: number[] = [], grass: number[] = [], lot: number[] = [];
     const blvdTile = zone(cx, cz) === 'blvd';
+    const cW = closedV(cx, cz), cE = closedV(cx + 1, cz), cS = closedH(cx, cz), cN = closedH(cx, cz + 1);
     for (let j = 0; j < NS - 1; j++) for (let i = 0; i < NS - 1; i++) {
       const a = j * NS + i, q = [a, a + NS, a + 1, a + 1, a + NS, a + NS + 1];
       const onBank = SAMP[i] >= 5.6 && SAMP[i + 1] <= 24.4 && SAMP[j] >= 5.6 && SAMP[j + 1] <= 24.4 && Math.min(bk[a], bk[a + 1], bk[a + NS], bk[a + NS + 1]) > 0.5;
       const mx = cx * CELL + (SAMP[i] + SAMP[i + 1]) / 2, mz = cz * CELL + (SAMP[j] + SAMP[j + 1]) / 2;
       const lotQ = onClosedRoad(mx, mz);
       // a boulevard's blocks (and the old roads between them) are one lawn the street winds through
-      const park = blvdTile && (lotQ || (SAMP[i] >= 5.6 && SAMP[i + 1] <= 24.4 && SAMP[j] >= 5.6 && SAMP[j + 1] <= 24.4));
+      // grass up to the old (closed) roads; a 2.25 m paved sidewalk stays along every open road
+      const park = blvdTile && (cW || SAMP[i] >= 7.85) && (cE || SAMP[i + 1] <= 22.15) && (cS || SAMP[j] >= 7.85) && (cN || SAMP[j + 1] <= 22.15);
       (onBank || park ? grass : lotQ ? lot : pav).push(...q);
     }
     const g = new THREE.BufferGeometry();
@@ -372,17 +387,23 @@ export function buildCity() {
     // one strip of quads across [a, b] (offsets from the centre line), y = ground + lift
     const strip = (a: number, b: number, la: number, lb: number, uvAcross: boolean, i0 = 0, i1 = n) => {
       const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+      const cols = Math.max(1, Math.ceil(Math.abs(b - a) / 0.9));
       let dist = 0;
       for (let i = i0; i <= i1; i++) {
         const p = pts[i], q = pts[Math.min(n, i + 1)], o = pts[Math.max(0, i - 1)];
         const tx = q.x - o.x, tz = q.z - o.z, tl = Math.hypot(tx, tz) || 1, nx = -tz / tl, nz = tx / tl;
         if (i > i0) dist += p.distanceTo(pts[i - 1]);
-        for (const [off, lift, u] of [[a, la, 0], [b, lb, 1]]) {
+        for (let q2 = 0; q2 <= cols; q2++) {
+          const u = q2 / cols, off = a + (b - a) * u, lift = la + (lb - la) * u;
           const x = p.x + nx * off, z = p.z + nz * off;
-          pos.push(x, groundH(x, z) + lift, z);
+          // never under the ground tiles (they are flat between their own coarse samples)
+          pos.push(x, Math.max(groundH(x, z), tileH(x, z)) + lift, z);
           uv.push(uvAcross ? u : x / 6, uvAcross ? dist / 12 : z / 6);
         }
-        if (i < i1) { const k = (i - i0) * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+        if (i < i1) {
+          const k = (i - i0) * (cols + 1), r = cols + 1;
+          for (let q2 = 0; q2 < cols; q2++) idx.push(k + q2, k + q2 + 1, k + q2 + r, k + q2 + 1, k + q2 + r + 1, k + q2 + r);
+        }
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -393,7 +414,9 @@ export function buildCity() {
     };
     const g = new THREE.Group();
     const add = (geo: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.Mesh(geo, m); o.receiveShadow = true; g.add(o); };
-    add(strip(-W, W, ROAD, ROAD, true), asphaltM);
+    // the asphalt begins at the cross road's kerb line (2.6 m in), so its edge lines never run onto that road
+    const s0 = Math.ceil(2.6 / (len / n));
+    add(strip(-W, W, ROAD, ROAD, true, s0, n - s0), asphaltM);
     // sidewalks on both sides, a kerb face down to the road
     // the walks stop at the cross roads' own sidewalks (the path starts 3.6 m before them)
     const e = Math.ceil(3.6 / (len / n));
@@ -558,7 +581,11 @@ export function buildCity() {
         }
       }
     }
-    // the boulevards: an avenue of trees both sides, a lamp every 24 m
+    // the boulevards: an avenue of trees both sides, a lamp every 24 m (only on the boulevard's own ground, never on a cross road)
+    const inBlvd = (x: number, z: number): boolean => {
+      const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL), u = x - cx * CELL, v = z - cz * CELL;
+      return zone(cx, cz) === 'blvd' && (onClosedRoad(x, z) || (u >= 5.8 && u <= 24.2 && v >= 5.8 && v <= 24.2));
+    };
     for (const b of activeBlvd) {
       const P = b.pts, n = P.length - 1;
       for (let i = 12; i < n - 12; i += 8) {
@@ -566,10 +593,11 @@ export function buildCity() {
         const tx = q.x - o.x, tz = q.z - o.z, tl = Math.hypot(tx, tz) || 1, nx = -tz / tl, nz = tx / tl;
         for (const sd of [-1, 1]) {
           const x = p.x + nx * 6.6 * sd, z = p.z + nz * 6.6 * sd;
-          if (!cityHitY(x, z, 0.6, groundH(x, z) + 0.5)) tree(x, z, hs(Math.round(x), Math.round(z), 7), i + sd);
+          if (inBlvd(x, z) && !cityHitY(x, z, 0.6, groundH(x, z) + 0.5)) tree(x, z, hs(Math.round(x), Math.round(z), 7), i + sd);
         }
         if (i % 32 === 12) {
           const sd = (i / 32) % 2 ? 1 : -1, lx = p.x + nx * 5.5 * sd, lz = p.z + nz * 5.5 * sd, ry = Math.atan2(-nx * sd, -nz * sd);
+          if (!inBlvd(lx, lz)) continue;
           const l = brk('l', lx, lz, 1, sd);
           putB(l, pole, lx, 2.3, lz, 1, 1, 1);
           putB(l, arm, lx - nx * sd * 0.55, 4.55, lz - nz * sd * 0.55, 1, 1, 1, ry);

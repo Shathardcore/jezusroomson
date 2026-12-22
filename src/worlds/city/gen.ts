@@ -54,7 +54,7 @@ export function groundH(x: number, z: number): number {
   const u = x - cx * CELL, v = z - cz * CELL;
   const s = streetH(x, z);
   const d = Math.min(u - 5.6, CELL - 5.6 - u, v - 5.6, CELL - 5.6 - v);
-  if (d <= 0) return s;
+  if (d <= 0 || smoothCell(cx, cz)) return s; // a boulevard's lawn has no terrace: one smooth slope with its street
   const k = Math.min(1, d / 3), w = k * k * (3 - 2 * k);
   return s + (cellBase(cx, cz) - s) * w;
 }
@@ -411,6 +411,14 @@ function blvdOf(bx: number, bz: number): Blvd | null {
 }
 const blvdCell = (cx: number, cz: number): boolean => !!blvdOf(Math.floor(cx / SB), Math.floor(cz / SB))?.cells.some(([x, z]) => x === cx && z === cz);
 const blvdOk = (bx: number, bz: number): boolean => { district(bx, bz); return BLVD_OK.has(bx + ',' + bz); };
+const SMOOTH = new Map<string, boolean>();
+/** A boulevard cell (validated): its ground is the smooth street surface, no terrace and no banks. */
+function smoothCell(cx: number, cz: number): boolean {
+  const k = cx + ',' + cz;
+  let v = SMOOTH.get(k);
+  if (v === undefined) { v = blvdCell(cx, cz) && blvdOk(Math.floor(cx / SB), Math.floor(cz / SB)); SMOOTH.set(k, v); }
+  return v;
+}
 /** Centre line of the boulevard through district (bx, bz) (world x, z), or null. Starts and ends on the
  *  edge of the cross roads, leaving them square; snakes through the 3 blocks in between. */
 /** Boulevard of district (bx, bz): its axis ('x' = runs along x) and centre-line points, or null. */
